@@ -7,7 +7,7 @@ const { amsMoment } = require('../../lib/rottekroket.js');
 const LEDEN = ['UA', 'UB', 'UC', 'UD']; // actief op maandag; UE en UF niet, dus geen verdachten
 
 harnas(async (h) => {
-  const { rotteKroketTik, rkStaat, saveInstellingen } = h.index;
+  const { rotteKroketTik, rkStaat, rkBewaar, saveInstellingen } = h.index;
   const tik = (dag, uur, minuut) => rotteKroketTik(h.client, { nu: amsMoment(dag, uur, minuut) });
   const stemKeuze = (id) => ({ rk_stem: { rk_stem_keuze: { selected_option: { value: id } } } });
   const bord = () => h.updates.filter((u) => /STEMBORD/.test(u.text || '')).at(-1)?.text || '';
@@ -23,10 +23,26 @@ harnas(async (h) => {
   };
   h.ok(await beschuldig('1800000001.000100'), 'voor de ronde krijgt een beschuldiging de Duitse vlag (controle)');
 
-  await tik('2026-12-07', 11, 2);
+  // Dashboard: de knop trekt met de hand (de klok van de test staat op maandag 11:02) en noemt niemand.
+  const { voerDashboardActie, rotteKroketDashboard } = h.index;
+  // De actie leest de klok synchroon aan het begin; daarna moet Date.now weer echt zijn (de limiter hangt anders).
+  const opMaandag = (actie) => {
+    const echteNu = Date.now;
+    Date.now = () => amsMoment('2026-12-07', 11, 2);
+    try { return voerDashboardActie(actie); } finally { Date.now = echteNu; }
+  };
+  // UC en UD deden vrijdag nog iets (verdacht), maar vandaag niet: de pool telt dus twee.
+  h.schrijf('activiteit.json', Object.fromEntries(LEDEN.map((id, i) => [id, { laatsteBericht: i < 2 ? amsMoment('2026-12-07', 10, 0) : amsMoment('2026-12-04', 10, 0) }])));
+  const trek2 = await opMaandag('rotteKroketTrek');
+  h.schrijf('activiteit.json', Object.fromEntries(LEDEN.map((id) => [id, { laatsteBericht: amsMoment('2026-12-07', 10, 0) }])));
+  const trek4 = await opMaandag('rotteKroketTrek');
+  h.ok(trek2 === 'Pas 2 leden actief vandaag, minimaal 3 nodig.', `dashboard-trekking met twee actieven geeft de reden (${trek2})`);
+  h.ok(trek4 === 'Trekking gedaan.', `dashboard-trekking met vier actieven (${trek4})`);
   const ronde = rkStaat().ronde;
   h.ok(!!ronde && LEDEN.includes(ronde.verrader) && ronde.verdachten.length === 4, 'maandag 11:02: verrader getrokken uit de vier actieven');
   const { verrader } = ronde;
+  const dash = JSON.stringify(rotteKroketDashboard());
+  h.ok(rotteKroketDashboard().fase === 'loopt' && !dash.includes(`"${verrader}"`) && !dash.includes(h.lees('members.json')[verrader].bijnaam), 'het dashboard noemt de verrader niet tijdens de ronde');
   h.ok(!(await beschuldig('1800000002.000100')), 'tijdens de ronde krijgt dezelfde beschuldiging geen vlag');
   const [a, b, c] = LEDEN.filter((id) => id !== verrader);
   const bijnaam = h.lees('members.json')[verrader].bijnaam;
@@ -141,4 +157,19 @@ harnas(async (h) => {
   h.ok(/GESLOTEN/.test(bord()), 'het stembord is gesloten');
   const staat = rkStaat();
   h.ok(staat.ronde.onthuld && staat.geschiedenis.length === 1 && staat.geschiedenis[0].ontmaskerd === true, 'de ronde staat onthuld in de geschiedenis');
+
+  // Dashboard na de onthulling en afblazen: een onthulde ronde valt niet af te blazen; een lopende ronde wel, zonder de verrader te tonen.
+  h.ok(rotteKroketDashboard().fase === 'onthuld' && rotteKroketDashboard().rondes.length === 1 && rotteKroketDashboard().rondes[0].verraderNaam === bijnaam, 'dashboard: fase onthuld, de onthulde ronde staat in de lijst');
+  h.ok(await voerDashboardActie('rotteKroketAfblazen') === 'Er loopt geen ronde.', 'afblazen zonder lopende ronde doet niets');
+  rkBewaar({ ...staat, ronde: { ...staat.ronde, onthuld: false }, geschiedenis: [] });
+  h.ok(rotteKroketDashboard().fase === 'stemming' && rotteKroketDashboard().stemmen === 3, 'dashboard: stemming met drie stemmen, zonder wie op wie');
+  const postsVoor = h.posts.length;
+  const uitAfblazen = await voerDashboardActie('rotteKroketAfblazen');
+  const na = rkStaat();
+  const dashNa = JSON.stringify(rotteKroketDashboard());
+  h.ok(uitAfblazen === 'Ronde afgeblazen.' && na.ronde.afgeblazen === true && rotteKroketDashboard().fase === 'afgeblazen' && rotteKroketDashboard().stemmen === 0, 'afblazen zet de ronde op afgeblazen');
+  h.ok(!dashNa.includes(`"${verrader}"`) && !dashNa.includes(bijnaam) && na.geschiedenis.length === 0, 'na afblazen toont het dashboard de verrader niet en blijft de geschiedenis ongewijzigd');
+  const afPosts = h.posts.slice(postsVoor);
+  h.ok(afPosts.length === 1 && !JSON.stringify(afPosts).includes(bijnaam) && !JSON.stringify(afPosts).includes(verrader), 'afblazen post één regel zonder naam');
+  h.ok(/GESLOTEN/.test(bord()) && scores[a] === h.lees('scores.json')[a], 'het stembord sluit en er worden geen punten geboekt');
 });

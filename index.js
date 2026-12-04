@@ -4208,6 +4208,33 @@ async function rkOnthul(client) {
   rkVerversHomes(client);
 }
 
+// ── Dashboard ──
+// Leest ronde.verrader nooit: alleen de onthulde rondes (geschiedenis) noemen hem, en een afgeblazen ronde komt er niet in.
+function rotteKroketDashboard() {
+  const staat = rkStaat();
+  const r = staat.ronde;
+  const fase = !r ? 'geen ronde' : r.onthuld ? 'onthuld' : r.afgeblazen ? 'afgeblazen' : r.stembord ? 'stemming' : 'loopt';
+  const members = loadMembers();
+  return {
+    aan: !!instelling('rotteKroket'), anker: instelling('rotteKroketAnker') || '', fase,
+    stemmen: rkLoopt(staat) ? Object.keys(r.stemmen || {}).length : 0,
+    rondes: (staat.geschiedenis || []).map((g) => ({ ...g, verraderNaam: members[g.verrader]?.bijnaam || 'een vertrokken lid' })),
+  };
+}
+
+async function rotteKroketAfblazen(client) {
+  const staat = rkStaat();
+  if (!rkLoopt(staat)) return 'Er loopt geen ronde.';
+  const ronde = { ...staat.ronde, afgeblazen: true };
+  rkBewaar({ ...staat, ronde }); // eerst vastleggen, zonder await ervoor
+  try { await postToChannel(client, KANAAL(), '🥀 _De Kroket God blies de Rotte Kroket af. Er is deze week geen verrader en niemand krijgt punten._\n\n— De Almachtige Kroket God'); }
+  catch (err) { console.error('⚠️ Rotte Kroket: afblazen niet gepost:', err.data?.error || err.message); }
+  await rkWerkBordBij(client, ronde);
+  rkVerversHomes(client);
+  logAudit('rottekroket', 'ronde afgeblazen');
+  return 'Ronde afgeblazen.';
+}
+
 // De klok: elke vijf minuten op werkdagen 09-18 en één keer bij de opstart. Welke stap aan de beurt is,
 // volgt uit klok plus state (dueStappen), dus een gemist moment haalt de volgende tik in.
 async function rotteKroketTik(client, { nu = Date.now() } = {}) {
@@ -15183,7 +15210,7 @@ async function voerRitueelUit(client, { userId, ritueel, rest, channelId, respon
 
 
 // De rooktests (scripts/rooktest/) komen zo bij de regisseur.
-if (process.env.KROKET_ROOKTEST) module.exports = { maakBeeldBytes, herstelKaartbeelden, startStilleMissie, dagSleutel, stadKeuzes, voegToeAanArchief, regieKlok, voerOffer, voerBamischijfAanval, bouwDashboardData, voerDashboardActie, saveInstellingen, casinoOpen, regieTik, bouwRegieStand, voerIngreepUit, UITVOERDERS, regieStaat, bewaarRegie, stemZaak, sluitZaak, mogAutonoomPosten, werkdagenStil, casinoToegangReden, casinoMax, casinoPlafond, boekCasinoUitslag, sluitGeleKaartPoll, startGeleKaartPoll, voerDuel, voerEer, winkelPrijs, prijsRedenen, prijsToelichting, CRON_LABELS, geplandeCronMeta, BINGO_POOL, bouwDossierBlok, voerRitueelUit, raadpleegStaat, bewaarRaadpleeg, bouwAppHomeBlocks, bouwNaslagVenster, kapHomeBlocks, stemTribunaal, vollooiMissie, telActie, getMondayOfWeek, kiesOpdrachten, opdrachtHaalbaar, opdrachtTekst, opdrachtPool, alleOpdrachten, kenAlliantiePuntenBonus, draagBijAanSeizoen, bedelUitkomst, legDagstandVast, OPPERKROKET_ID, bouwAppHome2Blocks, publiceerHome, homeKrijgt2, homeKaart, homeBeelden, zorgVoorKaartbeelden, voerTrekkingUit, rotteKroketTik, rkStaat, rkBewaar, rkSaboteer };
+if (process.env.KROKET_ROOKTEST) module.exports = { maakBeeldBytes, herstelKaartbeelden, startStilleMissie, dagSleutel, stadKeuzes, voegToeAanArchief, regieKlok, voerOffer, voerBamischijfAanval, bouwDashboardData, voerDashboardActie, saveInstellingen, casinoOpen, regieTik, bouwRegieStand, voerIngreepUit, UITVOERDERS, regieStaat, bewaarRegie, stemZaak, sluitZaak, mogAutonoomPosten, werkdagenStil, casinoToegangReden, casinoMax, casinoPlafond, boekCasinoUitslag, sluitGeleKaartPoll, startGeleKaartPoll, voerDuel, voerEer, winkelPrijs, prijsRedenen, prijsToelichting, CRON_LABELS, geplandeCronMeta, BINGO_POOL, bouwDossierBlok, voerRitueelUit, raadpleegStaat, bewaarRaadpleeg, bouwAppHomeBlocks, bouwNaslagVenster, kapHomeBlocks, stemTribunaal, vollooiMissie, telActie, getMondayOfWeek, kiesOpdrachten, opdrachtHaalbaar, opdrachtTekst, opdrachtPool, alleOpdrachten, kenAlliantiePuntenBonus, draagBijAanSeizoen, bedelUitkomst, legDagstandVast, OPPERKROKET_ID, bouwAppHome2Blocks, publiceerHome, homeKrijgt2, homeKaart, homeBeelden, zorgVoorKaartbeelden, voerTrekkingUit, rotteKroketTik, rkStaat, rkBewaar, rkSaboteer, rotteKroketDashboard, rotteKroketAfblazen };
 
 // Wat het dashboard over het casino laat zien (bouwDashboardData) en kan (/api/casino).
 function casinoDashboardData(naam) {
@@ -22371,6 +22398,7 @@ async function bouwDashboardData() {
     winkel,
     spel,
     instellingen: loadInstellingen(),
+    rotteKroket: rotteKroketDashboard(),
     regie: regieDash,
     nuBezig: bouwNuBezig(nu, regieDash, spel.casino.gokpauze.filter((g) => g.rustdag).length),
     // Geen scheveKansen-veld meer: de eigenaar wil de kansmechaniek nergens vermeld hebben, dus hij
@@ -22637,6 +22665,13 @@ async function voerDashboardActie(actie, body = {}) {
       logAudit('regie', `licht tribunaal tegen ${loadMembers()[z.doel]?.bijnaam || z.doel} stil beëindigd door de eigenaar`);
       return 'Zaak beëindigd, zonder uitspraak.';
     }
+    // Geen id of bijnaam in antwoord of log: de ronde loopt en de verrader is geheim.
+    case 'rotteKroketTrek': {
+      const uit = await voerTrekkingUit(app.client, { handmatig: true });
+      return uit.ok ? 'Trekking gedaan.' : uit.reden;
+    }
+    case 'rotteKroketAfblazen':
+      return rotteKroketAfblazen(app.client);
     case 'resetCooldowns':
       geminiKeyCooldownTot.clear(); providerCooldownTot.clear(); wisBank();
       return 'Cooldowns en bank gewist.';
