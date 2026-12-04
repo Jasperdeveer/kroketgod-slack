@@ -21,6 +21,7 @@ Draaien (vanuit de repo-root): `node scripts/rooktest/<script>.js`. Het harnas s
 
 - `klik(actionId, userId, extra)`: drukt een knop in, bijvoorbeeld `klik('wapen_kies', 'UA', { selected_option: { value: 'kroketmes' } })`.
 - `commando(userId, tekst)`: draait `/kroketgod <tekst>` en geeft het antwoord als tekst terug.
+- `verstuur(callbackId, userId, values)`: dient een modal in (`app.view`) met `view.state.values` = `values` en geeft het argument van `ack` terug (`undefined` bij succes, `{ response_action: 'errors', errors }` bij een weigering), bijvoorbeeld `verstuur('modal_rk_stem', 'UA', { rk_stem: { rk_stem_keuze: { selected_option: { value: 'UB' } } } })`.
 - `gebeurtenis(naam, event)`: draait elke handler die met `app.event(naam, fn)` is geregistreerd met `{ event, client }`, bijvoorbeeld `gebeurtenis('reaction_added', { user, reaction, item, item_user, event_ts })`.
 - `lees(bestand)` en `schrijf(bestand, data)`: de JSON-state in de tijdelijke map.
 - `posts` (alle `chat.postMessage`, met `text`, `blocks`, `thread`, `ts`) en `updates` (alle `chat.update`).

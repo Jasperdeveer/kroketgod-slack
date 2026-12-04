@@ -48,7 +48,7 @@ module.exports = async function harnas(test, { opstartMs = 2500 } = {}) {
   const updates = [];
   const ephemeral = []; // chat.postEphemeral: { user, text }
   const views = []; // client.views.* aanroepen: { fn, args }
-  const handlers = { action: [], command: {}, event: {} };
+  const handlers = { action: [], command: {}, event: {}, view: [] };
   let tsTeller = 1000;
   const schakel = { faalPost: false, reacties: [] }; // reacties: [{ name, users }] voor reactions.get
   // true: chat.postMessage gooit (een mislukte Slack-post)
@@ -66,7 +66,8 @@ module.exports = async function harnas(test, { opstartMs = 2500 } = {}) {
     action(id, fn) { handlers.action.push([id, fn]); }
     command(naam, fn) { handlers.command[naam] = fn; }
     event(naam, fn) { (handlers.event[naam] ||= []).push(fn); }
-    view() {} shortcut() {} options() {} message() {} use() {} error() {}
+    view(id, fn) { handlers.view.push([id, fn]); }
+    shortcut() {} options() {} message() {} use() {} error() {}
     async start() {} async stop() {}
   }
   const boltPad = require.resolve('@slack/bolt', { paths: [repo] });
@@ -86,6 +87,14 @@ module.exports = async function harnas(test, { opstartMs = 2500 } = {}) {
   }
   // Draait elke handler die met `app.event(naam, fn)` is geregistreerd, met { event, client, ack } (gebeurtenis('message', { user, text, channel, ts })).
   const gebeurtenis = async (naam, event) => { for (const fn of handlers.event[naam] || []) await fn({ event, client, ack: async () => {} }); };
+  // Dient een modal in als dit lid (`app.view(callbackId, fn)`) en geeft terug waarmee de handler `ack` aanriep, bv. { response_action: 'errors', ... }.
+  async function verstuur(callbackId, user, values) {
+    const fn = handlers.view.find(([k]) => (k instanceof RegExp ? k.test(callbackId) : k === callbackId))[1];
+    let antwoord;
+    await fn({ ack: async (r) => { antwoord = r; return r; }, body: { user: { id: user }, view: { callback_id: callbackId, state: { values }, private_metadata: '' } },
+      view: { callback_id: callbackId, state: { values } }, client });
+    return antwoord;
+  }
   const wacht = (ms) => new Promise((r) => setTimeout(r, ms));
   const ok = (cond, wat) => { console.log(`${cond ? '✔' : '✖'} ${wat}`); if (!cond) process.exitCode = 1; };
 
@@ -93,7 +102,7 @@ module.exports = async function harnas(test, { opstartMs = 2500 } = {}) {
   const index = require(path.join(repo, 'index.js'));
   await wacht(opstartMs);
   try {
-    await test({ klik, commando, lees, schrijf, posts, updates, ephemeral, views, ok, wacht, client, index, state, uitmap, r2, handlers, schakel, gebeurtenis });
+    await test({ klik, verstuur, commando, lees, schrijf, posts, updates, ephemeral, views, ok, wacht, client, index, state, uitmap, r2, handlers, schakel, gebeurtenis });
   } catch (err) { console.error('FOUT', err); process.exitCode = 1; }
   process.exit();
 };
