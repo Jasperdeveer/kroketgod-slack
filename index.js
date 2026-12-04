@@ -3831,6 +3831,13 @@ registreerFeature({ naam: 'rotte kroket', state: ['rottekroket.json'] });
 const rkStaat = () => readJSON('rottekroket.json', { telling: {}, overgeslagen: null, ronde: null, geschiedenis: [] });
 const rkBewaar = (staat) => writeJSON('rottekroket.json', staat);
 const rkLoopt = (staat = rkStaat()) => !!staat.ronde && !staat.ronde.onthuld && !staat.ronde.afgeblazen;
+// Elke gele kaart tijdens een lopende ronde (ook voor de verrader; de onthulling filtert hem eruit).
+// Dubbele kaarten voor één lid blijven staan: het doel telt "andere leden", de onthulling telt ze zelf.
+function noteerRkGeleKaart(userId) {
+  const staat = rkStaat();
+  if (!rkLoopt(staat)) return;
+  rkBewaar({ ...staat, ronde: { ...staat.ronde, geleKaarten: [...staat.ronde.geleKaarten, userId] } });
+}
 
 function rkLeden(nu) {
   const activiteit = loadActiviteit();
@@ -9703,7 +9710,7 @@ app.event('message', async ({ event, client }) => {
     // naaien, krijgt stilletjes een Duitse vlag (passieve emoji-reactie, geen LLM, altijd actief).
     // Ook de vlag komt na EMOJI_VERTRAGING_MS, zonder dat de rest van het bericht erop wacht.
     let vlagGezet = false;
-    if (event.user && event.text?.trim() && lijktOpVerklikking(event.text, event.user)) {
+    if (event.user && event.text?.trim() && !rkLoopt() && lijktOpVerklikking(event.text, event.user)) {
       vlagGezet = true;
       setTimeout(() => {
         client.reactions.add({ channel: event.channel, timestamp: event.ts, name: 'flag-de' }).catch(() => {});
@@ -11778,6 +11785,19 @@ async function voerBamischijfAanval(client, userId, metOffer) {
       : '_Eén aanval per dag — zelfs heilige krijgers moeten op adem komen. Morgen mag u weer._' };
   }
   const vijandNaam = raid.vijand?.naam || 'De Bamischijf der Duisternis';
+  // Ranzig vet (De Rotte Kroket): de eerstvolgende aanval doet niets. Lezen, wissen en bewaren
+  // zonder await ertussen, zodat een gelijktijdige tweede aanval het vet niet nog eens gebruikt.
+  // De aanval telt wel mee (dagpoging, telActie); er wordt niets verbruikt: geen offer, geen wapen, geen HP.
+  const rkStand = rkStaat();
+  if (rkLoopt(rkStand) && rkStand.ronde.ranzigVet) {
+    rkBewaar({ ...rkStand, ronde: { ...rkStand.ronde, ranzigVet: false } });
+    if (strijder.laatsteAanval === vandaagKey) strijder.tweedeAanval = vandaagKey;
+    strijder.laatsteAanval = vandaagKey;
+    raid.strijders[userId] = strijder;
+    writeJSON('bamischijf.json', raid);
+    await telActie(client, userId, 'raid_aanval');
+    return { ok: true, tekst: `🥓 _Uw aanval spatte uiteen op ranzig vet: ${vijandNaam} bleef ongedeerd (${raid.hp}/${raid.maxHp}). Uw wapen en uw offer blijven u bespaard._` };
+  }
   const gave = gaveVan(raid.vijand?.key);
   // Offer-aanval: betaal 1 kroketpunt voor een krachtigere uithaal (2–4 i.p.v. 1–3).
   if (metOffer) {
@@ -17902,6 +17922,7 @@ async function sluitGeleKaartPoll(client, { rng = Math.random } = {}) {
     return poll;
   }
   logGebeurtenis('gelekaart', poll.doelwitId, `${naam} ontving een gele kaart na stemming (${totaalTerecht}-${totaalOnterecht}): een uur geschorst`, null, poll.aanklagerId);
+  noteerRkGeleKaart(poll.doelwitId);
   const terugTijd = eindeUtc.toLocaleTimeString('nl-NL', { timeZone: 'Europe/Amsterdam', hour: '2-digit', minute: '2-digit' });
   const tekst = await kroketResponseMetVangnet(
     `De Raad heeft gestemd en een gele kaart voor ${naam} TOEGEKEND${poll.reden ? ' wegens de hieronder aangehaalde reden' : ''} ` +

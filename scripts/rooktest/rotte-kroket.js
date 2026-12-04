@@ -14,10 +14,20 @@ harnas(async (h) => {
   saveInstellingen({ rotteKroket: true, rotteKroketAnker: '2026-12-07', stilModus: false, alleenTestkanaal: false });
   h.schrijf('activiteit.json', Object.fromEntries(LEDEN.map((id) => [id, { laatsteBericht: amsMoment('2026-12-07', 10, 0) }])));
 
+  // Verklikken: voor de ronde krijgt een beschuldiging de Duitse vlag (controle), tijdens de ronde niet.
+  const bnUB = h.lees('members.json').UB.bijnaam;
+  const beschuldig = async (ts) => {
+    await h.gebeurtenis('message', { user: 'UA', text: `volgens mij is ${bnUB} de verrader`, channel: 'CKANAAL', ts });
+    await h.wacht(50);
+    return h.reactiesGezet.some((r) => r.name === 'flag-de' && r.timestamp === ts);
+  };
+  h.ok(await beschuldig('1800000001.000100'), 'voor de ronde krijgt een beschuldiging de Duitse vlag (controle)');
+
   await tik('2026-12-07', 11, 2);
   const ronde = rkStaat().ronde;
   h.ok(!!ronde && LEDEN.includes(ronde.verrader) && ronde.verdachten.length === 4, 'maandag 11:02: verrader getrokken uit de vier actieven');
   const { verrader } = ronde;
+  h.ok(!(await beschuldig('1800000002.000100')), 'tijdens de ronde krijgt dezelfde beschuldiging geen vlag');
   const [a, b, c] = LEDEN.filter((id) => id !== verrader);
   const bijnaam = h.lees('members.json')[verrader].bijnaam;
 
@@ -74,6 +84,33 @@ harnas(async (h) => {
   const aw = rkStaat().ronde.aanwijzingen[0];
   h.ok(aw?.feit === 'duelGewonnen' && aw.waarde === true && aw.past.length === 2, `de aanwijzing gaat over het duel en past op twee (${JSON.stringify(aw)})`);
   h.ok((await tik('2026-12-09', 11, 10)).length === 0, 'een tweede tik op woensdag doet niets');
+
+  // Donderdag: ranzig vet. Na de melding doet de eerstvolgende aanval 0 schade, met wapen in de hand en HP onaangeroerd; de daaropvolgende doet weer schade.
+  h.ok(rkSaboteer(verrader, 'ranzig', { nu: amsMoment('2026-12-10', 9, 30) })?.ok, 'donderdag 09:30: ranzig vet vastgelegd');
+  h.ok((await tik('2026-12-10', 11, 5)).includes('melding') && rkStaat().ronde.ranzigVet === true, 'donderdag 11:05: melding, het vet ligt klaar');
+  h.schrijf('bamischijf.json', { actief: true, hp: 40, maxHp: 40, vijand: { key: 'airfryer_kroket', naam: 'Testvijand' }, strijders: {}, arsenaal: { [a]: { inHand: 'vetbom' }, [b]: { inHand: 'vetbom' } } });
+  h.schrijf('scores.json', Object.fromEntries(LEDEN.map((id) => [id, 10])));
+  const ranzigPosts = h.posts.length;
+  const [r1, r2] = await Promise.all([h.index.voerBamischijfAanval(h.client, a, true), h.index.voerBamischijfAanval(h.client, b, false)]);
+  const na1 = h.lees('bamischijf.json');
+  const ranzig = [r1, r2].filter((r) => /ranzig vet/.test(r.tekst));
+  h.ok(ranzig.length === 1, `van twee gelijktijdige aanvallen krijgt er precies een het ranzige vet (${ranzig.length})`);
+  const slachtoffer = /ranzig vet/.test(r1.tekst) ? a : b;
+  h.ok(!ranzig[0].tekst.includes(bijnaam) && !ranzig[0].tekst.includes(verrader), 'de ranzige zin noemt niemand');
+  h.ok(na1.strijders[slachtoffer]?.schade === 0 && na1.strijders[slachtoffer].laatsteAanval && na1.arsenaal[slachtoffer].inHand === 'vetbom', 'ranzige aanval: 0 schade, telt als poging, wapen blijft in de hand');
+  h.ok(!h.posts.slice(ranzigPosts).some((p) => /offert/.test(p.text || '')), 'ranzige aanval: het offer is niet gebracht (geen offerpost)');
+  h.ok(na1.hp === 40 - (na1.strijders[slachtoffer === a ? b : a].schade || 0) && rkStaat().ronde.ranzigVet === false, 'HP daalde alleen door de andere aanval en het vet is op');
+  h.ok(!h.posts.slice(ranzigPosts).some((p) => /ranzig/.test(p.text || '')), 'de ranzige aanval post niets over ranzig vet');
+  const nogEen = await h.index.voerBamischijfAanval(h.client, c, false);
+  h.ok(/deed −\d+ HP|miste/.test(nogEen.tekst) && !/ranzig/.test(nogEen.tekst) && h.lees('bamischijf.json').strijders[c].schade >= 0, 'de volgende aanval is weer gewoon');
+
+  // Een gele kaart via de bestaande stemming komt in de ronde (ook de lijst van geleKaarten blijft los van de verrader).
+  h.schrijf('geleKaarten.json', {}); h.schrijf('verbanning.json', {}); h.schakel.reacties = [{ name: 'large_yellow_square', users: LEDEN.filter((id) => id !== b).slice(0, 2) }];
+  await h.index.startGeleKaartPoll(h.client, b, a, 'voor de test', 'CKANAAL');
+  h.schrijf('gelekaartpoll.json', { ...h.lees('gelekaartpoll.json'), godStem: 'terecht', sluitTs: Date.now() - 1 });
+  await h.index.sluitGeleKaartPoll(h.client, { rng: () => 0.9 });
+  h.ok(h.lees('gelekaartpoll.json').uitkomst === 'terecht' && rkStaat().ronde.geleKaarten.includes(b), `een gele kaart via de stemming staat in ronde.geleKaarten (${JSON.stringify(rkStaat().ronde.geleKaarten)})`);
+  h.schrijf('verbanning.json', {}); h.schakel.reacties = [];
 
   h.ok((await tik('2026-12-11', 9, 10)).includes('stembord'), 'vrijdag 09:10: stembord');
   h.ok(!!rkStaat().ronde.stembord?.ts, 'het stembord heeft zijn ts');

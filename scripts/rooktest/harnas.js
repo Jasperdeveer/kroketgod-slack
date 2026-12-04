@@ -48,6 +48,7 @@ module.exports = async function harnas(test, { opstartMs = 2500 } = {}) {
   const updates = [];
   const ephemeral = []; // chat.postEphemeral: { user, text }
   const views = []; // client.views.* aanroepen: { fn, args }
+  const reactiesGezet = []; // reactions.add aanroepen: { name, timestamp, ... }
   const handlers = { action: [], command: {}, event: {}, view: [] };
   let tsTeller = 1000;
   const schakel = { faalPost: false, reacties: [] }; // reacties: [{ name, users }] voor reactions.get
@@ -58,6 +59,7 @@ module.exports = async function harnas(test, { opstartMs = 2500 } = {}) {
     if (ns === 'chat' && fn === 'update') updates.push(args);
     if (ns === 'chat' && fn === 'postEphemeral') ephemeral.push({ user: args.user, text: args.text });
     if (ns === 'views') views.push({ fn, args });
+    if (ns === 'reactions' && fn === 'add') reactiesGezet.push(args);
     if (ns === 'reactions' && fn === 'get') return { ok: true, message: { reactions: schakel.reacties || [] } };
     return { ok: true, ts: String(tsTeller), channel: 'CKANAAL', user_id: 'UBOT', view: { id: 'V1' }, members: ['UA', 'UB', 'UC', 'UD', 'UE', 'UF'], channels: [], user: { profile: {} }, response_metadata: {} };
   } }) });
@@ -102,7 +104,7 @@ module.exports = async function harnas(test, { opstartMs = 2500 } = {}) {
   const index = require(path.join(repo, 'index.js'));
   await wacht(opstartMs);
   try {
-    await test({ klik, verstuur, commando, lees, schrijf, posts, updates, ephemeral, views, ok, wacht, client, index, state, uitmap, r2, handlers, schakel, gebeurtenis });
+    await test({ klik, verstuur, commando, lees, schrijf, posts, updates, ephemeral, views, reactiesGezet, ok, wacht, client, index, state, uitmap, r2, handlers, schakel, gebeurtenis });
   } catch (err) { console.error('FOUT', err); process.exitCode = 1; }
   process.exit();
 };
