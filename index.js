@@ -52,6 +52,7 @@ const { FEATURES, registreerFeature } = require('./lib/registry.js');
 const { backupBestanden, controleerBackupDekking, maakBackup } = require('./lib/backup.js');
 const { dashboardAuth, logAudit, leesDashboardHtml } = require('./lib/dashboardkern.js');
 const { readJSON, writeJSON } = require('./lib/state.js');
+const { bewaarBericht } = require('./lib/apppostvak.js');
 const { isWeekendAms, getAmsOffsetMs, getMondayOfWeek, secondenTotVrijdagMiddag, volgendeMiddernachtPacific } = require('./lib/tijd.js');
 const { normaliseerOndertekening, splitsVoorBlokken, kiesKlasse, ontschreeuw, isSchreeuwer, roepUit, zonderToegestaanGeschreeuw, herhaaltZich } = require('./lib/tekst.js');
 const { commandoRegister, promptOverzicht, SUGGESTIES: commandoSuggesties } = require('./lib/commandoregister.js');
@@ -4885,6 +4886,11 @@ async function postEphemeral(client, channelId, userId, text, options = {}) {
   if (Array.isArray(options.blocks) && options.blocks.length) payload.blocks = options.blocks;
   try {
     await slackLimiter.schedule(() => client.chat.postEphemeral(payload));
+    // Kopie voor het app-postvak; de app-client toont het bericht zelf al, dus dan niet dubbel.
+    if (!client.isAppClient) {
+      try { bewaarBericht(userId, { text: payload.text, blocks: payload.blocks }); }
+      catch (e) { console.warn('Postvak-kopie mislukt:', e.message); }
+    }
     return true;
   } catch (err) {
     // user_not_in_channel e.d. — log, maar laat de aanroeper niet crashen. Wél de UITKOMST
