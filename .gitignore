@@ -132,6 +132,9 @@ casinobonus.json
 gokpauze.json
 casinostats.json
 regie.json
+# Geheim: wie de Verborgen Hand en wie de Rotte Kroket is. De repo is publiek.
+verborgenhand.json
+rottekroket.json
 
 # De seed-state van de rooktests is verzonnen (leden UA..UF) en hoort wel in git.
 !scripts/rooktest/seed-state/*.json
