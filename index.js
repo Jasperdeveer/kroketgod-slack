@@ -60,11 +60,12 @@ const { bouwCommandoMenus, bouwMenuBlocks, bouwCommandoModal, bouwCommandoTekst,
 const { hpBalk, homeTabel, homeBalken, homeVoortgang, homeVoortgangInline, ladingMeter, METER_MAX, homeKaartKop } = require('./lib/blocks.js');
 const { loadInstellingen, instelling, saveInstellingen } = require('./lib/instellingen.js');
 const { maakRegister } = require('./lib/appregister.js');
-const { startAppServer } = require('./lib/appserver.js');
+const { startAppServer, USER_SCOPE: APP_USER_SCOPE } = require('./lib/appserver.js');
 const { vangtOp } = require('./lib/appclient.js');
 const appSessies = require('./lib/appsessies.js');
 const { maakSchermen } = require('./lib/appschermen.js');
 const appPostvak = require('./lib/apppostvak.js');
+let appDraait = false; // pas als de app-server luistert (startIPhoneApp): zonder app geen postvakkopieën
 const { ARCHIEF_BESTAND, laadArchief, voegToeAanArchief, zoekArchief, entriesTussen, willekeurigCitaat, herschrijfArchief, archiefOmvang } = require('./lib/archief.js');
 // Een anoniem gelegde vloek blijft anoniem, ook in het archief en de kroniek.
 const { vloekGelegdTekst, anonimiseerVloekRegel, anonimiseerKroniek } = require('./lib/anoniem.js');
@@ -504,7 +505,7 @@ const app = new App({
           }
           const naam = loadMembers()[userId]?.bijnaam || userId;
           logAudit('app', `${naam}: ${r.ontkoppeld ? 'ontkoppeld' : 'was niet gekoppeld'}`);
-          res.writeHead(200, { 'Content-Type': 'application/json', 'Access-Control-Allow-Origin': '*' });
+          res.writeHead(200, { 'Content-Type': 'application/json' });
           res.end(JSON.stringify({ ok: true, ontkoppeld: r.ontkoppeld }));
         } catch (err) {
           res.writeHead(500, { 'Content-Type': 'application/json' });
@@ -4919,10 +4920,11 @@ async function postEphemeral(client, channelId, userId, text, options = {}) {
   if (Array.isArray(options.blocks) && options.blocks.length) payload.blocks = options.blocks;
   try {
     await viaLimiter(client, userId, () => client.chat.postEphemeral(payload));
-    // Kopie voor het app-postvak, behalve als de app het dit lid zelf al toont. Gaat het via de
-    // app-client naar een ánder lid, dan landt het gewoon in Slack en hoort het in diens postvak.
-    if (!vangtOp(client, userId)) {
-      try { bewaarBericht(userId, { text: payload.text, blocks: payload.blocks }); }
+    // Kopie voor het app-postvak, alleen als de app draait en dit lid gekoppeld is, en niet als de app
+    // het dit lid zelf al toont. Gaat het via de app-client naar een ánder lid, dan landt het gewoon in
+    // Slack en hoort het in diens postvak.
+    if (appDraait && !vangtOp(client, userId)) {
+      try { if (appSessies.userToken(userId)) bewaarBericht(userId, { text: payload.text, blocks: payload.blocks }); }
       catch (e) { console.warn('Postvak-kopie mislukt:', e.message); }
     }
     return true;
@@ -22588,7 +22590,7 @@ function startIPhoneApp() {
         homeMelding,
         magApp,
         oauth: {
-          authorizeUrl: (state) => `https://slack.com/oauth/v2/authorize?${new URLSearchParams({ client_id, user_scope: 'chat:write,reactions:write', redirect_uri, state })}`,
+          authorizeUrl: (state) => `https://slack.com/oauth/v2/authorize?${new URLSearchParams({ client_id, user_scope: APP_USER_SCOPE, redirect_uri, state })}`,
           async wissel(code) {
             const r = await appOauthClient.oauth.v2.access({ client_id, client_secret, code, redirect_uri });
             return { userId: r.authed_user?.id, teamId: r.team?.id, token: r.authed_user?.access_token, scope: r.authed_user?.scope };
@@ -22602,7 +22604,10 @@ function startIPhoneApp() {
         emoji: appEmoji,
       },
     });
-    server.on('listening', () => console.log(`📱 iPhone-app luistert op poort 3002 (${new URL('/app/', basis).href})`));
+    server.on('listening', () => {
+      appDraait = true;
+      console.log(`📱 iPhone-app luistert op poort 3002 (${new URL('/app/', basis).href})`);
+    });
   } catch (err) {
     console.error('⚠️ iPhone-app starten mislukt:', err.message);
   }
