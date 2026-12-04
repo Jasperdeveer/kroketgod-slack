@@ -96,10 +96,10 @@ scp -q "${LOKAAL_PAD}/lib/"*.js "${SERVER}:${SERVER_PAD}/lib/"
 info "  lib/ ($(ls -1 "${LOKAAL_PAD}/lib/"*.js | wc -l | tr -d ' ') modules)"
 scp -q "${LOKAAL_PAD}/fonts/"* "${SERVER}:${SERVER_PAD}/fonts/"
 info "  fonts/"
-# De statische bestanden van de iPhone-app, zodra die map er is.
+# De statische bestanden van de iPhone-app, zodra die map er is. De hele map met -r: een submap of
+# een lege map laat een glob-scp onder set -e de deploy afbreken.
 if [[ -d "${LOKAAL_PAD}/app" ]]; then
-  ssh "$SERVER" "mkdir -p '${SERVER_PAD}/app'"
-  scp -q "${LOKAAL_PAD}/app/"* "${SERVER}:${SERVER_PAD}/app/"
+  scp -q -r "${LOKAAL_PAD}/app" "${SERVER}:${SERVER_PAD}/"
   info "  app/"
 fi
 

@@ -24,17 +24,18 @@ let laatsteHome = 0;
 let poging = null; // lopende inlogpoging
 
 // ── Netwerk ─────────────────────────────────────────────────────────────────────
-// De enige fetch: { status, data }; status 0 als er geen verbinding was.
+// De enige fetch: { status, data }; status 0 als er geen verbinding was. Na 30 s geven we het op
+// (de server zelf stopt al na 20 s): dan hapert de frituur, als bij een 504.
 async function haal(pad, body) {
   const opties = body === undefined ? {} : { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) };
   try {
-    const res = await fetch(pad, opties);
+    const res = await fetch(pad, { ...opties, signal: AbortSignal.timeout(30_000) });
     const tekst = await res.text();
     let data;
     try { data = JSON.parse(tekst); } catch { data = { fout: tekst }; } // een buitenstaander krijgt kale tekst
     return { status: res.status, data };
-  } catch {
-    return { status: 0, data: {} };
+  } catch (err) {
+    return err && err.name === 'TimeoutError' ? { status: 504, data: { fout: HAPERT } } : { status: 0, data: {} };
   }
 }
 
@@ -55,7 +56,10 @@ function doe(werk) {
   bezig = true;
   document.body.classList.add('bezig');
   lopend = (async () => {
-    try { await werk(); } finally {
+    try { await werk(); } catch (err) {
+      console.error(err);
+      meld(HAPERT);
+    } finally {
       bezig = false;
       document.body.classList.remove('bezig');
     }
