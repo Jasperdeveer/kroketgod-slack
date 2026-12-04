@@ -174,6 +174,7 @@ const {
 const {
   MIN_VERDACHTEN, MIN_POOL, amsDelen, maandagVan, isRondeweek, verdachten, trekkingspool, kiesVerrader,
   DOELEN, kiesDoel, dueStappen, kiesAanwijzing, stem: rkStem, uitslag: rkUitslag, doelGehaald, PUNTEN,
+  magSaboteren, meldMoment, toetsGerucht, MAX_SABOTAGES, GREEP_PUNTEN, GERUCHT_MAX,
 } = require('./lib/rottekroket.js');
 // Alleen wat index.js zélf gebruikt. De uitvoervalidatie (rijksgrens, uit-karakter, lege
 // respons) zit in lib/llm.js, waar élk modelantwoord langskomt — niet hier; die symbolen
@@ -4025,6 +4026,119 @@ app.view('modal_rk_stem', async ({ ack, body, view, client }) => {
   } catch (err) { await meldFout(client, rkKnopBody(body), 'een stem voor de Rotte Kroket', err); }
 });
 
+// ── Sabotages en de App Home-kaart ──
+const RK_KNOPTEKST = { ranzig: '🤢 Ranzig vet', greep: '✋ Greep in de Vetpot', gerucht: '🗣️ Een gerucht' };
+
+// Dezelfde ctx voor de knoppen in de Home en voor de klik. Nooit zonder vetpot: dan laat magSaboteren elke greep door.
+function rkSabotageCtx(verrader) {
+  const raid = readJSON('bamischijf.json', {});
+  return { vijandActief: !!(raid.actief && !raid.verslagen), vetpot: loadVetpot().pot, geblokkeerd: !!(isAfwezig(verrader) || isVerbannen(verrader)) };
+}
+
+// undefined voor wie niet de verrader van een lopende ronde is: die krijgt niets te zien, ook geen log.
+function rkSabotageReden(staat, userId, soort, nu) {
+  if (!rkLoopt(staat) || staat.ronde.verrader !== userId) return undefined;
+  return magSaboteren(staat.ronde, soort, nu, rkSabotageCtx(userId));
+}
+
+// Lezen, toetsen en bewaren zonder await ertussen: een dubbelklik telt één keer. Geen telActie en geen punten.
+function rkSaboteer(userId, soort, { nu = Date.now(), tekst = null } = {}) {
+  const staat = rkStaat();
+  const reden = rkSabotageReden(staat, userId, soort, nu);
+  if (reden === undefined) return null;
+  if (reden) return { ok: false, reden };
+  const sabotage = { soort, ts: nu, meldTs: meldMoment(nu), gemeld: false, ...(tekst ? { tekst } : {}) };
+  rkBewaar({ ...staat, ronde: { ...staat.ronde, sabotages: [...staat.ronde.sabotages, sabotage] } });
+  return { ok: true, sabotage };
+}
+
+const rkSabotageBevestiging = (s) =>
+  `🥀 _Het is gedaan: ${RK_SABOTAGE_NAAM[s.soort]}. De Kroket God fluistert het nieuws op het hele uur (${rkMoment(s.meldTs)}), en uw naam valt daarbij nergens._`;
+
+// De meldingen in het kanaal: wat er gebeurde, nooit wie. Het gerucht is alleen de tekst van de verrader zelf.
+function rkMeldingPost(s, gegrepen) {
+  const kern = {
+    ranzig: '> Er is geknoeid aan het frituurvet. De eerstvolgende aanval op de weekvijand loopt erop stuk.',
+    greep: gegrepen
+      ? `> ${GREEP_PUNTEN} punten verdampten uit de Vetpot. Niemand zag de hand die ze nam.`
+      : '> Een hand greep in de Vetpot, maar de pot was te leeg. De greep viel in het niets.',
+    gerucht: `> Er fluistert een gerucht door de frituur:\n> “${s.tekst}”\n> Of het waar is, weet alleen het vet.`,
+  }[s.soort];
+  return `🥀 *DE ROTTE KROKET WAS HIER* 🥀\n\n${kern}\n> Wie het deed, zegt de frituur niet.\n\n— De Almachtige Kroket God`;
+}
+
+// De kaart in ieders App Home zolang er een ronde loopt. Alleen de verrader ziet zijn doel en de sabotageknoppen.
+function rotteKroketHomeBlocks(userId) {
+  const staat = rkStaat();
+  if (!rkLoopt(staat)) return [];
+  const r = staat.ronde;
+  const fase = r.stembord ? 'de stemming is open. Wijs vóór vrijdag 16:00 de verrader aan.'
+    : r.aanwijzingen.length ? 'de frituur geeft aanwijzingen prijs. Vrijdag wijst u de verrader aan.'
+      : 'de frituur zwijgt nog. Woensdag en donderdag geeft het vet aanwijzingen prijs.';
+  const blocks = [...homeKaartKop('🥀 DE ROTTE KROKET'), { type: 'section', text: { type: 'mrkdwn', text: kapTekst(
+    `Er ligt een rotte kroket tussen de goede. Eén van u dient deze week een ander doel dan het genootschap.\n*Fase:* ${fase}` +
+    r.aanwijzingen.map((a) => `\n> ${a.tekst}`).join(''), 3000) } }];
+  if (r.stembord) blocks.push({ type: 'actions', elements: [RK_STEMKNOP] });
+  if (r.verrader !== userId) return blocks;
+
+  const nu = Date.now();
+  const ctx = rkSabotageCtx(userId);
+  const knoppen = Object.keys(RK_KNOPTEKST).filter((soort) => !magSaboteren(r, soort, nu, ctx))
+    .map((soort) => ({ type: 'button', action_id: `rk_sabotage_${soort}`, text: { type: 'plain_text', text: RK_KNOPTEKST[soort], emoji: true } }));
+  blocks.push({ type: 'section', text: { type: 'mrkdwn', text:
+    `_Alleen u ziet dit deel: u bent de Rotte Kroket._\n*Uw doel:* ${RK_DOEL_TEKST[r.doel]}\n` +
+    `*Sabotages over:* ${MAX_SABOTAGES - r.sabotages.length} van ${MAX_SABOTAGES}, hoogstens één per dag, maandag tot en met donderdag.` } });
+  if (knoppen.length) blocks.push({ type: 'actions', elements: knoppen });
+  blocks.push({ type: 'context', elements: [{ type: 'mrkdwn', text: knoppen.length
+    ? `_Ranzig vet: de eerstvolgende aanval op de weekvijand loopt stuk. Greep: ${GREEP_PUNTEN} punten verdampen uit de Vetpot. Gerucht: u schrijft, de frituur fluistert. Elke sabotage wordt pas op het eerstvolgende hele uur gemeld, nooit met uw naam._`
+    : `_${magSaboteren(r, 'gerucht', nu, ctx)}_` }] }); // gerucht kent geen eigen weigering: dit is de algemene reden
+  return blocks;
+}
+
+// Alleen de verrader heeft deze knoppen. Klikt een ander (een oude Home), dan gebeurt er niets: geen ephemeral, geen log.
+app.action(/^rk_sabotage_(ranzig|greep)$/, async ({ ack, body, action, client }) => {
+  await ack();
+  try {
+    const uit = rkSaboteer(body.user.id, action.action_id.replace('rk_sabotage_', ''));
+    if (uit) await publiceerHome(client, body.user.id, uit.ok ? rkSabotageBevestiging(uit.sabotage) : `🥀 _${uit.reden}_`);
+  } catch (err) { await meldFout(client, rkKnopBody(body), 'een sabotage', err); }
+});
+
+const RK_GERUCHT_MODAL = {
+  type: 'modal', callback_id: 'modal_rk_gerucht',
+  title: { type: 'plain_text', text: 'Een gerucht' },
+  submit: { type: 'plain_text', text: 'Laat het fluisteren' },
+  close: { type: 'plain_text', text: 'Toch niet' },
+  blocks: [
+    { type: 'section', text: { type: 'mrkdwn', text: `🥀 *Wat moet de frituur fluisteren?*\n_Hoogstens ${GERUCHT_MAX} tekens. De Kroket God plaatst het op het eerstvolgende hele uur, zonder uw naam. Namen van leden mogen._` } },
+    { type: 'input', block_id: 'rk_gerucht_tekst', label: { type: 'plain_text', text: 'Het gerucht' },
+      element: { type: 'plain_text_input', action_id: 'rk_gerucht_tekst', max_length: GERUCHT_MAX } },
+  ],
+};
+
+app.action('rk_sabotage_gerucht', async ({ ack, body, client }) => {
+  await ack();
+  try {
+    const reden = rkSabotageReden(rkStaat(), body.user.id, 'gerucht', Date.now());
+    if (reden === undefined) return;
+    if (reden) await publiceerHome(client, body.user.id, `🥀 _${reden}_`);
+    else await client.views.open({ trigger_id: body.trigger_id, view: RK_GERUCHT_MODAL });
+  } catch (err) { await meldFout(client, rkKnopBody(body), 'het openen van een gerucht', err); }
+});
+
+app.view('modal_rk_gerucht', async ({ ack, body, view, client }) => {
+  const userId = body.user.id;
+  const fout = (tekst) => ack({ response_action: 'errors', errors: { rk_gerucht_tekst: tekst } });
+  const toets = toetsGerucht(view.state.values.rk_gerucht_tekst?.rk_gerucht_tekst?.value || '');
+  if (!toets.ok) return fout(toets.reden);
+  const uit = rkSaboteer(userId, 'gerucht', { tekst: toets.tekst });
+  if (!uit) return fout('De ronde is voorbij. Dit gerucht gaat niet meer rond.');
+  if (!uit.ok) return fout(uit.reden);
+  await ack();
+  try { await publiceerHome(client, userId, rkSabotageBevestiging(uit.sabotage)); }
+  catch (err) { await meldFout(client, rkKnopBody(body), 'een gerucht van de Rotte Kroket', err); }
+});
+
 // ── De onthulling ──
 const RK_SABOTAGE_NAAM = { ranzig: 'ranzig vet', greep: 'een greep in de Vetpot', gerucht: 'een gerucht' };
 const rkMoment = (ms) => new Intl.DateTimeFormat('nl-NL', { timeZone: 'Europe/Amsterdam', weekday: 'long', hour: '2-digit', minute: '2-digit' }).format(ms);
@@ -4127,8 +4241,27 @@ async function rotteKroketTik(client, { nu = Date.now() } = {}) {
         }
       } else if (stap === 'onthulling') {
         await rkOnthul(client);
+      } else if (stap === 'melding') {
+        // Effect en `gemeld` eerst vastleggen (geen await ertussen), dan posten: een dubbele tik verdubbelt niets.
+        const s = rkStaat();
+        const vetpot = loadVetpot();
+        let gegrepen = false;
+        let ranzigVet = s.ronde.ranzigVet;
+        const posts = [];
+        const sabotages = s.ronde.sabotages.map((x) => {
+          if (x.gemeld || x.meldTs > nu) return x;
+          const greep = x.soort === 'greep' && vetpot.pot >= GREEP_PUNTEN;
+          if (greep) { vetpot.pot -= GREEP_PUNTEN; gegrepen = true; }
+          if (x.soort === 'ranzig') ranzigVet = true;
+          posts.push(rkMeldingPost(x, greep));
+          return { ...x, gemeld: true };
+        });
+        if (gegrepen) saveVetpot(vetpot);
+        rkBewaar({ ...s, ronde: { ...s.ronde, sabotages, ranzigVet } });
+        for (const tekst of posts) {
+          await postToChannel(client, KANAAL(), tekst).catch((err) => console.error('⚠️ Rotte Kroket: melding niet gepost:', err.data?.error || err.message));
+        }
       }
-      // melding: nog een no-op.
       gedaan.push(stap);
     } catch (err) {
       console.error(`⚠️ Rotte Kroket (${stap}) mislukt:`, err.data?.error || err.message);
@@ -15030,7 +15163,7 @@ async function voerRitueelUit(client, { userId, ritueel, rest, channelId, respon
 
 
 // De rooktests (scripts/rooktest/) komen zo bij de regisseur.
-if (process.env.KROKET_ROOKTEST) module.exports = { maakBeeldBytes, herstelKaartbeelden, startStilleMissie, dagSleutel, stadKeuzes, voegToeAanArchief, regieKlok, voerOffer, voerBamischijfAanval, bouwDashboardData, voerDashboardActie, saveInstellingen, casinoOpen, regieTik, bouwRegieStand, voerIngreepUit, UITVOERDERS, regieStaat, bewaarRegie, stemZaak, sluitZaak, mogAutonoomPosten, werkdagenStil, casinoToegangReden, casinoMax, casinoPlafond, boekCasinoUitslag, sluitGeleKaartPoll, startGeleKaartPoll, voerDuel, voerEer, winkelPrijs, prijsRedenen, prijsToelichting, CRON_LABELS, geplandeCronMeta, BINGO_POOL, bouwDossierBlok, voerRitueelUit, raadpleegStaat, bewaarRaadpleeg, bouwAppHomeBlocks, bouwNaslagVenster, kapHomeBlocks, stemTribunaal, vollooiMissie, telActie, getMondayOfWeek, kiesOpdrachten, opdrachtHaalbaar, opdrachtTekst, opdrachtPool, alleOpdrachten, kenAlliantiePuntenBonus, draagBijAanSeizoen, bedelUitkomst, legDagstandVast, OPPERKROKET_ID, bouwAppHome2Blocks, publiceerHome, homeKrijgt2, homeKaart, homeBeelden, zorgVoorKaartbeelden, voerTrekkingUit, rotteKroketTik, rkStaat, rkBewaar };
+if (process.env.KROKET_ROOKTEST) module.exports = { maakBeeldBytes, herstelKaartbeelden, startStilleMissie, dagSleutel, stadKeuzes, voegToeAanArchief, regieKlok, voerOffer, voerBamischijfAanval, bouwDashboardData, voerDashboardActie, saveInstellingen, casinoOpen, regieTik, bouwRegieStand, voerIngreepUit, UITVOERDERS, regieStaat, bewaarRegie, stemZaak, sluitZaak, mogAutonoomPosten, werkdagenStil, casinoToegangReden, casinoMax, casinoPlafond, boekCasinoUitslag, sluitGeleKaartPoll, startGeleKaartPoll, voerDuel, voerEer, winkelPrijs, prijsRedenen, prijsToelichting, CRON_LABELS, geplandeCronMeta, BINGO_POOL, bouwDossierBlok, voerRitueelUit, raadpleegStaat, bewaarRaadpleeg, bouwAppHomeBlocks, bouwNaslagVenster, kapHomeBlocks, stemTribunaal, vollooiMissie, telActie, getMondayOfWeek, kiesOpdrachten, opdrachtHaalbaar, opdrachtTekst, opdrachtPool, alleOpdrachten, kenAlliantiePuntenBonus, draagBijAanSeizoen, bedelUitkomst, legDagstandVast, OPPERKROKET_ID, bouwAppHome2Blocks, publiceerHome, homeKrijgt2, homeKaart, homeBeelden, zorgVoorKaartbeelden, voerTrekkingUit, rotteKroketTik, rkStaat, rkBewaar, rkSaboteer };
 
 // Wat het dashboard over het casino laat zien (bouwDashboardData) en kan (/api/casino).
 function casinoDashboardData(naam) {
@@ -19361,6 +19494,7 @@ function bouwAppHomeBlocks(userId, melding = '', extraBlocks = []) {
   // Het verzegelde perkament, alleen voor de uitverkorene van vandaag. Hoog op de pagina: het
   // geldt maar tot middernacht, en een uitnodiging die je moet zoeken, is er geen.
   topGroep('perkament', perkamentHomeBlocks(userId));
+  topGroep('rottekroket', rotteKroketHomeBlocks(userId));
 
   // ── De vaste bovenkant: VANDAAG, UW BEURT, WEEKVIJAND ──
   // Alles wat u nu kunt doen of niet mag missen, in één blok boven de rest. De oude losse kaarten
@@ -19534,7 +19668,7 @@ function bouwAppHome2Blocks(userId, melding = '', extraBlocks = [], opties = {})
   if (!loadMembers()[userId]) return klassiek; // geen lid: het korte bericht van de klassieke Home
   const nu = Date.now();
   const verbannen = isVerbannen(userId);
-  const bovenkant = klassiek.filter((b) => /^top_(kop|melding|extra|wie|voortgang|perkament)_/.test(b.block_id || ''));
+  const bovenkant = klassiek.filter((b) => /^top_(kop|melding|extra|wie|voortgang|perkament|rottekroket)_/.test(b.block_id || ''));
   const d = verbannen ? { opdrachten: [], info: [], acties: [], status: {}, deadlines: [] } : uwBeurtDelen(userId, nu);
 
   // Waarschuwingen: hoogstens 3 (verbannen eerst); de knoppen staan in de sectie UW BEURT eronder.
@@ -19611,6 +19745,7 @@ const HOME_MELDING_BLIJFT_MS = 60_000;
 const laatsteHomeMelding = new Map(); // userId → { melding, extraBlocks, tot }
 
 async function publiceerHome(client, userId, melding = '', extraBlocks = []) {
+  const wie = () => (rkLoopt() ? 'een lid' : userId); // tijdens een Rotte Kroket-ronde geen id in de log: alleen de verrader heeft een afwijkende Home
   if (melding || extraBlocks.length) {
     laatsteHomeMelding.set(userId, { melding, extraBlocks, tot: Date.now() + HOME_MELDING_BLIJFT_MS });
   } else {
@@ -19625,7 +19760,7 @@ async function publiceerHome(client, userId, melding = '', extraBlocks = []) {
         view: { type: 'home', blocks: [{ type: 'section', text: { type: 'plain_text', text: NIET_BESCHIKBAAR } }] },
       }));
     } catch (err) {
-      console.error(`⚠️ App Home publiceren voor ${userId} mislukt:`, err.data?.error || err.message);
+      console.error(`⚠️ App Home publiceren voor ${wie()} mislukt:`, err.data?.error || err.message);
     }
     return;
   }
@@ -19646,7 +19781,7 @@ async function publiceerHome(client, userId, melding = '', extraBlocks = []) {
         const nu = Date.now();
         if (nu - HOME2_FOUT.laatst > 3_600_000) {
           HOME2_FOUT.laatst = nu;
-          console.error(`⚠️ Home 2.0 voor ${userId} mislukt${i === 0 ? ' (met beelden)' : ', klassieke Home gepubliceerd'}:`, fout, JSON.stringify(err.data?.response_metadata || '').slice(0, 300));
+          console.error(`⚠️ Home 2.0 voor ${wie()} mislukt${i === 0 ? ' (met beelden)' : ', klassieke Home gepubliceerd'}:`, fout, JSON.stringify(err.data?.response_metadata || '').slice(0, 300));
           logAudit('home', `Home 2.0 ${i === 0 ? 'met beelden' : 'zonder beelden'} mislukt: ${fout}`);
         }
       }
@@ -19660,7 +19795,7 @@ async function publiceerHome(client, userId, melding = '', extraBlocks = []) {
   } catch (err) {
     const fout = err.data?.error || err.message;
     // Meestal: Home-tab staat uit in de Slack-app-config (error 'not_enabled' / invalid_arguments).
-    console.error(`⚠️ App Home publiceren voor ${userId} mislukt:`, fout);
+    console.error(`⚠️ App Home publiceren voor ${wie()} mislukt:`, fout);
     if (!GALERIJ_BEELD_UIT.aan) {
       GALERIJ_BEELD_UIT.aan = true;
       console.warn('   → galerij-beeld uitgeschakeld, Home opnieuw proberen zonder afbeelding.');
@@ -19671,7 +19806,7 @@ async function publiceerHome(client, userId, melding = '', extraBlocks = []) {
         }));
         return;
       } catch (err2) {
-        console.error(`⚠️ Ook zonder galerij-beeld mislukt voor ${userId}:`, err2.data?.error || err2.message);
+        console.error(`⚠️ Ook zonder galerij-beeld mislukt voor ${wie()}:`, err2.data?.error || err2.message);
       }
     }
   }
