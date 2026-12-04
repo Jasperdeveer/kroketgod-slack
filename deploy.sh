@@ -96,6 +96,12 @@ scp -q "${LOKAAL_PAD}/lib/"*.js "${SERVER}:${SERVER_PAD}/lib/"
 info "  lib/ ($(ls -1 "${LOKAAL_PAD}/lib/"*.js | wc -l | tr -d ' ') modules)"
 scp -q "${LOKAAL_PAD}/fonts/"* "${SERVER}:${SERVER_PAD}/fonts/"
 info "  fonts/"
+# De statische bestanden van de iPhone-app, zodra die map er is.
+if [[ -d "${LOKAAL_PAD}/app" ]]; then
+  ssh "$SERVER" "mkdir -p '${SERVER_PAD}/app'"
+  scp -q "${LOKAAL_PAD}/app/"* "${SERVER}:${SERVER_PAD}/app/"
+  info "  app/"
+fi
 
 for bestand in "${SERVER_EIGEN[@]}"; do
   lokaal="${LOKAAL_PAD}/${bestand}"

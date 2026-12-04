@@ -25,6 +25,8 @@ services:
     command: sh -c "npm install --omit=dev --no-audit --no-fund --loglevel=error && exec node index.js"
     ports:
       - "3001:3001"
+      # iPhone-app: alleen op de host zelf; Tailscale Funnel zet hem op internet.
+      - "127.0.0.1:3002:3002"
     volumes:
       - /home/jspr/kroketgod:/home/jspr/kroketgod
     mem_limit: 800m

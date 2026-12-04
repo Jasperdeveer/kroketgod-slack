@@ -60,6 +60,10 @@ const { bouwCommandoMenus, bouwMenuBlocks, bouwCommandoModal, bouwCommandoTekst,
 const { hpBalk, homeTabel, homeBalken, homeVoortgang, homeVoortgangInline, ladingMeter, METER_MAX, homeKaartKop } = require('./lib/blocks.js');
 const { loadInstellingen, instelling, saveInstellingen } = require('./lib/instellingen.js');
 const { maakRegister } = require('./lib/appregister.js');
+const { startAppServer } = require('./lib/appserver.js');
+const appSessies = require('./lib/appsessies.js');
+const { maakSchermen } = require('./lib/appschermen.js');
+const appPostvak = require('./lib/apppostvak.js');
 const { ARCHIEF_BESTAND, laadArchief, voegToeAanArchief, zoekArchief, entriesTussen, willekeurigCitaat, herschrijfArchief, archiefOmvang } = require('./lib/archief.js');
 // Een anoniem gelegde vloek blijft anoniem, ook in het archief en de kroniek.
 const { vloekGelegdTekst, anonimiseerVloekRegel, anonimiseerKroniek } = require('./lib/anoniem.js');
@@ -222,6 +226,7 @@ function slackGezond() {
   return isReady && slackFouten < SLACK_MAX_FOUTEN;
 }
 let BOT_USER_ID = null; // eigen Slack user-ID — opgehaald bij startup via auth.test
+let BOT_TEAM_ID = null; // werkruimte van de bot, uit dezelfde auth.test; de iPhone-app weigert andere teams
 
 const app = new App({
   token: process.env.SLACK_BOT_TOKEN,
@@ -22480,6 +22485,87 @@ async function gracefulShutdown(signaal) {
 process.on('SIGTERM', () => gracefulShutdown('SIGTERM'));
 process.on('SIGINT',  () => gracefulShutdown('SIGINT'));
 
+// ── iPhone-app: de tweede ingang op poort 3002 (zie lib/appserver.js) ─────────────
+
+// Trekt een user token van de app in bij Slack. Gooit nooit: een mislukte intrekking wordt alleen gelogd.
+async function trekAppTokenIn(token) {
+  // Zonder token valt de client terug op die van de bot, en die mag hier nooit sneuvelen.
+  if (!token || token === process.env.SLACK_BOT_TOKEN) return;
+  try { await app.client.auth.revoke({ token }); }
+  catch (err) { console.error('⚠️ App-token intrekken mislukt:', err.data?.error || err.message); }
+}
+
+// 'buitenstaander' | 'dicht' | 'ja'. Alleen het lidmaatschap wordt bewaard; appToegang telt meteen.
+const _appBuitenstaander = new Map(); // userId → { ts, uit }
+async function magApp(userId) {
+  let c = _appBuitenstaander.get(userId);
+  if (!c || Date.now() - c.ts > 10 * 60_000) {
+    c = { ts: Date.now(), uit: await isBuitenstaander(app.client, userId) };
+    _appBuitenstaander.set(userId, c);
+  }
+  if (c.uit) return 'buitenstaander';
+  return instelling('appToegang') === 'eigenaar' && userId !== OPPERKROKET_ID ? 'dicht' : 'ja';
+}
+
+// Eigen emoji van de werkruimte als { naam: url }, aliassen opgelost. Een dag bewaard; mislukt het, dan over een uur opnieuw.
+let _appEmoji = { tot: 0, belofte: null };
+function appEmoji() {
+  if (Date.now() < _appEmoji.tot) return _appEmoji.belofte;
+  const belofte = app.client.emoji.list().then(({ emoji = {} }) => {
+    const uit = {};
+    for (const [naam, w] of Object.entries(emoji)) {
+      const url = String(w).startsWith('alias:') ? emoji[w.slice(6)] : w;
+      if (typeof url === 'string' && url.startsWith('https://')) uit[naam] = url;
+    }
+    return uit;
+  }).catch((err) => {
+    console.warn('⚠️ Emoji ophalen mislukt:', err.data?.error || err.message);
+    _appEmoji.tot = Date.now() + 3600_000;
+    return {};
+  });
+  _appEmoji = { tot: Date.now() + 24 * 3600_000, belofte };
+  return belofte;
+}
+
+function startIPhoneApp() {
+  const { APP_BASIS_URL: basis, SLACK_CLIENT_ID: client_id, SLACK_CLIENT_SECRET: client_secret } = process.env;
+  if (!basis || !client_id || !client_secret) {
+    console.log('📱 iPhone-app staat uit: APP_BASIS_URL, SLACK_CLIENT_ID of SLACK_CLIENT_SECRET ontbreekt.');
+    return;
+  }
+  try {
+    const redirect_uri = new URL('/app/oauth/callback', basis).href;
+    const server = startAppServer({
+      basisUrl: basis,
+      deps: {
+        register: appRegister,
+        echteClient: app.client,
+        sessies: appSessies,
+        schermen: maakSchermen(),
+        postvak: appPostvak,
+        publiceerHome,
+        magApp,
+        oauth: {
+          authorizeUrl: (state) => `https://slack.com/oauth/v2/authorize?${new URLSearchParams({ client_id, user_scope: 'chat:write,reactions:write', redirect_uri, state })}`,
+          async wissel(code) {
+            const r = await app.client.oauth.v2.access({ client_id, client_secret, code, redirect_uri });
+            return { userId: r.authed_user?.id, teamId: r.team?.id, token: r.authed_user?.access_token, scope: r.authed_user?.scope };
+          },
+          trekIn: trekAppTokenIn,
+        },
+        teamId: BOT_TEAM_ID,
+        kanaalId: process.env.SLACK_CHANNEL_ID,
+        botUserId: BOT_USER_ID,
+        namen: () => Object.fromEntries(Object.entries(loadMembers()).map(([id, m]) => [id, m.bijnaam])),
+        emoji: appEmoji,
+      },
+    });
+    server.on('listening', () => console.log(`📱 iPhone-app luistert op poort 3002 (${new URL('/app/', basis).href})`));
+  } catch (err) {
+    console.error('⚠️ iPhone-app starten mislukt:', err.message);
+  }
+}
+
 // ── Start ──────────────────────────────────────────────────────────────────────
 
 (async () => {
@@ -22505,11 +22591,13 @@ process.on('SIGINT',  () => gracefulShutdown('SIGINT'));
   try {
     const auth = await app.client.auth.test();
     BOT_USER_ID = auth.user_id;
+    BOT_TEAM_ID = auth.team_id;
     onthoudBotScopes(auth); // heeft de bot files:read? Dan biedt het gastvenster een upload aan.
     console.log(`🤖 Bot-user-ID: ${BOT_USER_ID}`);
   } catch (err) {
     console.warn('⚠️ Kon bot-user-ID niet ophalen:', err.message);
   }
+  startIPhoneApp(); // na auth.test: de app heeft het team-ID nodig
   laadPersistenteTestKanalen(); // eerder geleerde test-ID's van disk (overleeft herstart)
   // Na een deploy of herstart iedereen meteen de nieuwe Home geven, niet pas als hij de tab
   // opent. Even wachten zodat de opstartdrukte (crons, wereldbord) eerst voorbij is; de
