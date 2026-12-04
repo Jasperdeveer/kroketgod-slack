@@ -58,6 +58,7 @@ const { commandoRegister, promptOverzicht, SUGGESTIES: commandoSuggesties } = re
 const { bouwCommandoMenus, bouwMenuBlocks, bouwCommandoModal, bouwCommandoTekst, leesModalWaarden, heeftVelden } = require('./lib/homecommandos.js');
 const { hpBalk, homeTabel, homeBalken, homeVoortgang, homeVoortgangInline, ladingMeter, METER_MAX, homeKaartKop } = require('./lib/blocks.js');
 const { loadInstellingen, instelling, saveInstellingen } = require('./lib/instellingen.js');
+const { maakRegister } = require('./lib/appregister.js');
 const { ARCHIEF_BESTAND, laadArchief, voegToeAanArchief, zoekArchief, entriesTussen, willekeurigCitaat, herschrijfArchief, archiefOmvang } = require('./lib/archief.js');
 // Een anoniem gelegde vloek blijft anoniem, ook in het archief en de kroniek.
 const { vloekGelegdTekst, anonimiseerVloekRegel, anonimiseerKroniek } = require('./lib/anoniem.js');
@@ -729,6 +730,10 @@ const app = new App({
     },
   ],
 });
+
+// Register van alle app.action/app.view-handlers, zodat de iPhone-app ze kan aanroepen.
+const appRegister = maakRegister();
+appRegister.spiegel(app);
 
 // Globale Bolt error handler — vangt errors op die door handlers bubblelen
 app.error(async ({ error }) => {
