@@ -136,3 +136,6 @@ regie.json
 # De seed-state van de rooktests is verzonnen (leden UA..UF) en hoort wel in git.
 !scripts/rooktest/seed-state/*.json
 beeldbudget.json
+appsleutels.json
+appberichten.json
+apppush.json
