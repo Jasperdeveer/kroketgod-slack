@@ -25,24 +25,24 @@
     const zet = (html) => `\u0001${opzij.push(html) - 1}\u0002`;
     let t = String(text == null ? '' : text).replace(/[\u0001\u0002]/g, '');
 
-    t = t.replace(/```([\s\S]*?)```/g, (_, code) => zet(`<pre class="kg-code"><code>${esc(code.replace(/^\n/, ''))}</code></pre>`));
-    t = t.replace(/`([^`\n]+)`/g, (_, code) => zet(`<code>${esc(code)}</code>`));
+    t = t.replace(/```([\s\S]*?)```/g, (_, code) => zet(`<pre class="kg-code"><code>${esc(ontEsc(code.replace(/^\n/, '')))}</code></pre>`));
+    t = t.replace(/`([^`\n]+)`/g, (_, code) => zet(`<code>${esc(ontEsc(code))}</code>`));
 
     t = t.replace(/<([^<>\n]*)>/g, (heel, inhoud) => {
       const [doel, ...rest] = inhoud.split('|');
       const label = rest.join('|');
       if (/^https?:\/\//i.test(doel)) {
         const url = ontEsc(doel);
-        return zet(`<a href="${esc(url)}" target="_blank" rel="noopener">${esc(label || doel)}</a>`);
+        return zet(`<a href="${esc(url)}" target="_blank" rel="noopener">${esc(ontEsc(label || doel))}</a>`);
       }
-      if (/^(javascript|data|vbscript):/i.test(doel.trim())) return zet(esc(label || doel));
+      if (/^(javascript|data|vbscript):/i.test(doel.trim())) return zet(esc(ontEsc(label || doel)));
       if (doel[0] === '@') {
         const id = doel.slice(1);
-        const naam = (c.namen && c.namen[id]) || label || id;
+        const naam = (c.namen && c.namen[id]) || ontEsc(label || id);
         return zet(`<span class="kg-noemer">@${esc(naam)}</span>`);
       }
       if (doel[0] === '!') return zet(`<span class="kg-noemer">@${esc(doel.slice(1).split('^')[0])}</span>`);
-      if (doel[0] === '#') return zet(`#${esc(label || doel.slice(1))}`);
+      if (doel[0] === '#') return zet(`#${esc(ontEsc(label || doel.slice(1)))}`);
       return zet(esc(heel));
     });
 
@@ -51,7 +51,7 @@
       return veiligeUrl(url) ? zet(`<img class="kg-emoji" src="${esc(url)}" alt="${esc(heel)}">`) : heel;
     });
 
-    t = esc(t.replace(/^&gt;/gm, '>')); // een Slack-geschreven citaat (&gt;) telt als >
+    t = esc(ontEsc(t)); // Slack-entiteiten eerst terug naar tekens, esc maakt er weer veilige tekst van (&gt; aan het regelbegin blijft een citaat)
     t = t.replace(/(^|[^\w*])\*(?!\s)([^*\n]+?)\*(?![\w*])/g, '$1<strong>$2</strong>');
     t = t.replace(/(^|[^\w])_(?!\s)([^_\n]+?)_(?!\w)/g, '$1<em>$2</em>');
     t = t.replace(/(^|[^\w~])~(?!\s)([^~\n]+?)~(?![\w~])/g, '$1<del>$2</del>');
@@ -101,10 +101,10 @@
     return `<select class="kg-keuze"${attrs}${meer ? ' multiple' : ''}>${kop}${(opties || []).map((o) => optieHtml(o, gekozen)).join('')}${groepen}</select>`;
   }
 
-  function groepHtml(el, attrs, soort, naam) {
+  function groepHtml(el, attrs, soort, naam, legend) {
     const gekozen = gekozenSet(el);
     const items = (el.options || []).map((o) => `<label class="kg-optie"><input type="${soort}" name="${esc(naam)}" value="${esc(o.value)}"${gekozen.has(String(o.value)) ? ' checked' : ''}> <span>${plat(o.text)}</span>${o.description ? ` <small>${plat(o.description)}</small>` : ''}</label>`);
-    return `<fieldset class="kg-groep"${attrs}>${items.join('')}</fieldset>`;
+    return `<fieldset class="kg-groep"${attrs}>${legend ? `<legend class="kg-label">${legend}</legend>` : ''}${items.join('')}</fieldset>`;
   }
 
   // inInput: veld in een input-blok (name + data-type, geen data-actie); anders een actie met data-actie.
@@ -179,7 +179,12 @@
       + (acties ? `<div class="kg-acties">${acties}</div>` : '') + '</div>';
   }
 
+  // Een kapot blok mag het scherm niet leegmaken: dat blok wordt de "alleen in Slack"-regel.
   function blokHtml(b, ctx) {
+    try { return blokBinnen(b, ctx); } catch (e) { return NIET_IN_SLACK; }
+  }
+
+  function blokBinnen(b, ctx) {
     if (!b || typeof b !== 'object') return '';
     switch (b.type) {
       case 'section': {
@@ -199,6 +204,12 @@
       case 'input': {
         if (b.block_id == null || !b.element || b.element.type === 'file_input') return NIET_IN_SLACK; // de server neemt dit niet aan
         const hint = b.hint ? `<small class="kg-hint">${plat(b.hint)}</small>` : '';
+        const titel = `${plat(b.label)}${b.optional ? '' : ' *'}`;
+        const soort = { radio_buttons: 'radio', checkboxes: 'checkbox' }[b.element.type];
+        if (soort) { // geen omliggend label: dat zou optie 1 activeren
+          const naam = `${b.block_id}.${b.element.action_id}`;
+          return `<div class="kg-veld">${groepHtml(b.element, ` data-type="${esc(b.element.type)}"`, soort, naam, titel)}${hint}</div>`;
+        }
         return `<div class="kg-veld"><label class="kg-label"><span>${plat(b.label)}${b.optional ? '' : ' *'}</span>${elementHtml(b.element, b.block_id, ctx, true)}</label>${hint}</div>`;
       }
       case 'card': return kaartHtml(b, ctx);
