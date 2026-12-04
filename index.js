@@ -488,6 +488,30 @@ const app = new App({
       },
     },
     {
+      // iPhone-app: een lid ontkoppelen (koppeling + sessies weg, Slack-token ingetrokken). Body: { userId }
+      path: '/api/app/ontkoppel',
+      method: ['POST'],
+      handler: async (req, res) => {
+        if (!dashboardAuth(req, res)) return;
+        try {
+          const { userId } = await leesBody(req);
+          const r = await appSessies.ontkoppelLid(userId, trekAppTokenIn);
+          if (!r.geldig) {
+            res.writeHead(400, { 'Content-Type': 'application/json' });
+            res.end(JSON.stringify({ ok: false, error: 'Ongeldig Slack-id' }));
+            return;
+          }
+          const naam = loadMembers()[userId]?.bijnaam || userId;
+          logAudit('app', `${naam}: ${r.ontkoppeld ? 'ontkoppeld' : 'was niet gekoppeld'}`);
+          res.writeHead(200, { 'Content-Type': 'application/json', 'Access-Control-Allow-Origin': '*' });
+          res.end(JSON.stringify({ ok: true, ontkoppeld: r.ontkoppeld }));
+        } catch (err) {
+          res.writeHead(500, { 'Content-Type': 'application/json' });
+          res.end(JSON.stringify({ ok: false, error: err.message }));
+        }
+      },
+    },
+    {
       // Persona-beheer: nieuwe nevenentiteit aanmaken of een bestaande bewerken vanuit het dashboard.
       // Body: { id? (leeg = nieuw), naam, icoon, trefwoord, systemPrompt, ongevraagd, actief }
       path: '/api/persona',
@@ -21886,6 +21910,7 @@ async function bouwDashboardData() {
     winkel,
     spel,
     instellingen: loadInstellingen(),
+    app: { toegang: instelling('appToegang'), gekoppeld: appSessies.gekoppeld().map((g) => ({ ...g, naam: naam(g.userId) })) },
     regie: regieDash,
     nuBezig: bouwNuBezig(nu, regieDash, spel.casino.gokpauze.filter((g) => g.rustdag).length),
     // Geen scheveKansen-veld meer: de eigenaar wil de kansmechaniek nergens vermeld hebben, dus hij
