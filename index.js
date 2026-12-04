@@ -19305,11 +19305,18 @@ const GALERIJ_BEELD_UIT = { aan: false };
 // Laatste melding per lid. Een automatische verversing (zie markeerHomeVerouderd) mag de
 // uitslag van een knop die iemand net indrukte niet meteen weer wegvegen.
 const HOME_MELDING_BLIJFT_MS = 60_000;
-const laatsteHomeMelding = new Map(); // userId → { melding, extraBlocks, tot }
+const laatsteHomeMelding = new Map(); // userId → { melding, extraBlocks, tot, gezet }
+
+// Voor de iPhone-app (na een 504): de melding die nu bovenaan de Home staat, of null als die verlopen is.
+function homeMelding(userId) {
+  const m = laatsteHomeMelding.get(userId);
+  return m && m.tot > Date.now() ? { melding: m.melding, extraBlocks: m.extraBlocks, gezet: m.gezet } : null;
+}
 
 async function publiceerHome(client, userId, melding = '', extraBlocks = []) {
   if (melding || extraBlocks.length) {
-    laatsteHomeMelding.set(userId, { melding, extraBlocks, tot: Date.now() + HOME_MELDING_BLIJFT_MS });
+    const nu = Date.now();
+    laatsteHomeMelding.set(userId, { melding, extraBlocks, tot: nu + HOME_MELDING_BLIJFT_MS, gezet: nu });
   } else {
     const vorige = laatsteHomeMelding.get(userId);
     if (vorige && vorige.tot > Date.now()) ({ melding, extraBlocks } = vorige);
@@ -22578,6 +22585,7 @@ function startIPhoneApp() {
         schermen: maakSchermen(),
         postvak: appPostvak,
         publiceerHome,
+        homeMelding,
         magApp,
         oauth: {
           authorizeUrl: (state) => `https://slack.com/oauth/v2/authorize?${new URLSearchParams({ client_id, user_scope: 'chat:write,reactions:write', redirect_uri, state })}`,
