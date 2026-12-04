@@ -4340,6 +4340,9 @@ const schoonOutput = (tekst) => normaliseerOndertekening(vervangNamen(
 // Slack Tier 3 = ~50 chat.postMessage per minuut per kanaal.
 // Bottleneck beperkt tot max 1 per 1200ms ≈ 50/min, voorkomt 429-queue-buildup.
 const slackLimiter = new Bottleneck({ minTime: 1200, maxConcurrent: 1 });
+// Wat de nep-client van de iPhone-app voor zijn eigen lid opvangt (publish, ephemeral), gaat niet naar
+// Slack en hoort dus niet in de rij; al het andere, ook via die client, blijft door de limiter gaan.
+const viaLimiter = (client, userId, fn) => (client?.isAppClient && client.appUserId === userId ? fn() : slackLimiter.schedule(fn));
 
 // ── Event deduplicatie ────────────────────────────────────────────────────────
 // Slack herverzendt events als de ack te laat komt (retry_attempt > 0).
@@ -4890,7 +4893,7 @@ async function postEphemeral(client, channelId, userId, text, options = {}) {
   if (options.thread_ts) payload.thread_ts = options.thread_ts;
   if (Array.isArray(options.blocks) && options.blocks.length) payload.blocks = options.blocks;
   try {
-    await slackLimiter.schedule(() => client.chat.postEphemeral(payload));
+    await viaLimiter(client, userId, () => client.chat.postEphemeral(payload));
     // Kopie voor het app-postvak; de app-client toont het bericht zelf al, dus dan niet dubbel.
     if (!client.isAppClient) {
       try { bewaarBericht(userId, { text: payload.text, blocks: payload.blocks }); }
@@ -19288,7 +19291,7 @@ async function publiceerHome(client, userId, melding = '', extraBlocks = []) {
   }
   if (await isBuitenstaander(client, userId)) {
     try {
-      await slackLimiter.schedule(() => client.views.publish({
+      await viaLimiter(client, userId, () => client.views.publish({
         user_id: userId,
         view: { type: 'home', blocks: [{ type: 'section', text: { type: 'plain_text', text: NIET_BESCHIKBAAR } }] },
       }));
@@ -19304,7 +19307,7 @@ async function publiceerHome(client, userId, melding = '', extraBlocks = []) {
     const beeldenPogingen = [homeBeelden(), {}];
     for (let i = 0; i < beeldenPogingen.length; i++) {
       try {
-        await slackLimiter.schedule(() => client.views.publish({
+        await viaLimiter(client, userId, () => client.views.publish({
           user_id: userId,
           view: { type: 'home', blocks: bouwAppHome2Blocks(userId, melding, extraBlocks, { beelden: beeldenPogingen[i] }) },
         }));
@@ -19321,7 +19324,7 @@ async function publiceerHome(client, userId, melding = '', extraBlocks = []) {
     }
   }
   try {
-    await slackLimiter.schedule(() => client.views.publish({
+    await viaLimiter(client, userId, () => client.views.publish({
       user_id: userId,
       view: { type: 'home', blocks: kapHomeBlocks(bouwAppHomeBlocks(userId, melding, extraBlocks)) },
     }));
@@ -19333,7 +19336,7 @@ async function publiceerHome(client, userId, melding = '', extraBlocks = []) {
       GALERIJ_BEELD_UIT.aan = true;
       console.warn('   → galerij-beeld uitgeschakeld, Home opnieuw proberen zonder afbeelding.');
       try {
-        await slackLimiter.schedule(() => client.views.publish({
+        await viaLimiter(client, userId, () => client.views.publish({
           user_id: userId,
           view: { type: 'home', blocks: kapHomeBlocks(bouwAppHomeBlocks(userId, melding, extraBlocks)) },
         }));
