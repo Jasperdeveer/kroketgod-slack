@@ -61,6 +61,7 @@ const { hpBalk, homeTabel, homeBalken, homeVoortgang, homeVoortgangInline, ladin
 const { loadInstellingen, instelling, saveInstellingen } = require('./lib/instellingen.js');
 const { maakRegister } = require('./lib/appregister.js');
 const { startAppServer } = require('./lib/appserver.js');
+const { vangtOp } = require('./lib/appclient.js');
 const appSessies = require('./lib/appsessies.js');
 const { maakSchermen } = require('./lib/appschermen.js');
 const appPostvak = require('./lib/apppostvak.js');
@@ -4366,7 +4367,7 @@ const schoonOutput = (tekst) => normaliseerOndertekening(vervangNamen(
 const slackLimiter = new Bottleneck({ minTime: 1200, maxConcurrent: 1 });
 // Wat de nep-client van de iPhone-app voor zijn eigen lid opvangt (publish, ephemeral), gaat niet naar
 // Slack en hoort dus niet in de rij; al het andere, ook via die client, blijft door de limiter gaan.
-const viaLimiter = (client, userId, fn) => (client?.isAppClient && client.appUserId === userId ? fn() : slackLimiter.schedule(fn));
+const viaLimiter = (client, userId, fn) => (vangtOp(client, userId) ? fn() : slackLimiter.schedule(fn));
 
 // ── Event deduplicatie ────────────────────────────────────────────────────────
 // Slack herverzendt events als de ack te laat komt (retry_attempt > 0).
@@ -4918,8 +4919,9 @@ async function postEphemeral(client, channelId, userId, text, options = {}) {
   if (Array.isArray(options.blocks) && options.blocks.length) payload.blocks = options.blocks;
   try {
     await viaLimiter(client, userId, () => client.chat.postEphemeral(payload));
-    // Kopie voor het app-postvak; de app-client toont het bericht zelf al, dus dan niet dubbel.
-    if (!client.isAppClient) {
+    // Kopie voor het app-postvak, behalve als de app het dit lid zelf al toont. Gaat het via de
+    // app-client naar een ánder lid, dan landt het gewoon in Slack en hoort het in diens postvak.
+    if (!vangtOp(client, userId)) {
       try { bewaarBericht(userId, { text: payload.text, blocks: payload.blocks }); }
       catch (e) { console.warn('Postvak-kopie mislukt:', e.message); }
     }
