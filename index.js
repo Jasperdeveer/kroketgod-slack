@@ -19862,7 +19862,8 @@ async function publiceerHome(client, userId, melding = '', extraBlocks = []) {
 
 app.event('app_home_opened', async ({ event, client }) => {
   if (event.tab !== 'home') return; // 'messages'-tab negeren
-  const naam = loadMembers()[event.user]?.bijnaam || event.user;
+  // Tijdens een Rotte Kroket-ronde zonder naam: de verrader opent zijn Home om te saboteren.
+  const naam = rkLoopt() ? 'een lid' : loadMembers()[event.user]?.bijnaam || event.user;
   console.log(`🏠 App Home geopend door ${naam}`);
   await publiceerHome(client, event.user);
 });
