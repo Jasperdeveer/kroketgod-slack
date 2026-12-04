@@ -8,7 +8,7 @@
 // dat met datums rekent. Zie lib/tijdzone.test.js.
 process.env.TZ = 'UTC';
 
-const { App } = require('@slack/bolt');
+const { App, webApi } = require('@slack/bolt');
 const Bottleneck = require('bottleneck');
 const cron = require('node-cron');
 const fs = require('fs');
@@ -22487,11 +22487,15 @@ process.on('SIGINT',  () => gracefulShutdown('SIGINT'));
 
 // ── iPhone-app: de tweede ingang op poort 3002 (zie lib/appserver.js) ─────────────
 
+// Eigen client zonder bot-token voor inloggen en intrekken: wat van internet komt, mag de wachtrij,
+// de retries en een rate-limit-pauze van de bot-client nooit raken. Faalt snel in plaats van te wachten.
+const appOauthClient = new webApi.WebClient(undefined, { rejectRateLimitedCalls: true, retryConfig: { retries: 0 }, timeout: 10_000 });
+
 // Trekt een user token van de app in bij Slack. Gooit nooit: een mislukte intrekking wordt alleen gelogd.
 async function trekAppTokenIn(token) {
-  // Zonder token valt de client terug op die van de bot, en die mag hier nooit sneuvelen.
+  // Zonder token is er niets in te trekken, en de bot-token mag hier nooit sneuvelen.
   if (!token || token === process.env.SLACK_BOT_TOKEN) return;
-  try { await app.client.auth.revoke({ token }); }
+  try { await appOauthClient.auth.revoke({ token }); }
   catch (err) { console.error('⚠️ App-token intrekken mislukt:', err.data?.error || err.message); }
 }
 
@@ -22548,7 +22552,7 @@ function startIPhoneApp() {
         oauth: {
           authorizeUrl: (state) => `https://slack.com/oauth/v2/authorize?${new URLSearchParams({ client_id, user_scope: 'chat:write,reactions:write', redirect_uri, state })}`,
           async wissel(code) {
-            const r = await app.client.oauth.v2.access({ client_id, client_secret, code, redirect_uri });
+            const r = await appOauthClient.oauth.v2.access({ client_id, client_secret, code, redirect_uri });
             return { userId: r.authed_user?.id, teamId: r.team?.id, token: r.authed_user?.access_token, scope: r.authed_user?.scope };
           },
           trekIn: trekAppTokenIn,
