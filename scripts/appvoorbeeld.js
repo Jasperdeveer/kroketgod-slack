@@ -30,6 +30,7 @@ const kaart = (titel, body, actions) => ({ type: 'card', title: tekst(titel), bo
 
 let laatsteOffer = null;
 let ververst = 0;
+let gesloten = 0;
 
 function home() {
   return {
@@ -45,7 +46,7 @@ function home() {
         kaart('Frikandel', 'Weekvijand. *Wees waakzaam.*'),
       ] },
       { type: 'actions', block_id: 'ververs', elements: [knop('Ververs de Home', 'voorbeeld_ververs', 'ververs')] },
-      { type: 'context', elements: [mrkdwn(`Ververst: ${ververst} keer`)] },
+      { type: 'context', elements: [mrkdwn(`Ververst: ${ververst} keer · venster gesloten: ${gesloten} keer`)] },
     ],
   };
 }
@@ -56,8 +57,10 @@ const VENSTER = {
   title: tekst('Breng een offer'),
   submit: tekst('Offer'),
   close: tekst('Terug'),
+  notify_on_close: true, // zoals het casino: sluiten draait een handler die de Home ververst
   blocks: [
     { type: 'section', text: mrkdwn('Wat legt u in het heilige vet?') },
+    { type: 'actions', block_id: 'rad', elements: [knop('Draai het rad (5 s)', 'voorbeeld_rad', 'rad')] },
     { type: 'input', block_id: 'naam', label: tekst('Naam van het offer'), hint: tekst('Minstens drie letters.'),
       element: { type: 'plain_text_input', action_id: 'tekst', placeholder: tekst('bijv. Goulashkroket') } },
     { type: 'input', block_id: 'snack', label: tekst('Soort'),
@@ -86,6 +89,16 @@ nepApp.action('voorbeeld_ververs', async ({ ack, body, client }) => {
   await ack();
   await new Promise((r) => setTimeout(r, 1000)); // even wachten: dan is te zien dat de knoppen uit staan
   ververst += 1;
+  await publiceerHome(client, body.user.id);
+});
+// Zoals een casinodraai: lang bezig; sluit het lid intussen het venster, dan moet view_closed toch komen.
+nepApp.action('voorbeeld_rad', async ({ ack }) => {
+  await ack();
+  await new Promise((r) => setTimeout(r, 5000));
+});
+nepApp.view({ callback_id: 'voorbeeld_offer', type: 'view_closed' }, async ({ ack, body, client }) => {
+  await ack();
+  gesloten += 1;
   await publiceerHome(client, body.user.id);
 });
 nepApp.action('voorbeeld_amen', async ({ ack, respond }) => {

@@ -19,6 +19,7 @@ const VERPLICHT = 'Dit veld eist de Kroket God ingevuld.';
 let ctx = { namen: {}, emoji: {} }; // uit de laatste Home: namen en werkruimte-emoji
 let vellen = []; // open vellen, onderste eerst: { schermId, el, view }; schermId null = eigen vel (postvak, menu)
 let bezig = false;
+let lopend = Promise.resolve(); // de lopende actie uit doe(); sluitVel wacht erop
 let laatsteHome = 0;
 let poging = null; // lopende inlogpoging
 
@@ -37,9 +38,10 @@ async function haal(pad, body) {
   }
 }
 
+const api = async (pad, body) => verwerk(await haal(pad, body), body);
+
 // De enige foutafhandeling: geeft de data bij 200, anders null (de fout is dan al getoond).
-async function api(pad, body) {
-  const { status, data } = await haal(pad, body);
+async function verwerk({ status, data }, body) {
   if (status === 200) return data;
   if (status === 401) { toonLogin(); return null; }
   if (status === 410) { sluitScherm(body && body.schermId); await laadHome(); return null; }
@@ -48,14 +50,17 @@ async function api(pad, body) {
 }
 
 // Tegen dubbeltikken: één verzoek tegelijk; knoppen staan dan uit (.bezig in app.css).
-async function doe(werk) {
-  if (bezig) return;
+function doe(werk) {
+  if (bezig) return undefined;
   bezig = true;
   document.body.classList.add('bezig');
-  try { await werk(); } finally {
-    bezig = false;
-    document.body.classList.remove('bezig');
-  }
+  lopend = (async () => {
+    try { await werk(); } finally {
+      bezig = false;
+      document.body.classList.remove('bezig');
+    }
+  })();
+  return lopend;
 }
 
 // ── Effecten ────────────────────────────────────────────────────────────────────
@@ -144,17 +149,25 @@ function verwijderVel(v) {
   document.body.classList.toggle('vel-open', vellen.length > 0);
 }
 
-// Sluiten mag ook tijdens een lopende actie: het vel gaat hier meteen dicht en de server hoort het
-// zodra hij kan (ruling T7-i: bij 409 nog drie keer, 700 ms ertussen; andere fouten negeren we).
+// Sluiten mag ook tijdens een lopende actie: het vel gaat hier meteen dicht. De server hoort het pas
+// als die actie klaar is (zij houdt het slot, tot 20 s), anders ging view_closed verloren (bijv. de
+// casino-Home). Een 409 kan dan nog door iets anders: nog drie keer, 700 ms ertussen (T7-i).
+// 401/410 zoals overal; andere fouten negeren we, het vel is hier al dicht.
 async function sluitVel(v) {
   verwijderVel(v);
   if (!v.schermId) return;
-  for (let keer = 0; keer < 4; keer++) {
-    const { status, data } = await haal('/app/api/venster/dicht', { schermId: v.schermId });
-    if (status === 200) return pasToe(data.effecten);
-    if (status !== 409) return;
-    await new Promise((r) => setTimeout(r, 700));
-  }
+  while (bezig) await lopend.catch(() => {});
+  await doe(async () => {
+    const body = { schermId: v.schermId };
+    let r = await haal('/app/api/venster/dicht', body);
+    for (let keer = 0; keer < 3 && r.status === 409; keer++) {
+      await new Promise((ok) => setTimeout(ok, 700));
+      r = await haal('/app/api/venster/dicht', body);
+    }
+    if (![200, 401, 410].includes(r.status)) return;
+    const data = await verwerk(r, body);
+    if (data) pasToe(data.effecten);
+  });
 }
 
 // Slack's view.state.values uit de invoervelden (name="<block_id>.<action_id>", geen data-actie).
