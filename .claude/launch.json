@@ -6,6 +6,12 @@
       "runtimeExecutable": "node",
       "runtimeArgs": ["index.js"],
       "port": 3001
+    },
+    {
+      "name": "appvoorbeeld",
+      "runtimeExecutable": "node",
+      "runtimeArgs": ["scripts/appvoorbeeld.js"],
+      "port": 3002
     }
   ]
 }

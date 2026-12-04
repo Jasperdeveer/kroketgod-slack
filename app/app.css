@@ -1,0 +1,124 @@
+/* De iPhone-app: kleuren en lettertypen van dashboard.html, zo plat mogelijk, eerst voor de telefoon. */
+:root{
+  color-scheme:dark;
+  --bg:#120c06;--card:#221809;--card2:#2a1e0c;--gold:#f0c060;--gold2:#caa047;--amber:#e08a2a;
+  --txt:#f6ead0;--dim:#b89c72;--muted:#9a835e;--green:#7fd07f;--red:#e07a5a;--line:#4a3618;
+  --r:16px;
+  --boven:env(safe-area-inset-top,0px);--onder:env(safe-area-inset-bottom,0px);
+  --links:max(16px,env(safe-area-inset-left,0px));--rechts:max(16px,env(safe-area-inset-right,0px));
+}
+*{box-sizing:border-box}
+html{-webkit-text-size-adjust:100%}
+body{margin:0;min-height:100vh;background:var(--bg);color:var(--txt);
+  font:16px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;-webkit-tap-highlight-color:transparent}
+body.vel-open{overflow:hidden}
+button,select,input,textarea{font:inherit;color:inherit}
+a{color:var(--gold)}
+[hidden]{display:none!important}
+main{max-width:640px;margin:0 auto;padding:16px var(--rechts) calc(24px + var(--onder)) var(--links)}
+h1,h2{font-family:Georgia,"Times New Roman",serif;color:var(--gold)}
+.wm{font-family:Georgia,"Times New Roman",serif;font-weight:700;letter-spacing:1.5px;color:var(--gold);font-size:16px;line-height:1.15}
+.wm small{display:block;margin-top:6px;font-family:system-ui,sans-serif;letter-spacing:.3px;color:var(--dim);font-size:13px;font-weight:500}
+.code strong{font-size:40px;letter-spacing:8px;color:var(--gold)} /* de codepagina na de Slack-callback */
+
+/* ── inloggen ── */
+.login{min-height:100vh;display:flex;flex-direction:column;justify-content:center;gap:16px;text-align:center;padding-top:calc(16px + var(--boven))}
+.login-icoon{width:96px;height:96px;border-radius:22px;margin:0 auto}
+.login .wm{font-size:28px;margin:0}
+.login p{color:var(--dim);margin:0}
+.login .kg-label{font-weight:500;color:var(--dim)}
+input.code{font-size:28px;letter-spacing:8px;text-align:center}
+
+/* ── balk ── */
+.balk{position:sticky;top:0;z-index:10;display:flex;align-items:center;gap:2px;
+  padding:calc(6px + var(--boven)) var(--rechts) 6px var(--links);background:var(--bg);border-bottom:1px solid var(--line)}
+.balk .wm{margin-right:auto}
+.balk-knop{position:relative;width:44px;height:44px;border:0;background:none;color:var(--gold);font-size:22px;cursor:pointer}
+.teller{position:absolute;top:3px;right:0;min-width:18px;padding:0 5px;border-radius:9px;background:var(--red);color:#fff;font:700 11px/18px system-ui,sans-serif}
+
+/* ── blokken (app/blokken.js) ── */
+/* :where() telt niet mee in de specificiteit, zodat bijvoorbeeld de carrousel zijn eigen marges houdt */
+:where(#home,.vel-inhoud,.melding-inhoud,.kg-container)>*{margin:0 0 12px}
+:where(#home,.vel-inhoud,.melding-inhoud,.kg-container)>:last-child{margin-bottom:0}
+.kg-sectie{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px 12px;align-items:start}
+.kg-sectie>.kg-tekst,.kg-sectie>.kg-velden{grid-column:1}
+.kg-sectie>.kg-bijlage,.kg-sectie>.kg-beeld-klein{grid-column:2;grid-row:1/span 2}
+.kg-velden{display:grid;grid-template-columns:1fr 1fr;gap:6px 12px}
+.kg-acties{display:flex;flex-wrap:wrap;gap:8px}
+.kg-context{display:flex;flex-wrap:wrap;align-items:center;gap:6px;color:var(--dim);font-size:13px}
+.kg-context .kg-beeld-klein{width:20px;height:20px;border-radius:4px}
+.kg-scheiding{border:0;border-top:1px solid var(--line)}
+.kg-kop{font-size:21px;line-height:1.2}
+.kg-figuur figcaption{color:var(--dim);font-size:13px;margin-top:4px}
+.kg-beeld{display:block;max-width:100%;border-radius:12px}
+.kg-beeld-klein{width:64px;height:64px;object-fit:cover;border-radius:10px}
+.kg-kaart{display:flex;flex-direction:column;gap:6px;overflow:hidden;padding:14px;background:var(--card);border:1px solid var(--line);border-radius:var(--r)}
+.kg-kaart-beeld{display:block;width:calc(100% + 28px);max-height:180px;object-fit:cover;margin:-14px -14px 4px}
+.kg-kaart-titel{font-weight:700;color:var(--gold)}
+.kg-kaart-subtitel{color:var(--dim);font-size:14px}
+.kg-kaart .kg-acties{margin-top:6px}
+.kg-carrousel{display:flex;gap:10px;overflow-x:auto;scroll-snap-type:x mandatory;scroll-padding:0 var(--links);
+  margin-left:calc(-1 * var(--links));margin-right:calc(-1 * var(--rechts));padding:0 var(--rechts) 0 var(--links);scrollbar-width:none}
+.kg-carrousel::-webkit-scrollbar{display:none}
+.kg-carrousel>*{flex:0 0 78%;scroll-snap-align:start}
+.kg-container{padding:12px;border:1px solid var(--line);border-radius:var(--r)}
+.kg-container>summary,.kg-container-titel{font-weight:700;color:var(--gold);cursor:pointer}
+.kg-melding{padding:10px 12px;background:var(--card);border:1px solid var(--gold2);border-radius:12px}
+.kg-melding--warning{border-color:var(--amber)}
+.kg-melding--error{border-color:var(--red)}
+.kg-melding--success{border-color:var(--green)}
+.kg-tabel-wrap{overflow-x:auto}
+.kg-tabel{width:100%;border-collapse:collapse;font-size:14px}
+.kg-tabel th,.kg-tabel td{padding:6px 8px;text-align:left;border-bottom:1px solid var(--line)}
+.kg-tabel th{color:var(--dim);font-weight:600}
+.kg-grafiek-titel{font-weight:700;margin-bottom:6px}
+.kg-citaat{margin:4px 0;padding-left:10px;border-left:3px solid var(--line);color:var(--dim)}
+.kg-code{margin:4px 0;padding:8px;overflow-x:auto;white-space:pre-wrap;background:#0c0804;border:1px solid var(--line);border-radius:8px}
+code{font:13px ui-monospace,Menlo,monospace}
+.kg-noemer{padding:0 3px;color:var(--gold);background:rgba(240,192,96,.12);border-radius:4px}
+.kg-emoji{width:1.3em;height:1.3em;vertical-align:-.3em}
+.kg-niet-in-slack{color:var(--muted);font-style:italic}
+
+/* knoppen en invoer: minstens 44 pt hoog, en 16 px tekst (anders zoomt iOS in) */
+.kg-knop{display:inline-flex;align-items:center;justify-content:center;min-height:44px;padding:8px 16px;cursor:pointer;
+  color:var(--txt);background:var(--card2);border:1px solid var(--line);border-radius:12px;font-weight:600;text-decoration:none}
+.kg-knop--primary{color:#1a1208;background:var(--gold);border-color:var(--gold)}
+.kg-knop--danger{color:var(--red);border-color:var(--red)}
+.kg-knop:disabled{opacity:.45}
+.kg-keuze,.kg-invoer{width:100%;min-height:44px;padding:10px 12px;color:var(--txt);background:#1a1208;border:1px solid var(--line);border-radius:12px}
+.kg-acties .kg-keuze,.kg-bijlage .kg-keuze{width:auto}
+textarea.kg-invoer{resize:vertical}
+.kg-veld{display:flex;flex-direction:column;gap:4px}
+.kg-label{display:flex;flex-direction:column;gap:6px;font-weight:600}
+.kg-hint{color:var(--dim);font-size:13px}
+.kg-groep{display:flex;flex-direction:column;gap:8px;margin:0;padding:0;border:0}
+.kg-groep>legend{padding:0;margin-bottom:6px}
+.kg-optie{display:flex;gap:8px;align-items:baseline}
+.kg-optie small{color:var(--dim)}
+input[type=radio],input[type=checkbox]{accent-color:var(--gold)}
+.kg-fout{margin:2px 0 0;color:var(--red);font-size:14px}
+
+/* ── vellen: vensters van onderen; alleen het bovenste is te zien ── */
+.laag{position:fixed;inset:0;z-index:20;background:rgba(0,0,0,.6)}
+.vel{position:fixed;left:0;right:0;bottom:0;z-index:21;display:flex;flex-direction:column;max-width:640px;margin:0 auto;
+  max-height:calc(100% - 24px - var(--boven));background:var(--bg);border:1px solid var(--line);border-bottom:0;border-radius:var(--r) var(--r) 0 0}
+#vellen>.vel:not(:last-child){visibility:hidden}
+.vel-kop{display:grid;grid-template-columns:minmax(64px,1fr) minmax(0,auto) minmax(64px,1fr);align-items:center;gap:8px;padding:4px 8px;border-bottom:1px solid var(--line)}
+.vel-kop h2{grid-column:2;margin:0;overflow:hidden;font-size:17px;text-align:center;white-space:nowrap;text-overflow:ellipsis}
+.vel-sluit,.vel-verstuur{min-height:44px;padding:0 8px;color:var(--gold);background:none;border:0;cursor:pointer}
+.vel-sluit{justify-self:start}
+.vel-verstuur{justify-self:end;font-weight:700}
+.vel-inhoud{overflow-y:auto;overscroll-behavior:contain;padding:16px var(--rechts) calc(24px + var(--onder)) var(--links)}
+.menu{display:flex;flex-direction:column;gap:10px}
+
+/* ── meldingen: kaarten bovenaan (onder de balk), boven alles, tot ze worden weggetikt ── */
+.meldingen{position:fixed;top:calc(60px + var(--boven));left:8px;right:8px;z-index:30;display:flex;flex-direction:column;gap:8px;
+  max-width:624px;max-height:70vh;margin:0 auto;overflow-y:auto;pointer-events:none}
+.melding{position:relative;flex:none;padding:12px 44px 12px 14px;pointer-events:auto;
+  background:var(--card2);border:1px solid var(--gold2);border-radius:var(--r);box-shadow:0 8px 24px rgba(0,0,0,.5)}
+.melding-weg{position:absolute;top:2px;right:2px;width:40px;height:40px;color:var(--dim);background:none;border:0;font-size:24px;cursor:pointer}
+
+/* ── tijdens een actie: knoppen uit (tegen dubbeltikken) ── */
+.bezig [data-actie],.bezig .vel-verstuur{opacity:.5;pointer-events:none}
+.bezig #ververs{animation:draai 1s linear infinite}
+@keyframes draai{to{transform:rotate(360deg)}}

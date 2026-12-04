@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="nl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Kroketgod">
+<meta name="theme-color" content="#120c06">
+<title>Kroketgod</title>
+<link rel="manifest" href="/app/manifest.webmanifest">
+<link rel="apple-touch-icon" href="/app/icoon-180.png">
+<link rel="stylesheet" href="/app/app.css">
+<script src="/app/blokken.js" defer></script>
+<script src="/app/app.js" defer></script>
+</head>
+<body>
+
+<main id="login" class="login" hidden>
+  <img class="login-icoon" src="/app/icoon-180.png" alt="">
+  <h1 class="wm">KROKET GOD<small>Het Heilig Genootschap</small></h1>
+  <p>Alleen wie in Slack is gedoopt, mag de frituurmand naderen.</p>
+  <button id="login-knop" type="button" class="kg-knop kg-knop--primary">Log in met Slack</button>
+  <div id="login-wacht" hidden>
+    <p>Geef in Slack uw zegen. Deze app wacht op het teken.</p>
+    <a id="login-link" class="kg-knop" target="_blank" rel="noopener">Open Slack opnieuw</a>
+  </div>
+  <form id="code-form" class="kg-veld" hidden>
+    <label class="kg-label"><span>Tik de heilige code van zes cijfers in</span>
+      <input id="code" class="kg-invoer code" inputmode="numeric" autocomplete="one-time-code" maxlength="6" pattern="[0-9]*" required>
+    </label>
+    <button type="submit" class="kg-knop kg-knop--primary">Bevestig</button>
+  </form>
+  <p id="login-fout" class="kg-fout" hidden></p>
+</main>
+
+<div id="app" hidden>
+  <header class="balk">
+    <span class="wm">KROKET GOD</span>
+    <button id="ververs" type="button" class="balk-knop" aria-label="Ververs">&#8635;</button>
+    <button id="postvak-knop" type="button" class="balk-knop" aria-label="Postvak">&#9993;<span id="teller" class="teller" hidden></span></button>
+    <button id="menu-knop" type="button" class="balk-knop" aria-label="Menu">&#9776;</button>
+  </header>
+  <main id="home" class="scherm"></main>
+</div>
+
+<div id="laag" class="laag" hidden></div>
+<div id="vellen"></div>
+<div id="meldingen" class="meldingen"></div>
+
+</body>
+</html>
