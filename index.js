@@ -169,8 +169,12 @@ const {
 const {
   DECREET_MAX, HEFTIGHEDEN, HEFTIGHEID_STANDAARD, heftigheidLabel,
   kandidatenVoor, staatVoorDag, keuzeVan: handKeuzeVan, magSchrijven, magUitnodigen, naUitnodiging,
-  toetsDecreet, lektLetterlijk, splitsDelen,
+  toetsDecreet, lektLetterlijk, splitsDelen, MAX_UITNODIGINGEN, HERINNER_NA_MS,
 } = require('./lib/verborgenhand.js');
+const {
+  MIN_VERDACHTEN, MIN_POOL, amsDelen, maandagVan, isRondeweek, verdachten, trekkingspool, kiesVerrader,
+  DOELEN, kiesDoel, dueStappen,
+} = require('./lib/rottekroket.js');
 // Alleen wat index.js zélf gebruikt. De uitvoervalidatie (rijksgrens, uit-karakter, lege
 // respons) zit in lib/llm.js, waar élk modelantwoord langskomt — niet hier; die symbolen
 // stonden hier alleen nog als ongebruikte import.
@@ -3816,6 +3820,140 @@ app.view('modal_verborgenhand', async ({ ack, body, view, client }) => {
   await publiceerHome(client, userId, PERKAMENT_VERZEGELD);
   updateWereldbord(client).catch(() => {}); // het decreet staat op het bord
 });
+
+// ── De Rotte Kroket (6.0) ─────────────────────────────────────────────────────
+// Om de week sluipt er een verrader tussen de leden (regels: lib/rottekroket.js). Wie het is, staat
+// tot de onthulling alleen in rottekroket.json: niet in het kanaal, niet in logGebeurtenis of
+// logAudit, niet in de console en niet in het dashboard. Alleen de verrader zelf hoort het, via een
+// ephemeral en zijn App Home. Daarom noemt geen enkele log hier een id of bijnaam.
+registreerFeature({ naam: 'rotte kroket', state: ['rottekroket.json'] });
+const rkStaat = () => readJSON('rottekroket.json', { telling: {}, overgeslagen: null, ronde: null, geschiedenis: [] });
+const rkBewaar = (staat) => writeJSON('rottekroket.json', staat);
+const rkLoopt = (staat = rkStaat()) => !!staat.ronde && !staat.ronde.onthuld && !staat.ronde.afgeblazen;
+
+function rkLeden(nu) {
+  const activiteit = loadActiviteit();
+  return Object.keys(loadMembers()).map((id) => ({
+    id, verbannen: !!isVerbannen(id), afwezig: isAfwezig(id),
+    laatsteActiviteit: Math.max(activiteit[id]?.laatsteBericht || 0, activiteit[id]?.laatsteDaad || 0),
+  }));
+}
+
+const RK_DOEL_TEKST = {
+  'vijand-ontsnapt': 'Zorg dat de weekvijand vrijdag om 16:00 nog niet verslagen is.',
+  'weinig-offers': `Zorg dat de anderen deze week samen minder dan ${DOELEN.find((d) => d.id === 'weinig-offers').drempel} keer offeren in het Vetbad.`,
+  'gele-kaart': 'Zorg dat minstens één ander lid deze week een gele kaart krijgt.',
+};
+const RK_AANKONDIGING =
+  '🥀 *DE ROTTE KROKET IS OPGESTAAN* 🥀\n\n' +
+  '> Er ligt een rotte kroket tussen de goede. Eén van u dient deze week een ander doel dan het genootschap, en wie dat is, weet alleen de Kroket God.\n' +
+  '> De frituur zal aanwijzingen prijsgeven. Vrijdag wijst u de verrader aan.\n\n' +
+  '— De Almachtige Kroket God';
+const RK_GEEN_RONDE = '🥀 _Deze week sluipt er geen Rotte Kroket rond. Het genootschap was te stil voor verraad._';
+// Staat op zichzelf: de herinnering is dezelfde tekst, voor wie de eerste niet zag.
+const rkFluistering = (ronde) =>
+  '🥀 _Psst. Alleen u ziet dit._\n\n' +
+  '> U bent deze week de Rotte Kroket. Niemand weet het, en zo moet het blijven.\n' +
+  `> *Uw doel:* ${RK_DOEL_TEKST[ronde.doel]}\n` +
+  '> Kijk in uw App Home: daar staat uw opdracht, en daar saboteert u.';
+
+// Rechtstreeks en zonder log: postEphemeral noemt bij een fout de ontvanger, en dat is hier de verrader.
+async function rkFluister(client, channelId, userId, tekst) {
+  try {
+    await slackLimiter.schedule(() => client.chat.postEphemeral({ channel: channelId, user: userId, text: tekst }));
+    return true;
+  } catch (_) {
+    return false;
+  }
+}
+
+// De trekking, door de klok of met de hand (dashboard). Alles tot en met het bewaren gebeurt zonder
+// await, zodat twee aanroepen vlak na elkaar nooit twee rondes opleveren.
+async function voerTrekkingUit(client, { handmatig = false, nu = Date.now() } = {}) {
+  const staat = rkStaat();
+  const maandag = maandagVan(nu);
+  if (rkLoopt(staat)) return { ok: false, reden: 'Er loopt al een ronde.' };
+  if (staat.ronde?.maandag === maandag) return { ok: false, reden: 'Deze week was er al een ronde.' };
+  if (handmatig && amsDelen(nu).weekdag >= 4) return { ok: false, reden: 'Alleen van maandag tot en met woensdag.' };
+  const leden = rkLeden(nu);
+  const verdacht = verdachten(leden, nu);
+  if (verdacht.length < MIN_VERDACHTEN) return { ok: false, reden: `Te weinig verdachten (${verdacht.length}, minimaal ${MIN_VERDACHTEN}).` };
+  const pool = trekkingspool(leden, nu);
+  if (pool.length < MIN_POOL) return { ok: false, reden: `Pas ${pool.length} leden actief vandaag, minimaal ${MIN_POOL} nodig.` };
+
+  const verrader = kiesVerrader(pool, staat.telling, Math.random);
+  const raid = readJSON('bamischijf.json', {});
+  const vijandActief = !!(raid.actief && !raid.verslagen);
+  const tellers = loadTellers();
+  const ronde = {
+    maandag, getrokkenTs: nu, handmatig, verrader, doel: kiesDoel({ vijandActief }, Math.random), verdachten: verdacht,
+    momentopname: {
+      tellers: Object.fromEntries(verdacht.map((id) => [id, {
+        offer: tellers[id]?.offer || 0, duel_gewonnen: tellers[id]?.duel_gewonnen || 0, raid_aanval: tellers[id]?.raid_aanval || 0,
+      }])),
+      vijandActief,
+    },
+    geleKaarten: [], sabotages: [], ranzigVet: false, aanwijzingen: [], stembord: null, stemmen: {},
+    uitgesloten: false, uitnodigingen: 1, laatsteUitnodigingTs: nu, onthuld: false, afgeblazen: false,
+  };
+  rkBewaar({ ...staat, ronde, telling: { ...staat.telling, [verrader]: (staat.telling[verrader] || 0) + 1 } });
+  console.log(`🥀 Rotte Kroket: trekking gedaan (${verdacht.length} verdachten, ${pool.length} in de pool${handmatig ? ', met de hand' : ''}).`);
+
+  try { await postToChannel(client, KANAAL(), RK_AANKONDIGING); }
+  catch (err) { console.error('⚠️ Rotte Kroket: aankondiging mislukt:', err.data?.error || err.message); }
+  if (!await rkFluister(client, KANAAL(), verrader, rkFluistering(ronde))) {
+    console.warn('⚠️ Rotte Kroket: de fluistering kwam niet aan; de herinnering volgt bij een volgend bericht.');
+  }
+  logGebeurtenis('rottekroket', null, 'Een Rotte Kroket is opgestaan');
+  // Iedereen, niet alleen de verrader: een Home die als enige ververst, is zelf een spoor.
+  for (const id of Object.keys(loadMembers())) publiceerHome(client, id).catch(() => {});
+  return { ok: true };
+}
+
+// De klok: elke vijf minuten op werkdagen 09-18 en één keer bij de opstart. Welke stap aan de beurt is,
+// volgt uit klok plus state (dueStappen), dus een gemist moment haalt de volgende tik in.
+async function rotteKroketTik(client, { nu = Date.now() } = {}) {
+  const staat = rkStaat();
+  const r = staat.ronde;
+  if (rkLoopt(staat) && !r.uitgesloten && (isVerbannen(r.verrader) || isAfwezig(r.verrader) || !loadMembers()[r.verrader])) {
+    r.uitgesloten = true;
+    rkBewaar(staat);
+  }
+  if (instelling('stilModus') || instelling('alleenTestkanaal')) return []; // de Kroket God zwijgt; de volgende tik haalt in
+  const rondeweek = !!instelling('rotteKroket') && isRondeweek(maandagVan(nu), instelling('rotteKroketAnker'));
+  const gedaan = [];
+  for (const stap of dueStappen(staat, nu, { rondeweek })) {
+    try {
+      if (stap === 'trekking') {
+        const uit = await voerTrekkingUit(client, { nu });
+        if (!uit.ok) console.log(`🥀 Rotte Kroket: geen trekking. ${uit.reden}`);
+      } else if (stap === 'geenRonde') {
+        rkBewaar({ ...rkStaat(), overgeslagen: maandagVan(nu) }); // eerst vastleggen: nooit twee keer melden
+        await postToChannel(client, KANAAL(), RK_GEEN_RONDE);
+      }
+      // aanwijzing, stembord, onthulling en melding: nog een no-op.
+      gedaan.push(stap);
+    } catch (err) {
+      console.error(`⚠️ Rotte Kroket (${stap}) mislukt:`, err.data?.error || err.message);
+    }
+  }
+  return gedaan;
+}
+
+// Eén herinnering bij een bericht van de verrader, voor wie de fluistering bij de trekking niet zag.
+// Bewust zonder log: een logregel vlak na iemands bericht wijst hem aan.
+async function herinnerRotteKroket(client, userId, channelId) {
+  const staat = rkStaat();
+  const r = staat.ronde;
+  const nu = Date.now();
+  if (!rkLoopt(staat) || r.verrader !== userId || (r.uitnodigingen || 0) >= MAX_UITNODIGINGEN
+    || nu - (r.laatsteUitnodigingTs || 0) < HERINNER_NA_MS) return;
+  // Eerst vastleggen, dan versturen (geen await ertussen): twee snelle berichten geven één herinnering.
+  rkBewaar({ ...staat, ronde: { ...r, uitnodigingen: (r.uitnodigingen || 0) + 1, laatsteUitnodigingTs: nu } });
+  if (await rkFluister(client, channelId, userId, rkFluistering(r))) return;
+  const terug = rkStaat(); // niet aangekomen: de beurt niet verspillen
+  if (terug.ronde?.verrader === userId) rkBewaar({ ...terug, ronde: { ...terug.ronde, uitnodigingen: r.uitnodigingen || 0 } });
+}
 
 // ── Tijdsbesef ─────────────────────────────────────────────────────────────────
 
@@ -9227,6 +9365,7 @@ app.event('message', async ({ event, client }) => {
         await regieBericht(client, event).catch(err => console.error('⚠️ Verrassing (bericht) mislukt:', err.message));
         nodigVerborgenHandUit(client, event.channel, { userId: event.user, threadTs: event.thread_ts })
           .catch(err => console.error('⚠️ Verborgen uitnodiging mislukt:', err.message));
+        herinnerRotteKroket(client, event.user, event.channel).catch(() => {}); // stil: een log hier wijst de verrader aan
       }
     }
 
@@ -9518,6 +9657,7 @@ const CRON_LABELS = {
   '30 9 * * 1':      { label: 'Weekvijand (opkomst)' },
   '0 11 * * 4':      { label: 'Het Verhoor' },
   '*/20 8-17 * * 1-5': { label: 'Regisseur (kans)', nietInLijst: true }, // elke werkdag-tik zou de lijst 'eerstvolgende' vullen
+  '*/5 9-18 * * 1-5': { label: 'Rotte Kroket (klok)', nietInLijst: true },
   '2 9 * * 1':       { label: 'Frituurloterij (trekking)' },
   '20 9 * * 1':      { label: 'Kroketkroniek' },
 };
@@ -9817,6 +9957,10 @@ planCron('0 8 * * *', async () => {
     console.error('Fout bij verborgen uitnodiging:', err);
   }
 }, { timezone: 'Europe/Amsterdam' });
+
+// ── Cron: werkdagen 09-18, elke vijf minuten — de klok van de Rotte Kroket ───
+planCron('*/5 9-18 * * 1-5', () => rotteKroketTik(app.client)
+  .catch((err) => console.error('⚠️ Rotte Kroket-klok mislukt:', err.data?.error || err.message)), { timezone: 'Europe/Amsterdam' });
 
 // ── Cron: dagelijks 09:00 (di-vr) — stemming van de dag ──────────────────────
 
@@ -14689,7 +14833,7 @@ async function voerRitueelUit(client, { userId, ritueel, rest, channelId, respon
 
 
 // De rooktests (scripts/rooktest/) komen zo bij de regisseur.
-if (process.env.KROKET_ROOKTEST) module.exports = { maakBeeldBytes, herstelKaartbeelden, startStilleMissie, dagSleutel, stadKeuzes, voegToeAanArchief, regieKlok, voerOffer, voerBamischijfAanval, bouwDashboardData, voerDashboardActie, saveInstellingen, casinoOpen, regieTik, bouwRegieStand, voerIngreepUit, UITVOERDERS, regieStaat, bewaarRegie, stemZaak, sluitZaak, mogAutonoomPosten, werkdagenStil, casinoToegangReden, casinoMax, casinoPlafond, boekCasinoUitslag, sluitGeleKaartPoll, startGeleKaartPoll, voerDuel, voerEer, winkelPrijs, prijsRedenen, prijsToelichting, CRON_LABELS, geplandeCronMeta, BINGO_POOL, bouwDossierBlok, voerRitueelUit, raadpleegStaat, bewaarRaadpleeg, bouwAppHomeBlocks, bouwNaslagVenster, kapHomeBlocks, stemTribunaal, vollooiMissie, telActie, getMondayOfWeek, kiesOpdrachten, opdrachtHaalbaar, opdrachtTekst, opdrachtPool, alleOpdrachten, kenAlliantiePuntenBonus, draagBijAanSeizoen, bedelUitkomst, legDagstandVast, OPPERKROKET_ID, bouwAppHome2Blocks, publiceerHome, homeKrijgt2, homeKaart, homeBeelden, zorgVoorKaartbeelden };
+if (process.env.KROKET_ROOKTEST) module.exports = { maakBeeldBytes, herstelKaartbeelden, startStilleMissie, dagSleutel, stadKeuzes, voegToeAanArchief, regieKlok, voerOffer, voerBamischijfAanval, bouwDashboardData, voerDashboardActie, saveInstellingen, casinoOpen, regieTik, bouwRegieStand, voerIngreepUit, UITVOERDERS, regieStaat, bewaarRegie, stemZaak, sluitZaak, mogAutonoomPosten, werkdagenStil, casinoToegangReden, casinoMax, casinoPlafond, boekCasinoUitslag, sluitGeleKaartPoll, startGeleKaartPoll, voerDuel, voerEer, winkelPrijs, prijsRedenen, prijsToelichting, CRON_LABELS, geplandeCronMeta, BINGO_POOL, bouwDossierBlok, voerRitueelUit, raadpleegStaat, bewaarRaadpleeg, bouwAppHomeBlocks, bouwNaslagVenster, kapHomeBlocks, stemTribunaal, vollooiMissie, telActie, getMondayOfWeek, kiesOpdrachten, opdrachtHaalbaar, opdrachtTekst, opdrachtPool, alleOpdrachten, kenAlliantiePuntenBonus, draagBijAanSeizoen, bedelUitkomst, legDagstandVast, OPPERKROKET_ID, bouwAppHome2Blocks, publiceerHome, homeKrijgt2, homeKaart, homeBeelden, zorgVoorKaartbeelden, voerTrekkingUit, rotteKroketTik, rkStaat, rkBewaar };
 
 // Wat het dashboard over het casino laat zien (bouwDashboardData) en kan (/api/casino).
 function casinoDashboardData(naam) {
@@ -22550,6 +22694,13 @@ process.on('SIGINT',  () => gracefulShutdown('SIGINT'));
     await zorgVoorWeekvijand();
   } catch (err) {
     console.error('Fout bij weekvijand-inhaalslag:', err);
+  }
+  // De Rotte Kroket: één tik als inhaalslag, maar alleen binnen het venster van de klok (werkdag 09-18).
+  // De herstart van 03:00 valt erbuiten; dan haalt de eerste tik van de cron in. Nooit 's nachts of in het weekend.
+  const rkOpstart = amsDelen(Date.now());
+  if (rkOpstart.weekdag <= 5 && rkOpstart.uur >= 9 && rkOpstart.uur <= 18) {
+    try { await rotteKroketTik(app.client); }
+    catch (err) { console.error('Fout bij Rotte Kroket-inhaalslag:', err.data?.error || err.message); }
   }
   // De wekelijkse wrok-toestanden. Beide zijn gepoort op de weekstart, dus dit is de inhaalslag
   // voor een gemiste maandag — en beide zwijgen onder hun drempel.
