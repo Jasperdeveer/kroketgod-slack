@@ -4199,6 +4199,11 @@ async function rkOnthul(client) {
     `_${kleur}_\n\n— De Almachtige Kroket God`;
   try { await postToChannel(client, KANAAL(), tekst); }
   catch (err) { console.error('⚠️ Rotte Kroket: onthulling niet gepost:', err.data?.error || err.message); }
+  // Elk verdiend kroketpunt is ook een roempunt (zie pasScoreAanMetCheck; die kan hier niet, want hij
+  // kapt op +5). Pas na het bewaren en de onthulling: een rang-verheffing mag de uitslag niet voorlopen.
+  for (const [id, delta] of Object.entries(punten)) {
+    if (delta > 0) await pasRoemAan(client, id, delta).catch((err) => console.error('⚠️ Rotte Kroket: roem niet geboekt:', err.data?.error || err.message));
+  }
   if (u.titel) {
     await kenTitelToe(client, 'meesterverrader', r.verrader, 'ontsnapte als Rotte Kroket aan de stemming')
       .catch((err) => console.error('⚠️ Rotte Kroket: titel niet toegekend:', err.data?.error || err.message));

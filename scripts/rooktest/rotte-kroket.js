@@ -207,7 +207,11 @@ harnas(async (h) => {
     `geheimhouding: ${zichtbaar.length} sporen van elke soort, geen noemt de verrader${lekken.length ? `\n  ${lekken.join('\n  ')}` : ''}`);
 
   h.schrijf('scores.json', Object.fromEntries(LEDEN.map((id) => [id, id === verrader ? 3 : 10])));
+  h.schrijf('roem.json', Object.fromEntries(LEDEN.map((id) => [id, 50])));
   h.ok((await tik('2026-12-11', 16, 0)).includes('onthulling'), 'vrijdag 16:00: onthulling');
+  const roem = h.lees('roem.json');
+  h.ok(roem[a] === 53 && roem[b] === 53 && roem[c] === 50 && roem[verrader] === 50,
+    `roem: goede stemmers +3, verloren punten kosten geen roem (${JSON.stringify(roem)})`);
   h.ok((await tik('2026-12-11', 16, 5)).length === 0, 'geen tweede onthulling');
   const scores = h.lees('scores.json');
   h.ok(scores[a] === 13 && scores[b] === 13 && scores[c] === 10 && scores[verrader] === 0,
