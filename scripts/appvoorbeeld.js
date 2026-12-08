@@ -62,7 +62,7 @@ const VENSTER = {
     { type: 'section', text: mrkdwn('Wat legt u in het heilige vet?') },
     { type: 'actions', block_id: 'rad', elements: [knop('Draai het rad (5 s)', 'voorbeeld_rad', 'rad')] },
     { type: 'input', block_id: 'naam', label: tekst('Naam van het offer'), hint: tekst('Minstens drie letters.'),
-      element: { type: 'plain_text_input', action_id: 'tekst', placeholder: tekst('bijv. Goulashkroket') } },
+      element: { type: 'plain_text_input', action_id: 'tekst', min_length: 3, placeholder: tekst('bijv. Goulashkroket') } },
     { type: 'input', block_id: 'snack', label: tekst('Soort'),
       element: { type: 'static_select', action_id: 'kies', placeholder: tekst('Kies een snack'), options: [
         { text: tekst('Kroket'), value: 'kroket' },
