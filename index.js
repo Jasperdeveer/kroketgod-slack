@@ -4367,8 +4367,8 @@ const schoonOutput = (tekst) => normaliseerOndertekening(vervangNamen(
 // Bottleneck beperkt tot max 1 per 1200ms ≈ 50/min, voorkomt 429-queue-buildup.
 const slackLimiter = new Bottleneck({ minTime: 1200, maxConcurrent: 1 });
 // Wat de nep-client van de iPhone-app voor zijn eigen lid opvangt (publish, ephemeral), toont de app
-// meteen; de kopie naar Slack zet de nep-client zelf in de rij (slackRij), zonder dat de app wacht.
-// Al het andere, ook via die client, blijft gewoon door de limiter gaan.
+// meteen. Slack krijgt het ook, zonder dat de app wacht: het privé-antwoord via de rij (slackRij), de
+// Home na afloop via homeNaarSlack. Al het andere, ook via die client, blijft door de limiter gaan.
 const viaLimiter = (client, userId, fn) => (vangtOp(client, userId) ? fn() : slackLimiter.schedule(fn));
 
 // ── Event deduplicatie ────────────────────────────────────────────────────────
@@ -22585,6 +22585,7 @@ function startIPhoneApp() {
         register: appRegister,
         echteClient: app.client,
         slackRij: (fn) => slackLimiter.schedule(fn),
+        homeNaarSlack: (userId) => publiceerHome(app.client, userId),
         sessies: appSessies,
         schermen: maakSchermen(),
         postvak: appPostvak,
