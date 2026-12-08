@@ -1289,7 +1289,7 @@ const EER_DAGELIJKS_BASIS = 3; // rang-voorrechten kunnen dit verhogen, zie eerL
 // dan viel de bot bij het opstarten om op een temporal dead zone — en `node --check` ziet dat
 // niet, alleen echt starten wel.
 // Buiten elke tabel die bij het laden wordt geëvalueerd (zie boven), want help en Home lezen hem.
-const KROKETGOD_VERSIE = '5.0';
+const KROKETGOD_VERSIE = '6.0';
 const ROOF_DOELWIT_MIN = 3;
 const ROOF_DADER_MIN   = 1;
 const ROOF_BOETE       = 1;
@@ -3968,7 +3968,7 @@ function rkBord(ronde) {
   const m = Object.keys(loadMembers()).filter((id) => !isVerbannen(id)).length;
   const text = open
     ? '🥀 *HET STEMBORD* 🥀\n\n> Wie is de Rotte Kroket? Wijs vóór 16:00 de verrader aan. Niemand ziet op wie u stemt, en tot dan kunt u uw stem nog wijzigen.\n' +
-      `> Heeft de verrader strikt de meeste stemmen, dan krijgt elke goede stemmer ${PUNTEN.goedGestemd} punten. Anders ontsnapt de verrader.\n` +
+      `> Elke stem op de verrader levert ${PUNTEN.goedGestemd} punten op. Krijgt hij strikt de meeste stemmen, dan is hij ontmaskerd; anders ontsnapt hij.\n` +
       `> _${n} van ${m} hebben gestemd._\n\n— De Almachtige Kroket God`
     : `🥀 *HET STEMBORD IS GESLOTEN* 🥀\n\n> De stemming is voorbij. ${n} van ${m} brachten een stem uit.\n\n— De Almachtige Kroket God`;
   return { text, blocks: [{ type: 'divider' }, { type: 'section', text: { type: 'mrkdwn', text } }, ...(open ? [{ type: 'actions', elements: [RK_STEMKNOP] }] : [])] };

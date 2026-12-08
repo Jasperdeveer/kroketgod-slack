@@ -14,8 +14,8 @@ harnas(async (h) => {
   const kaart = home('UA');
   h.ok(kaart.includes('open_raadpleeg'), 'kaart: knop open_raadpleeg');
   h.ok(kaart.includes('Raadpleeg de Kroket God'), 'kaart: titel');
-  h.ok(kaart.includes('versie 5.0'), 'kaart: versie 5.0');
-  h.ok(kaart.includes('Kroket God 5.0 · '), 'voetregel begint met Kroket God 5.0');
+  h.ok(kaart.includes('versie 6.0'), 'kaart: versie 6.0');
+  h.ok(kaart.includes('Kroket God 6.0 · '), 'voetregel begint met Kroket God 6.0');
   h.ok(kaart.includes('Vandaag nog: horoscoop · biecht · orakel · canonisatie'), 'kaart: open rituelen');
 
   const n = h.views.length;
@@ -32,5 +32,5 @@ harnas(async (h) => {
   h.ok(!home('UA').includes('Raadpleeg de Kroket God'), 'balling: geen kaart');
   h.schrijf('verbanning.json', {});
 
-  h.ok((await h.commando('UA', 'help')).includes('KROKET GOD 5.0'), 'help: KROKET GOD 5.0');
+  h.ok((await h.commando('UA', 'help')).includes('KROKET GOD 6.0'), 'help: KROKET GOD 6.0');
 });
