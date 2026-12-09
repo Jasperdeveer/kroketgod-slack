@@ -52,9 +52,10 @@ module.exports = async function harnas(test, { opstartMs = 2500 } = {}) {
   const handlers = { action: [], command: {}, event: {}, view: [] };
   let tsTeller = 1000;
   const schakel = { faalPost: false, reacties: [] }; // reacties: [{ name, users }] voor reactions.get
-  // true: chat.postMessage gooit (een mislukte Slack-post)
+  // faalPost true: chat.postMessage gooit (een mislukte Slack-post); een functie: gooit als die voor deze args true geeft.
+  const faalt = (args) => (typeof schakel.faalPost === 'function' ? schakel.faalPost(args) : schakel.faalPost);
   const client = new Proxy({}, { get: (_, ns) => new Proxy({}, { get: (_, fn) => async (args = {}) => {
-    if (ns === 'chat' && fn === 'postMessage' && schakel.faalPost) throw new Error('nep-429: post mislukt');
+    if (ns === 'chat' && fn === 'postMessage' && faalt(args)) throw new Error('nep-429: post mislukt');
     if (ns === 'chat' && fn === 'postMessage') posts.push({ text: args.text, blocks: args.blocks, thread: args.thread_ts || null, ts: String(++tsTeller) });
     if (ns === 'chat' && fn === 'update') updates.push(args);
     if (ns === 'chat' && fn === 'postEphemeral') ephemeral.push({ user: args.user, text: args.text });
