@@ -84,6 +84,12 @@ titel Meesterverrader, de naam). De rest staat als "Claude's keuze" gemarkeerd.
 
 ### Ritme
 
+> **Gewijzigd op 9 december 2026** (eigenaar): de trekking is op dinsdag, het aanwijzen op donderdag en de
+> onthulling donderdag om 15:00. Aanwijzingen woensdag 11:05 en donderdag 09:05, stembord donderdag 09:10,
+> saboteren tot donderdag 14:00 (zodat elke melding vóór de onthulling valt). Het weekvijand-doel wordt
+> gemeten bij de onthulling: de vijand is donderdag 15:00 nog niet verslagen. De dashboardknop blijft
+> maandag tot en met woensdag. Wat hieronder over maandag en vrijdag staat, is het oorspronkelijke ontwerp.
+
 Een ronde loopt van de trekking op maandag tot vrijdag 16:00, in een rondeweek. Rondeweken gaan om de week, gerekend
 vanaf een ankermaandag in de instellingen: rondeweek als `(weken sinds anker) % 2 === 0`. De eerste ronde is
 de maandag na de deploy; die maandag wordt het anker.

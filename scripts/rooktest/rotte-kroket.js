@@ -1,11 +1,12 @@
 // Rooktest: De Rotte Kroket, met een vaste klok per tik. Run: `node scripts/rooktest/rotte-kroket.js`.
-// Ronde 1 (7-11 dec 2026): trekking, Home-kaart, sabotages met hun meldingen, aanwijzingen, stembord, stemmen,
-// de geheimhoudingsproef net vóór 16:00 en de onthulling. Ronde 2 (21-25 dec): de verrader op vakantie.
-// Ronde 3 (4-8 jan 2027): downtime, de verrader ontsnapt. 18 jan: te weinig leden, geen ronde.
+// Ronde 1 (7-10 dec 2026): trekking, Home-kaart, sabotages met hun meldingen, aanwijzingen, stembord, stemmen,
+// de geheimhoudingsproef net vóór 15:00 en de onthulling. Ronde 2 (21-24 dec): de verrader op vakantie.
+// Ronde 3 (4-7 jan 2027): downtime, de verrader ontsnapt. 18 jan: te weinig leden, geen ronde.
+// Het weekritme: trekking dinsdag, aanwijzingen wo 11:05 en do 09:05, stembord do 09:10, onthulling do 15:00.
 'use strict';
 const util = require('util');
 const harnas = require('./harnas.js');
-const { amsMoment, doelGehaald } = require('../../lib/rottekroket.js');
+const { amsDelen, amsMoment, doelGehaald } = require('../../lib/rottekroket.js');
 const { getMondayOfWeek } = require('../../lib/tijd.js');
 
 const LEDEN = ['UA', 'UB', 'UC', 'UD']; // actief op maandag; UE en UF niet, dus geen verdachten
@@ -135,11 +136,20 @@ harnas(async (h) => {
   h.ok(aw?.feit === 'duelGewonnen' && aw.waarde === true && aw.past.length === 2, `de aanwijzing gaat over het duel en past op twee (${JSON.stringify(aw)})`);
   h.ok((await tik('2026-12-09', 11, 10)).length === 0, 'een tweede tik op woensdag doet niets');
 
-  // Donderdag: ranzig vet. Na de melding doet de eerstvolgende aanval 0 schade, met wapen in de hand en HP onaangeroerd; de daaropvolgende doet weer schade.
-  h.ok(rkSaboteer(verrader, 'ranzig', { nu: amsMoment('2026-12-10', 9, 30) })?.ok, 'donderdag 09:30: ranzig vet vastgelegd');
-  const donderdag = await tik('2026-12-10', 11, 5);
-  h.ok(donderdag.includes('aanwijzing') && donderdag.includes('melding') && rkStaat().ronde.ranzigVet === true, 'donderdag 11:05: tweede aanwijzing en de melding, het vet ligt klaar');
+  // Donderdag 09:05 de tweede aanwijzing, 09:10 het stembord.
+  h.ok((await tik('2026-12-10', 9, 0)).length === 0, 'donderdag 09:00: nog niets');
+  const pAanwijzing = h.posts.length;
+  h.ok(JSON.stringify(await tik('2026-12-10', 9, 5)) === '["aanwijzing"]' && rkStaat().ronde.aanwijzingen.length === 2, 'donderdag 09:05: de tweede aanwijzing');
+  h.ok(h.posts.slice(pAanwijzing).some((p) => /Zo meteen gaat het stembord open/.test(p.text || '')), 'de tweede aanwijzing kondigt het stembord aan');
+  h.ok(JSON.stringify(await tik('2026-12-10', 9, 10)) === '["stembord"]', 'donderdag 09:10: stembord');
+  h.ok(!!rkStaat().ronde.stembord?.ts, 'het stembord heeft zijn ts');
+
+  // Donderdag 09:30: ranzig vet, gemeld om 10:00. Daarna doet de eerstvolgende aanval 0 schade, met wapen in de hand en HP onaangeroerd; de daaropvolgende doet weer schade.
+  // Ranzig vet kan alleen als er een weekvijand rondwaart: zet hem zelf neer, niet afhankelijk van wat de opstart deed.
   h.schrijf('bamischijf.json', { actief: true, hp: 40, maxHp: 40, vijand: { key: 'airfryer_kroket', naam: 'Testvijand' }, strijders: {}, arsenaal: { [a]: { inHand: 'vetbom' }, [b]: { inHand: 'vetbom' } } });
+  h.ok(rkSaboteer(verrader, 'ranzig', { nu: amsMoment('2026-12-10', 9, 30) })?.ok, 'donderdag 09:30: ranzig vet vastgelegd');
+  const donderdag = await tik('2026-12-10', 10, 0);
+  h.ok(JSON.stringify(donderdag) === '["melding"]' && rkStaat().ronde.ranzigVet === true, 'donderdag 10:00: de melding, het vet ligt klaar');
   h.schrijf('scores.json', Object.fromEntries(LEDEN.map((id) => [id, 10])));
   const ranzigPosts = h.posts.length;
   const [r1, r2] = await Promise.all([h.index.voerBamischijfAanval(h.client, a, true), h.index.voerBamischijfAanval(h.client, b, false)]);
@@ -163,8 +173,6 @@ harnas(async (h) => {
   h.ok(h.lees('gelekaartpoll.json').uitkomst === 'terecht' && rkStaat().ronde.geleKaarten.includes(b), `een gele kaart via de stemming staat in ronde.geleKaarten (${JSON.stringify(rkStaat().ronde.geleKaarten)})`);
   h.schrijf('verbanning.json', {}); h.schakel.reacties = [];
 
-  h.ok((await tik('2026-12-11', 9, 10)).includes('stembord'), 'vrijdag 09:10: stembord');
-  h.ok(!!rkStaat().ronde.stembord?.ts, 'het stembord heeft zijn ts');
 
   await h.klik('rk_stem_open', a);
   const modal = h.views.filter((v) => v.fn === 'open').at(-1)?.args?.view;
@@ -176,8 +184,8 @@ harnas(async (h) => {
   h.ok(/3 van 6 hebben gestemd/.test(bord()), 'het bord toont alleen het aantal: 3 van 6');
   h.ok(!bord().includes(bijnaam), 'het bord noemt niemand');
   h.ok((await h.verstuur('modal_rk_stem', a, stemKeuze(a)))?.response_action === 'errors', 'op uzelf stemmen wordt geweigerd');
-  h.ok((await tik('2026-12-11', 15, 55)).length === 0 && rkStaat().ronde.aanwijzingen.length === 2 && rkStaat().ronde.sabotages.length === 3,
-    'vrijdag 15:55, na twee aanwijzingen en drie sabotages: nog geen onthulling');
+  h.ok((await tik('2026-12-10', 14, 55)).length === 0 && rkStaat().ronde.aanwijzingen.length === 2 && rkStaat().ronde.sabotages.length === 3,
+    'donderdag 14:55, na twee aanwijzingen en drie sabotages: nog geen onthulling');
 
   // De geheimhoudingsproef: alles wat een ander dan de verrader sinds de trekking kon zien of lezen.
   // Drie plekken noemen hem terecht en gaan er hier uit: de stemmodal (alle verdachten behalve de kiezer,
@@ -208,11 +216,11 @@ harnas(async (h) => {
 
   h.schrijf('scores.json', Object.fromEntries(LEDEN.map((id) => [id, id === verrader ? 3 : 10])));
   h.schrijf('roem.json', Object.fromEntries(LEDEN.map((id) => [id, 50])));
-  h.ok((await tik('2026-12-11', 16, 0)).includes('onthulling'), 'vrijdag 16:00: onthulling');
+  h.ok((await tik('2026-12-10', 15, 0)).includes('onthulling'), 'donderdag 15:00: onthulling');
   const roem = h.lees('roem.json');
   h.ok(roem[a] === 53 && roem[b] === 53 && roem[c] === 50 && roem[verrader] === 50,
     `roem: goede stemmers +3, verloren punten kosten geen roem (${JSON.stringify(roem)})`);
-  h.ok((await tik('2026-12-11', 16, 5)).length === 0, 'geen tweede onthulling');
+  h.ok((await tik('2026-12-10', 15, 5)).length === 0, 'geen tweede onthulling');
   const scores = h.lees('scores.json');
   h.ok(scores[a] === 13 && scores[b] === 13 && scores[c] === 10 && scores[verrader] === 0,
     `goede stemmers +3, de verrader -3 (geklemd op 0), de rest niets (${JSON.stringify(scores)})`);
@@ -246,24 +254,26 @@ harnas(async (h) => {
   await h.gebeurtenis('app_home_opened', { user: a, tab: 'home' });
   h.ok(logRegels.slice(regels1).includes(`🏠 App Home geopend door ${BIJNAMEN[a]}`), 'buiten een ronde logt het openen van een Home de naam');
 
-  // Elke volgende ronde begint schoon: niets uit een eerdere ronde telt mee. De klok trekt (maandag 11:02), niet het dashboard.
+  // Elke volgende ronde begint schoon: niets uit een eerdere ronde telt mee. De klok trekt (dinsdag 11:02), niet het dashboard.
   const onthulling = /ROTTE KROKET IS (ONTMASKERD|ONTSNAPT)/;
   const nieuweRonde = async (maandag) => {
+    const dinsdag = amsDelen(amsMoment(maandag, 12, 0) + 86_400_000).dag;
     rkBewaar({ telling: {}, overgeslagen: null, ronde: null, geschiedenis: [] });
-    activiteit(LEDEN, amsMoment(maandag, 10, 0));
+    activiteit(LEDEN, amsMoment(dinsdag, 10, 0));
     h.schrijf('scores.json', Object.fromEntries(LEDEN.map((id) => [id, 10])));
     h.schrijf('verbanning.json', {});
     h.schrijf('titels.json', {});
     h.schrijf('bamischijf.json', { actief: true, hp: 40, maxHp: 40, vijand: { key: 'airfryer_kroket', naam: 'Testvijand' }, strijders: {}, arsenaal: {} });
     const p = h.posts.length;
-    const uit = await tik(maandag, 11, 2);
+    h.ok((await tik(maandag, 11, 2)).length === 0 && !rkStaat().ronde, `${maandag} 11:02: op maandag trekt de klok niet`);
+    const uit = await tik(dinsdag, 11, 2);
     const r = rkStaat().ronde;
     h.ok(uit.includes('trekking') && r?.maandag === maandag && r.handmatig === false && h.posts.slice(p).some((x) => /ROTTE KROKET IS OPGESTAAN/.test(x.text || '')),
-      `${maandag} 11:02: de klok trekt een verrader en kondigt de ronde aan`);
+      `${dinsdag} 11:02: de klok trekt een verrader en kondigt de ronde aan`);
     return r;
   };
 
-  // ── Ronde 2 (21-25 dec): de verrader gaat woensdag op vakantie. Een tie bij de stemming: zonder vakantie was hij ontsnapt. ──
+  // ── Ronde 2 (21-24 dec): de verrader gaat woensdag op vakantie. Een tie bij de stemming: zonder vakantie was hij ontsnapt. ──
   const { verrader: v2 } = await nieuweRonde('2026-12-21');
   const [a2, b2] = LEDEN.filter((id) => id !== v2);
   const act2 = h.lees('activiteit.json');
@@ -273,15 +283,15 @@ harnas(async (h) => {
   const home2 = h.views.filter((v) => v.fn === 'publish' && v.args.user_id === v2).at(-1);
   h.ok(JSON.stringify(home2?.args.view.blocks || '').includes('in het oog') && rkStaat().ronde.sabotages.length === 0 && !h.posts.slice(p2).some((p) => /WAS HIER/.test(p.text || '')),
     'op vakantie wordt een sabotageklik geweigerd');
-  h.ok((await tik('2026-12-25', 9, 10)).includes('stembord') && rkStaat().ronde.uitgesloten === true, 'vrijdag 09:10: stembord, de verrader is uitgesloten');
+  h.ok((await tik('2026-12-24', 9, 10)).includes('stembord') && rkStaat().ronde.uitgesloten === true, 'donderdag 09:10: stembord, de verrader is uitgesloten');
   h.ok(await h.verstuur('modal_rk_stem', a2, stemKeuze(v2)) === undefined && await h.verstuur('modal_rk_stem', b2, stemKeuze(a2)) === undefined, 'een stem op de verrader en een op een ander');
-  h.ok((await tik('2026-12-25', 16, 0)).includes('onthulling'), 'vrijdag 25 dec 16:00: onthulling');
+  h.ok((await tik('2026-12-24', 15, 0)).includes('onthulling'), 'donderdag 24 dec 15:00: onthulling');
   const s2 = h.lees('scores.json');
   const post2 = h.posts.filter((p) => onthulling.test(p.text || '')).at(-1)?.text || '';
   h.ok(s2[a2] === 13 && LEDEN.every((id) => id === a2 || s2[id] === 10), `vakantie: de goede stemmer +3, de verrader 0 (${JSON.stringify(s2)})`);
   h.ok(/ONTSNAPT/.test(post2) && /niet uitspelen/.test(post2) && !h.lees('titels.json').meesterverrader, 'vakantie: ontsnapt, maar zonder titel');
 
-  // ── Ronde 3 (4-8 jan 2027): de bot ligt vrijdag plat. Niemand stemde, dus de verrader ontsnapt. ──
+  // ── Ronde 3 (4-7 jan 2027): de bot ligt donderdag plat. Niemand stemde, dus de verrader ontsnapt. ──
   const r3 = await nieuweRonde('2027-01-04');
   const v3 = r3.verrader;
   // Elk doel is gehaald: de vijand leeft, niemand offert, en een ander kreeg een gele kaart (het echte pad zit in ronde 1).

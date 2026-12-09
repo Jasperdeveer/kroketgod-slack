@@ -3849,14 +3849,14 @@ function rkLeden(nu) {
 }
 
 const RK_DOEL_TEKST = {
-  'vijand-ontsnapt': 'Zorg dat de weekvijand vrijdag om 16:00 nog niet verslagen is.',
+  'vijand-ontsnapt': 'Zorg dat de weekvijand donderdag om 15:00 nog niet verslagen is.',
   'weinig-offers': `Zorg dat de anderen deze week samen minder dan ${DOELEN.find((d) => d.id === 'weinig-offers').drempel} keer offeren in het Vetbad.`,
   'gele-kaart': 'Zorg dat minstens één ander lid deze week een gele kaart krijgt.',
 };
 const RK_AANKONDIGING =
   '🥀 *DE ROTTE KROKET IS OPGESTAAN* 🥀\n\n' +
   '> Er ligt een rotte kroket tussen de goede. Eén van u dient deze week een ander doel dan het genootschap, en wie dat is, weet alleen de Kroket God.\n' +
-  '> De frituur zal aanwijzingen prijsgeven. Vrijdag wijst u de verrader aan.\n\n' +
+  '> De frituur zal aanwijzingen prijsgeven. Donderdag wijst u de verrader aan.\n\n' +
   '— De Almachtige Kroket God';
 const RK_GEEN_RONDE = '🥀 _Deze week sluipt er geen Rotte Kroket rond. Het genootschap was te stil voor verraad._';
 // Staat op zichzelf: de herinnering is dezelfde tekst, voor wie de eerste niet zag.
@@ -3954,8 +3954,9 @@ const RK_FEIT_ZIN = {
   bovenMidden: ['De verrader staat deze week niet boven het midden van de verdachten.', 'De verrader staat deze week boven het midden van de verdachten.'],
 };
 const RK_FRITUUR_ZWIJGT = 'Vandaag geeft het vet niets prijs.';
-const rkAanwijzingPost = (zin, gevonden) =>
-  `🥀 *${gevonden ? 'DE FRITUUR GEEFT EEN AANWIJZING PRIJS' : 'DE FRITUUR ZWIJGT'}* 🥀\n\n> ${zin}\n> Vrijdag wijst u de verrader aan. Kijk goed om u heen.\n\n— De Almachtige Kroket God`;
+// De tweede aanwijzing komt donderdag vlak voor het stembord (lib/rottekroket.js, AANWIJZING_MOMENTEN).
+const rkAanwijzingPost = (zin, gevonden, weekdag) =>
+  `🥀 *${gevonden ? 'DE FRITUUR GEEFT EEN AANWIJZING PRIJS' : 'DE FRITUUR ZWIJGT'}* 🥀\n\n> ${zin}\n> ${weekdag === 4 ? 'Zo meteen gaat het stembord open.' : 'Donderdag wijst u de verrader aan.'} Kijk goed om u heen.\n\n— De Almachtige Kroket God`;
 
 // ── Het stembord ──
 const RK_STEMKNOP = { type: 'button', action_id: 'rk_stem_open', style: 'primary', text: { type: 'plain_text', text: 'Wijs de verrader aan' } };
@@ -3967,7 +3968,7 @@ function rkBord(ronde) {
   const n = Object.keys(ronde.stemmen || {}).length;
   const m = Object.keys(loadMembers()).filter((id) => !isVerbannen(id)).length;
   const text = open
-    ? '🥀 *HET STEMBORD* 🥀\n\n> Wie is de Rotte Kroket? Wijs vóór 16:00 de verrader aan. Niemand ziet op wie u stemt, en tot dan kunt u uw stem nog wijzigen.\n' +
+    ? '🥀 *HET STEMBORD* 🥀\n\n> Wie is de Rotte Kroket? Wijs vóór 15:00 de verrader aan. Niemand ziet op wie u stemt, en tot dan kunt u uw stem nog wijzigen.\n' +
       `> Elke stem op de verrader levert ${PUNTEN.goedGestemd} punten op. Krijgt hij strikt de meeste stemmen, dan is hij ontmaskerd; anders ontsnapt hij.\n` +
       `> _${n} van ${m} hebben gestemd._\n\n— De Almachtige Kroket God`
     : `🥀 *HET STEMBORD IS GESLOTEN* 🥀\n\n> De stemming is voorbij. ${n} van ${m} brachten een stem uit.\n\n— De Almachtige Kroket God`;
@@ -3994,7 +3995,7 @@ function rkStemModal(ronde, kiezerId) {
     submit: { type: 'plain_text', text: 'Stem' },
     close: { type: 'plain_text', text: 'Later' },
     blocks: [
-      { type: 'section', text: { type: 'mrkdwn', text: '🥀 *Wie is de Rotte Kroket?*\n_Niemand ziet op wie u stemt. Tot 16:00 kunt u uw stem nog wijzigen._' } },
+      { type: 'section', text: { type: 'mrkdwn', text: '🥀 *Wie is de Rotte Kroket?*\n_Niemand ziet op wie u stemt. Tot 15:00 kunt u uw stem nog wijzigen._' } },
       { type: 'input', block_id: 'rk_stem', label: { type: 'plain_text', text: 'De verrader is' },
         element: { type: 'static_select', action_id: 'rk_stem_keuze', options: opties, ...(huidig ? { initial_option: huidig } : {}),
           placeholder: { type: 'plain_text', text: 'Kies een verdachte' } } },
@@ -4030,7 +4031,7 @@ app.view('modal_rk_stem', async ({ ack, body, view, client }) => {
   try {
     await rkWerkBordBij(client, uit.ronde);
     const naam = loadMembers()[uit.ronde.stemmen[userId]]?.bijnaam || 'een vergeten lid';
-    await rkFluister(client, KANAAL(), userId, `🥀 _Uw stem is genoteerd: u wijst *${naam}* aan. Tot 16:00 kunt u hem nog wijzigen._`);
+    await rkFluister(client, KANAAL(), userId, `🥀 _Uw stem is genoteerd: u wijst *${naam}* aan. Tot 15:00 kunt u hem nog wijzigen._`);
   } catch (err) { await meldFout(client, rkKnopBody(body), 'een stem voor de Rotte Kroket', err); }
 });
 
@@ -4080,8 +4081,8 @@ function rotteKroketHomeBlocks(userId) {
   const staat = rkStaat();
   if (!rkLoopt(staat)) return [];
   const r = staat.ronde;
-  const fase = r.stembord ? 'de stemming is open. Wijs vóór vrijdag 16:00 de verrader aan.'
-    : r.aanwijzingen.length ? 'de frituur geeft aanwijzingen prijs. Vrijdag wijst u de verrader aan.'
+  const fase = r.stembord ? 'de stemming is open. Wijs vóór donderdag 15:00 de verrader aan.'
+    : r.aanwijzingen.length ? 'de frituur geeft aanwijzingen prijs. Donderdag wijst u de verrader aan.'
       : 'de frituur zwijgt nog. Woensdag en donderdag geeft het vet aanwijzingen prijs.';
   const blocks = [...homeKaartKop('🥀 DE ROTTE KROKET'), { type: 'section', text: { type: 'mrkdwn', text: kapTekst(
     `Er ligt een rotte kroket tussen de goede. Eén van u dient deze week een ander doel dan het genootschap.\n*Fase:* ${fase}` +
@@ -4095,7 +4096,7 @@ function rotteKroketHomeBlocks(userId) {
     .map((soort) => ({ type: 'button', action_id: `rk_sabotage_${soort}`, text: { type: 'plain_text', text: RK_KNOPTEKST[soort], emoji: true } }));
   blocks.push({ type: 'section', text: { type: 'mrkdwn', text:
     `_Alleen u ziet dit deel: u bent de Rotte Kroket._\n*Uw doel:* ${RK_DOEL_TEKST[r.doel]}\n` +
-    `*Sabotages over:* ${MAX_SABOTAGES - r.sabotages.length} van ${MAX_SABOTAGES}, hoogstens één per dag, maandag tot en met donderdag.` } });
+    `*Sabotages over:* ${MAX_SABOTAGES - r.sabotages.length} van ${MAX_SABOTAGES}, hoogstens één per dag, tot donderdag 14:00.` } });
   if (knoppen.length) blocks.push({ type: 'actions', elements: knoppen });
   blocks.push({ type: 'context', elements: [{ type: 'mrkdwn', text: knoppen.length
     ? `_Ranzig vet: de eerstvolgende aanval op de weekvijand loopt stuk. Greep: ${GREEP_PUNTEN} punten verdampen uit de Vetpot. Gerucht: u schrijft, de frituur fluistert. Elke sabotage wordt pas op het eerstvolgende hele uur gemeld, nooit met uw naam._`
@@ -4269,7 +4270,7 @@ async function rotteKroketTik(client, { nu = Date.now() } = {}) {
         const zin = keuze ? RK_FEIT_ZIN[keuze.feit][Number(keuze.waarde)] : RK_FRITUUR_ZWIJGT;
         const record = { dag: amsDelen(nu).weekdag, feit: keuze?.feit || null, waarde: keuze ? keuze.waarde : null, past: keuze?.past || [], tekst: zin };
         rkBewaar({ ...s, ronde: { ...s.ronde, aanwijzingen: [...s.ronde.aanwijzingen, record] } }); // eerst vastleggen, dan posten
-        await postToChannel(client, KANAAL(), rkAanwijzingPost(zin, !!keuze));
+        await postToChannel(client, KANAAL(), rkAanwijzingPost(zin, !!keuze, record.dag));
         rkVerversHomes(client);
       } else if (stap === 'stembord') {
         const s = rkStaat();
