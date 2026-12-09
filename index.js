@@ -19948,6 +19948,21 @@ async function zegKnop(client, body, text, blocks) {
   if (body.channel) return client.chat.postEphemeral({ channel: body.channel.id, user: body.user.id, text, ...(blocks ? { blocks } : {}) }).catch(() => {});
   return blocks ? publiceerHome(client, body.user.id, text, blocks) : meldKnopUitkomst(client, body, text);
 }
+async function ververNaslagVenster(client, viewId, sleutel, userId, tekst) {
+  try {
+    await client.views.update({ view_id: viewId, view: bouwNaslagVenster(sleutel, userId, tekst) });
+  } catch (err) {
+    // `not_found` is de gewone gang van zaken, geen storing: wie het venster wegklikt vlak
+    // nadat hij op een knop drukte, laat ons een view-id achter dat Slack al heeft opgeruimd.
+    // Dat als fout loggen maakte het logboek onbetrouwbaar — je gaat de echte fouten missen.
+    const code = err.data?.error || err.message;
+    if (code === 'not_found' || code === 'expired_trigger_id') {
+      console.log(`↩️ Naslag-venster al gesloten (${code}) — alleen de Home-tab bijgewerkt.`);
+    } else {
+      console.error('Fout bij verversen naslag-venster:', code);
+    }
+  }
+}
 async function meldKnopUitkomst(client, body, tekst) {
   // Een knop IN een naslag-venster moet dat venster verversen, niet de Home-tab eronder: die
   // ziet de gebruiker niet, en het venster zou de oude prijzen en het oude saldo blijven tonen.
@@ -19958,19 +19973,7 @@ async function meldKnopUitkomst(client, body, tekst) {
   if (uitNaslag) {
     const sleutel = body.view.private_metadata || String(body.view.callback_id).replace(/^naslag_/, '');
     console.log(`🔘 Knop "${body.actions?.[0]?.action_id}" ingedrukt door ${naam} (naslag: ${sleutel})`);
-    try {
-      await client.views.update({ view_id: body.view.id, view: bouwNaslagVenster(sleutel, body.user.id, tekst) });
-    } catch (err) {
-      // `not_found` is de gewone gang van zaken, geen storing: wie het venster wegklikt vlak
-      // nadat hij op een knop drukte, laat ons een view-id achter dat Slack al heeft opgeruimd.
-      // Dat als fout loggen maakte het logboek onbetrouwbaar — je gaat de echte fouten missen.
-      const code = err.data?.error || err.message;
-      if (code === 'not_found' || code === 'expired_trigger_id') {
-        console.log(`↩️ Naslag-venster al gesloten (${code}) — alleen de Home-tab bijgewerkt.`);
-      } else {
-        console.error('Fout bij verversen naslag-venster:', code);
-      }
-    }
+    await ververNaslagVenster(client, body.view.id, sleutel, body.user.id, tekst);
     // De Home-tab eronder ook bijwerken: het saldo en de knoppenrij zijn nu verouderd.
     await publiceerHome(client, body.user.id);
     return;
@@ -20108,7 +20111,19 @@ for (const [actionId, maak] of Object.entries(doelwitModals)) {
     await ack();
     try {
       const [callbackId, titel, kop, knop] = maak();
-      await client.views.open({ trigger_id: body.trigger_id, view: bouwDoelwitModal(callbackId, titel, kop, knop, body.user.id) });
+      const view = bouwDoelwitModal(callbackId, titel, kop, knop, body.user.id);
+      // De vloekknop staat in het winkelvenster (Home 1.0 en 2.0). Zolang er een venster openstaat
+      // weigert Slack views.open; het doelwitvenster moet er dan bovenop (push). Het venster eronder
+      // gaat mee in private_metadata, zodat de uitkomst na het versturen daar te zien is.
+      if (body.view?.type === 'modal') {
+        if (String(body.view.callback_id || '').startsWith('naslag_')) {
+          view.private_metadata = JSON.stringify({ venster: body.view.id,
+            sleutel: body.view.private_metadata || String(body.view.callback_id).replace(/^naslag_/, '') });
+        }
+        await client.views.push({ trigger_id: body.trigger_id, view });
+      } else {
+        await client.views.open({ trigger_id: body.trigger_id, view });
+      }
     } catch (err) { console.error(`Fout bij openen modal (${actionId}):`, err.data?.error || err.message); }
   });
 }
@@ -20488,7 +20503,16 @@ app.view('modal_vloek', async ({ ack, body, view, client }) => {
   await ack();
   const doelId = view.state.values.doelwit?.keuze?.selected_option?.value;
   const uitkomst = await koopWinkelItem(client, body.user.id, 'vloek', doelId, KANAAL());
-  await publiceerHome(client, body.user.id, uitkomst.tekst);
+  // Kwam de keuze uit het winkelvenster, dan landt de uitkomst dáár: dat is wat de koper ziet
+  // zodra dit venster dichtgaat. De Home-tab eronder krijgt alleen het nieuwe saldo.
+  let eronder = null;
+  try { eronder = JSON.parse(view.private_metadata || 'null'); } catch { /* oud venster zonder metadata */ }
+  if (eronder?.venster) {
+    await ververNaslagVenster(client, eronder.venster, eronder.sleutel, body.user.id, uitkomst.tekst);
+    await publiceerHome(client, body.user.id);
+  } else {
+    await publiceerHome(client, body.user.id, uitkomst.tekst);
+  }
 });
 // De gok-knop: twee keuzes, geen doelwit. Bewust een modal en niet twee losse knoppen, zodat
 // de inzet één handeling blijft en de hulptekst meekomt.
