@@ -88,9 +88,10 @@ titel Meesterverrader, de naam). De rest staat als "Claude's keuze" gemarkeerd.
 > onthulling donderdag om 15:00. Aanwijzingen woensdag 11:05 en donderdag 09:05, stembord donderdag 09:10,
 > saboteren tot donderdag 14:00 (zodat elke melding vóór de onthulling valt). Het weekvijand-doel wordt
 > gemeten bij de onthulling: de vijand is donderdag 15:00 nog niet verslagen. De dashboardknop blijft
-> maandag tot en met woensdag. Wat hieronder over maandag en vrijdag staat, is het oorspronkelijke ontwerp.
+> maandag tot en met woensdag. De tabel hieronder volgt het nieuwe ritme; elders in dit document staat nog
+> het oorspronkelijke ontwerp (maandag en vrijdag).
 
-Een ronde loopt van de trekking op maandag tot vrijdag 16:00, in een rondeweek. Rondeweken gaan om de week, gerekend
+Een ronde loopt van de trekking op dinsdag tot donderdag 15:00, in een rondeweek. Rondeweken gaan om de week, gerekend
 vanaf een ankermaandag in de instellingen: rondeweek als `(weken sinds anker) % 2 === 0`. De eerste ronde is
 de maandag na de deploy; die maandag wordt het anker.
 
@@ -99,16 +100,17 @@ voorkomt een nieuwe ronde; een lopende ronde loopt gewoon af (Claude's keuze).
 
 | Moment | Wat |
 |---|---|
-| ma 11:00 | trekking: verrader en doel kiezen, momentopname van de tellers, aankondiging in het kanaal, ephemeral en App Home-kaart voor de verrader (lukt het niet, zie "Wie meedoet") |
-| na de trekking t/m do | de verrader kan saboteren |
-| wo 11:00 | eerste aanwijzing |
-| do 11:00 | tweede aanwijzing |
-| vr 09:00 | stembord in het kanaal |
-| vr 16:00 | stemming dicht, onthulling, doel-check, uitbetaling |
+| di 11:00 t/m 16:00 | trekking, alleen op dinsdag, elk heel uur een poging: verrader en doel kiezen, momentopname van de tellers, aankondiging in het kanaal, ephemeral en App Home-kaart voor de verrader (lukt het niet, zie "Wie meedoet") |
+| na de trekking t/m do 14:00 | de verrader kan saboteren (elke melding valt dan vóór de onthulling) |
+| wo 11:05 | eerste aanwijzing |
+| do 09:05 | tweede aanwijzing |
+| do 09:10 | stembord in het kanaal |
+| do 15:00 | stemming dicht, onthulling, doel-check, uitbetaling |
 
 Gemiste momenten (bot was down) worden ingehaald: de fase volgt uit klok plus state, en elke stap heeft een
 vlag in de state (`aangekondigd`, `aanwijzing1`, `aanwijzing2`, `stembord`, `onthuld`), zodat inhalen nooit
-dubbel gebeurt. Hetzelfde idee als de weekreset-inhaalslag.
+dubbel gebeurt. Hetzelfde idee als de weekreset-inhaalslag. Haalt de bot donderdag na 15:00 achterstand in,
+dan slaat hij de aanwijzing en het stembord over en volgt meteen de onthulling.
 
 ### Wie meedoet
 
@@ -124,9 +126,9 @@ Twee groepen:
   gekozen (besluit 4).
 
 De trekking gaat pas door als er minstens 3 leden in de trekkingspool zitten (Claude's keuze). Anders weet
-de groep meteen wie het is: "hij was de enige die maandagochtend online was". Lukt het om 11:00 niet, dan
-probeert de bot het elk heel uur opnieuw tot 16:00. Lukt het maandag niet, dan dinsdag vanaf 11:00
-hetzelfde. Lukt het ook dinsdag niet, dan is er die week geen ronde. Dat iemand die maandagochtend al
+de groep meteen wie het is: "hij was de enige die maandagochtend online was". Lukt het dinsdag om 11:00 niet,
+dan probeert de bot het elk heel uur opnieuw tot 16:00. Lukt het dinsdag niet, dan is er die week geen ronde
+(gewijzigd 9 december; eerst maandag en dinsdag). Dat iemand die maandagochtend al
 actief was verdacht is, is een bewust spoor.
 
 De keuze is een gewogen lot (Claude's keuze): gewicht `1 / (1 + keren verrader geweest)`. Wie het vaak

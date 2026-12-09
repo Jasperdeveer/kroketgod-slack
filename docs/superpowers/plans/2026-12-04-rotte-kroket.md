@@ -18,7 +18,7 @@
 - Geen `setTimeout` voor spelmomenten; alles volgt uit klok plus state (overleeft de herstart van 03:00).
 - Tijden in Europe/Amsterdam. Elke nieuwe cron-expressie is uniek in `CRON_LABELS` (labels en "overslaan" werken per expressie).
 - Teksten in de stem van de Kroket God (plechtig, "u"), templated; hoogstens één LLM-call bij de onthulling, via `kroketResponseMetVangnet` met templated vangnet.
-- Getallen uit de spec: minimaal 4 verdachten, minimaal 3 in de trekkingspool, trekking ma/di 11:00 t/m 16:00, max 3 sabotages per ronde en 1 per werkdag (ma t/m do), greep = 5 punten, gerucht 3 t/m 140 tekens, aanwijzingen wo en do, stembord vr, onthulling vr 16:00, punten +3 / -5 (niet onder 0) / +10 / +5, gewicht `1 / (1 + keren verrader)`, verdachte = actief in laatste 14 dagen.
+- Getallen uit de spec: minimaal 4 verdachten, minimaal 3 in de trekkingspool, trekking alleen dinsdag, elk heel uur 11:00 t/m 16:00, max 3 sabotages per ronde en 1 per werkdag (tot do 14:00), greep = 5 punten, gerucht 3 t/m 140 tekens, aanwijzingen wo 11:05 en do 09:05, stembord do 09:10, onthulling do 15:00 (ritme gewijzigd op 9 december; dit plan noemt verderop nog het oude ritme ma/vr), punten +3 / -5 (niet onder 0) / +10 / +5, gewicht `1 / (1 + keren verrader)`, verdachte = actief in laatste 14 dagen.
 - Repo is publiek: geen echte namen, Slack-ids of tokens in tests, seed-state of rooktests.
 - Na elke task: `npm test` groen. Commit-berichten in het Nederlands, eindigend met `Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>`.
 
@@ -240,11 +240,11 @@ Regels (nu in Amsterdam; "ronde van deze week" = `staat.ronde?.maandag === maand
 
 | Stap | Wanneer |
 |---|---|
-| `trekking` | `rondeweek`, geen ronde van deze week, weekdag 1 of 2, uur 11 t/m 16, minuut < 5 |
+| `trekking` | `rondeweek`, geen ronde van deze week, weekdag 2 (alleen dinsdag), uur 11 t/m 16, minuut < 5 |
 | `geenRonde` | `rondeweek`, geen ronde van deze week, `staat.overgeslagen !== maandagVan(nu)`, en (weekdag 2 en uur ≥ 17, of weekdag ≥ 3) |
-| `aanwijzing` | ronde loopt, weekdag 3 of 4, tijd ≥ 11:05, moment van vandaag > `getrokkenTs`, nog geen aanwijzing met `dag === weekdag` |
-| `stembord` | ronde loopt, `ronde.stembord` is null, nu ≥ vrijdag 09:10 van `ronde.maandag`, nu < vrijdag 16:00 |
-| `onthulling` | ronde loopt, nu ≥ vrijdag 16:00 van `ronde.maandag` (ook dagen later) |
+| `aanwijzing` | ronde van deze week loopt, wo ≥ 11:05 of do ≥ 09:05, nu < do 15:00, moment van vandaag > `getrokkenTs`, nog geen aanwijzing met `dag === weekdag` |
+| `stembord` | ronde van deze week loopt, `ronde.stembord` is null, nu ≥ donderdag 09:10 van `ronde.maandag`, nu < donderdag 15:00 |
+| `onthulling` | ronde loopt, nu ≥ donderdag 15:00 van `ronde.maandag` (ook dagen later; een inhaalslag na 15:00 slaat aanwijzing en stembord over) |
 | `melding` | ronde loopt, een sabotage met `!gemeld && meldTs <= nu` |
 
 - [ ] **Step 1: Schrijf de falende tests**
