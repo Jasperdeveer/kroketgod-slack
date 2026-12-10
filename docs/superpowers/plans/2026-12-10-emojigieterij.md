@@ -104,7 +104,8 @@ test('kiesGenre: trefwoord, niet tweemaal achter elkaar, anders langst ongebruik
   const alle = ['wordart', 'foutmelding', 'breakingnews', 'bewaking', 'vechtspel', 'soap', 'gameover', 'mspaint'];
   assert.equal(g.kiesGenre('dit gaat naar hr', { beschikbaar: alle, recent: [] }), 'breakingnews');
   assert.notEqual(g.kiesGenre('dit gaat naar hr', { beschikbaar: alle, recent: ['soap', 'breakingnews'] }), 'breakingnews');
-  assert.equal(g.kiesGenre('ff casino', { beschikbaar: alle, recent: [] }) !== 'neon', true); // neon niet beschikbaar
+  assert.equal(g.kiesGenre('ff casino', { beschikbaar: [...alle, 'neon'], recent: [] }), 'neon'); // trefwoord casino
+  assert.equal(g.kiesGenre('ff casino', { beschikbaar: [...alle, 'neon'], recent: ['neon'] }) === 'neon', false); // niet tweemaal achter elkaar
   const recent = ['wordart', 'foutmelding', 'breakingnews', 'bewaking', 'vechtspel', 'soap', 'gameover'];
   assert.equal(g.kiesGenre('hallo daar', { beschikbaar: alle, recent }), 'mspaint');    // nooit gebruikt wint
   assert.equal(g.kiesGenre('hallo daar', { beschikbaar: alle, recent: [] }), g.kiesGenre('hallo daar', { beschikbaar: alle, recent: [] })); // deterministisch
