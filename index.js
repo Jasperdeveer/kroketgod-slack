@@ -23219,7 +23219,7 @@ async function voerDashboardActie(actie, body = {}) {
       const modus = actie === 'memeProef' ? 'proef' : 'handmatig';
       if (_memeBezig) return 'Er wordt al een meme gemaakt.';
       if (modus === 'proef' && !TEST_KANAAL_IDS.size) return 'Geen testkanaal bekend.';
-      const besluit = meme.magMaken({ nu: Date.now(), staat: memeStaat(), modus });
+      const besluit = meme.magMaken({ nu: Date.now(), staat: memeStaat(), modus, magPosten: mogAutonoomPosten(Date.now(), { weekendTelt: false }) });
       if (!besluit.ok) return `Geen meme: ${besluit.reden}.`;
       memeVanDeDag(app.client, { modus }).catch((err) => console.error('⚠️ Meme van de Dag (dashboard) mislukt:', err.message));
       return modus === 'proef' ? 'Proef gestart: de meme komt zo in het testkanaal.' : 'Meme gestart: hij komt zo in het kanaal.';
