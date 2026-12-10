@@ -15,7 +15,7 @@
 - Geen nieuwe npm-afhankelijkheden. Tekenen alleen via `lib/memebeeld.js` en (vanaf Task 10) `lib/scenebeeld.js`, dat de hulpjes en `maakMemeGif` van `lib/memebeeld.js` gebruikt.
 - De repo is publiek: geen echte namen, Slack-ids of tokens in code, tests, commits of plaatjes. Testleden heten Alfa..Foxtrot (UA..UF), zoals in `scripts/rooktest/seed-state/members.json`.
 - `lib/systeemprompt.js` blijft onaangeroerd.
-- `lib/memebeeld.js` alleen aanraken in Task 7 en, alleen toevoegend (extra exports, een extra optie), in Task 10. `lib/casinobeeld.js`, `lib/vijandbeeld.js` en `fonts/` niet.
+- `lib/memebeeld.js` alleen aanraken in Task 7 en, alleen toevoegend (extra exports, extra opties), in Task 10 tot en met 12. `lib/casinobeeld.js`, `lib/vijandbeeld.js` en `fonts/` niet.
 - Figuren komen uit `assets/fluent/` (Microsoft Fluent Emoji, plat, MIT, upstream-commit `1ffb34c752ecf5d402f04cfb4b392c77f57c54bc`), met de LICENSE erbij. Geen netwerk tijdens het tekenen.
 - De regisseur (Task 9) is puur: geen klok, geen bestanden, geen netwerk. Elke keuze komt uit `BOUWDOOS`; wat het model buiten die lijsten antwoordt, wordt een veilige standaard en nooit een fout.
 - Eén taalmodelaanroep per emoji, via `_draaiModellen` op niveau `slim`, deadline 20 s. Valt die uit, dan neemt `lokaleRegie` het over: er komt altijd een emoji.
@@ -708,7 +708,70 @@ git commit -m "Memebeeld: vier genres erbij voor de Emojigieterij (neon, koortsd
 - [ ] **Step 5: Kijk.** Maak een contactvel van 12 scènes (de eerste 12 van de dekkingsreeks) en lees het. De woorden moeten leesbaar zijn op 128 px en het geheel moet op de originele set lijken. Leg het pad vast in het verslag.
 - [ ] **Step 6: Commit** `Emojigieterij: de scènetekenaar`.
 
-### Task 11: De regisseur aan het werk in `index.js`
+### Task 11: Tien nieuwe formats (`lib/emojiformats.js`)
+
+**Files:**
+- Create: `lib/emojiformats.js`, `lib/emojiformats.test.js`
+- Modify: `lib/memebeeld.js` (alleen toevoegend: `memeFilm({ …, definitie })` gebruikt `definitie` in plaats van `GENRES[genre]` als die is meegegeven; exporteer wat de formats nodig hebben), `lib/regisseur.js` (`BOUWDOOS.stijlen` = de 12 genres plus de 10 formats), `lib/regisseur.test.js`, `lib/scenebeeld.js` (een stijl-scène met een format-sleutel gaat via `FORMATS`)
+
+**Interfaces:**
+- Produces: `FORMATS = { weerbericht, chat, match, tvshop, scorebord, wanted, kassabon, horoscoop, filmposter, rechtbank }`. Elke waarde heeft dezelfde vorm als een genre in `lib/memebeeld.js`: `{ naam, font, tempo: { woord, grap, slot }, teken(s), alleenEmoji: true }`. Daarnaast `formatFilm({ format, woorden, zaad, toeval })`.
+
+- [ ] **Step 1: Schrijf de tests:**
+  - per format: een GIF van 128 px is 128×128, heeft `lus === 0`, blijft kleiner dan 120.000 bytes, duurt minder dan 10 s en blijft op 256 kleuren (`kleuren === 256`);
+  - een woord van 1 letter en zes woorden van 14 tekens gooien niet;
+  - samen gebruiken de tien formats minstens 5 verschillende letters;
+  - `BOUWDOOS.stijlen` heeft 22 sleutels;
+  - de twaalf genres van `memebeeld` blijven byte voor byte gelijk.
+- [ ] **Step 2: Draai ze**, zie ze falen, en bouw de formats volgens de tabel in de spec (Herziening 2). Hergebruik de hulpjes van `lib/memebeeld.js` (`kroket`, `woordSvg`, `zetZin`, `ster`…). Elk format eindigt met een grap, net als de genres. Geen merknamen of logo's.
+- [ ] **Step 3: Kijk.** Maak per format een contactvel met een korte en een lange zin, en lees het. De woorden moeten leesbaar zijn op 128 px, en de grap en het format moeten in één oogopslag te herkennen zijn. Itereer tot dat zo is.
+- [ ] **Step 4: Draai** de tests, `npm test` en `node scripts/rooktest/meme-van-de-dag.js`.
+- [ ] **Step 5: Commit** `Emojigieterij: tien nieuwe formats`.
+
+### Task 12: De AI tekent zelf (`lib/tekening.js`)
+
+**Files:**
+- Create: `lib/tekening.js`, `lib/tekening.test.js`
+- Modify: `lib/scenebeeld.js` (soort `tekening`), `lib/scenebeeld.test.js`, `scripts/fuzz-scenes.js`
+
+**Interfaces:**
+- Produces:
+  - `TEKENING_KANS = 0.25`;
+  - `tekenVraag(zin, { idee }) -> { systeem, vraag }`;
+  - `schoonTekening(tekst) -> string | null`: een schone `<svg viewBox="0 0 480 480">…</svg>` of `null`;
+  - `keurTekening(svg) -> Promise<{ ok, reden }>`;
+  - een Scene met `soort: 'tekening'` heeft een veld `tekening` (een schone SVG) en verder alle velden van een gewone scène.
+- **De controle in `schoonTekening`:**
+  - Neem de eerste `<svg…>…</svg>` uit het antwoord, ook binnen een codeblok.
+  - Lees hem met een eigen, strenge tokenizer (geen nieuwe afhankelijkheid).
+  - Elementen alleen uit: `svg g path rect circle ellipse line polyline polygon defs linearGradient radialGradient stop`.
+  - Attributen alleen uit een vaste lijst: geometrie, `fill`, `stroke`, `stroke-width`, `stroke-linecap`, `stroke-linejoin`, `opacity`, `fill-opacity`, `stroke-opacity`, `transform`, `id`, verloopattributen, `offset` en `stop-color`.
+  - Kleuren: `#hex`, `none`, een korte lijst namen, of `url(#id)` naar een verloop in dezelfde tekening.
+  - `transform` alleen met `matrix`, `translate`, `scale`, `rotate` en `skewX`/`skewY`, met eindige getallen.
+  - Getallen tussen ±5000.
+  - Wat er niet op de lijst staat, gaat eruit. `<script>`, `on…`, `href`, `style`, `<image>`, `<use>`, `<text>`, `<foreignObject>`, `<!ENTITY`, CDATA en commentaar komen nooit in de uitvoer.
+  - De tekening valt af (`null`) bij:
+    - minder dan 8 vormen;
+    - meer dan 400 elementen;
+    - meer dan 30.000 tekens invoer of 20.000 tekens uitvoer;
+    - nesting dieper dan 12.
+  - `id`'s krijgen een voorvoegsel.
+- **De keuring** rendert op 128 px met resvg en eist minstens 6 verschillende kleuren en een duidelijke spreiding in helderheid. Een lege of eenkleurige tekening valt af.
+
+- [ ] **Step 1: Schrijf de tests:**
+  - een goede tekening (een kleine handgeschreven SVG in de stijl van de set) komt erdoor en rendert;
+  - hetzelfde in een ```svg-blok met tekst eromheen;
+  - elk verboden stuk wordt verwijderd en komt niet in de uitvoer: `<script>`, `onload=`, `href="http…"`, `xlink:href`, `style=`, `<image>`, `<use>`, `<text>`, `<foreignObject>`, `<!ENTITY>`, CDATA en `fill="url(http://…)"`;
+  - de grenzen hierboven elk met één geval;
+  - 2.000 willekeurige rommelstrings (vast zaad) laten `schoonTekening` nooit gooien of hangen;
+  - `keurTekening` keurt een lege en een eenkleurige SVG af en een goede goed;
+  - `tekenVraag` zet de zin omheind met `wrapOnvertrouwd` en vraagt om een tekening zonder tekst in de stijl van de set;
+  - `sceneFilm` met een tekening-scène geeft een film waarin elk woord staat, die op 128 px binnen de grenzen blijft (128×128, `lus === 0`, < 125.000 bytes, < 10 s).
+- [ ] **Step 2: Draai ze**, zie ze falen, schrijf `lib/tekening.js` en de tekening-tak in `lib/scenebeeld.js`. De tekening is het decor. De woorden staan in het woordeffect van de scène met een dikke rand, en de grap uit de bouwdoos speelt op de tekening.
+- [ ] **Step 3: Fuzz.** `scripts/fuzz-scenes.js` maakt voortaan ook tekening-scènes van een paar vaste test-SVG's. Draai hem op 300 en zet de uitkomst in het verslag.
+- [ ] **Step 4: Commit** `Emojigieterij: de AI tekent zelf, met strenge controle`.
+
+### Task 13: De regisseur aan het werk in `index.js`
 
 **Files:**
 - Modify: `index.js` (`gietEmoji` en wat ermee samenhangt; het dashboardstuk van de emojigieterij), `lib/emojigieterij.js` (`legVoorstelVast` bewaart `idee`; de staat houdt `recentScenes`, de laatste 8 ideeën), `dashboard.html` (idee onder de zin, ge-escaped met `esc`), `scripts/rooktest/emojigieterij.js`, eventueel `scripts/rooktest/harnas.js`
@@ -723,19 +786,23 @@ git commit -m "Memebeeld: vier genres erbij voor de Emojigieterij (neon, koortsd
   - (d) het tekenen van de scène gooit (testhaak): de tweede poging met een complete stijl slaagt;
   - (e) ook die gooit: foutmelding, geen kosten, geen limiet;
   - (f) de vraag aan het model bevat de zin omheind en de ideeën van eerdere emoji;
-  - (g) het lid krijgt eerst een efemeer "de Kroket God stookt het vet op…" en daarna het antwoord.
+  - (g) het lid krijgt eerst een efemeer "de Kroket God stookt het vet op…" en daarna het antwoord;
+  - (h) de dobbelsteen valt op tekening en het model geeft een goede SVG: het voorstel heeft `genre: 'tekening'`;
+  - (i) een slechte SVG of een time-out bij de tekenvraag: het wordt de scène uit de bouwdoos, zonder extra kosten;
+  - (j) het dashboard toont bij elk voorstel of het een stijl, scène of tekening was.
 - [ ] **Step 2: Draai de rooktest**, zie de nieuwe gevallen falen.
 - [ ] **Step 3: Haak het aan.**
   - In `gietEmoji`, na de controles en vóór het tekenen: `regieVraag` → `_draaiModellen(…, 'slim', { valideer: t => !!leesRegie(t, …), deadlineMs: 20_000, temperatuur: 1, keurKarakter: false, fallback: null })` → `leesRegie`; `null` of een fout → `lokaleRegie(zin, rng)` met een echt willekeurige `rng`.
+  - Valt de dobbelsteen (`Math.random() < TEKENING_KANS`, via een testhaak te sturen) op tekening, dan volgt een tweede vraag: `tekenVraag` → `_draaiModellen(…, 3000, 'slim', { deadlineMs: 25_000, valideer: t => !!schoonTekening(t) })` → `schoonTekening` → `keurTekening`. Lukt dat, dan wordt de scène `soort: 'tekening'`; anders blijft het de scène van de regie.
   - Dan `maakSceneGif` met `toeval` = de 8 hex van het id.
   - Gooit dat, of is de GIF te groot of te lang, dan één tweede poging met de stijl van de oude `kiesGenre`.
   - De rest (R2, boeken, antwoord) blijft zoals hij is.
-  - De `genre` in het voorstel wordt `scene.stijl` of `'scene'`.
+  - De `genre` in het voorstel wordt `scene.stijl`, `'scene'` of `'tekening'`.
   - De wachtmelding gaat efemeer via hetzelfde kanaal als het antwoord; kijk hoe de aanroeper van `gietEmoji` antwoordt.
 - [ ] **Step 4: Draai** de rooktest, `npm test`, `node scripts/rooktest/meme-van-de-dag.js` en `node scripts/rooktest/eigen-emoji.js`.
 - [ ] **Step 5: Commit** `Emojigieterij: de AI-regisseur kiest per zin een passende scène`.
 
-### Task 12: Eindcontrole
+### Task 14: Eindcontrole
 
 **Files:** geen nieuwe.
 
@@ -753,7 +820,9 @@ Expected: geen "FAALT".
 
 Run: `node scripts/fuzz-scenes.js 300` (moet groen zijn).
 
-Schrijf in de scratchpad een script dat twintig gevarieerde zinnen (o.a. "het vet spat", "dit gaat naar HR", "wie ben jij ook", "weer maandag", "ff casino") door `regieVraag` → het echte taalmodel → `leesRegie` → `maakSceneGif` haalt. Maak er één contactvel van, met per emoji het `idee`. Beoordeel of de stijl bij het thema past. Stuur het vel en een paar losse GIF's aan de eigenaar.
+Maak ook een contactvel van de tien nieuwe formats.
+
+Schrijf in de scratchpad een script dat twintig gevarieerde zinnen (o.a. "het vet spat", "dit gaat naar HR", "wie ben jij ook", "weer maandag", "ff casino") door `regieVraag` → het echte taalmodel → `leesRegie` → `maakSceneGif` haalt. Laat vijf van de twintig de tekenweg nemen. Maak er één contactvel van, met per emoji het `idee` en de soort (stijl, scène of tekening). Beoordeel of de stijl bij het thema past. Stuur het vel en een paar losse GIF's aan de eigenaar.
 
 - [ ] **Step 4: Geheimen-scan vóór de commit**
 

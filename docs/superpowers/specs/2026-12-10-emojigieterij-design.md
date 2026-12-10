@@ -273,3 +273,40 @@ De eigenaar zag de eerste emoji en vond de stijlkeuze onlogisch. "Het vet spat" 
 - De fuzztest is groen: elke willekeurige scène levert een geldige emoji.
 - De rooktest dekt drie gevallen met een nep-taalmodel: een goede scène, onzin-JSON (de lokale regisseur neemt over) en een time-out.
 - Een contactvel van twintig echte zinnen door de echte keten laat zien dat de stijl bij het thema past. De eigenaar ziet dat vel.
+
+## Herziening 2: nieuwe stijlen (10 december 2026)
+
+De eigenaar zag de demo van de twaalf stijlen en bevestigde de AI-regisseur. Daarna gaf hij aan dat er ook nieuwe stijlen bedacht mogen worden. Hij koos **allebei**: extra complete formats én soms een tekening die de AI zelf maakt.
+
+### Tien nieuwe formats
+Ze komen als complete stijlen naast de twaalf, in dezelfde memestijl: dikke letters met rand, felle kleuren, de kroket als hoofdpersoon en een grap aan het eind. Het zijn algemene formats, geen namaak van een bestaand merk of programma.
+
+| Sleutel | Format | Beeld en grap |
+|---|---|---|
+| `weerbericht` | Weerbericht | Kaartje met zon en wolken en een temperatuur, de woorden als weertekst; aan het eind valt er frituurvet of iets uit de zin uit de lucht |
+| `chat` | Chatgesprek | Telefoonscherm met chatballonnen, de woorden verschijnen als getypte berichten met "…aan het typen"; aan het eind "gelezen ✓✓" en een kroket die blokkeert |
+| `match` | Datingmatch | Twee profielkaartjes (de kroket en een snack), de woorden op de kaart; aan het eind "IT'S A MATCH" met hartjes, of een veeg naar links |
+| `tvshop` | Telewinkel | Glimmend product op een draaischijf, de woorden als aanbieding; aan het eind "BEL NU" en een korting die doorgestreept wordt |
+| `scorebord` | Scorebord | Stadionscorebord met lampjes, de woorden in lichtletters; aan het eind "GOAL" met confetti |
+| `wanted` | Wanted-poster | Oud papier met de kroket als boef, de woorden als misdaad; aan het eind een beloning en een stempel |
+| `kassabon` | Kassabon | Een bon die uit de printer rolt, de woorden als artikelen met prijzen; aan het eind "TOTAAL" en een ondraaglijk bedrag |
+| `horoscoop` | Horoscoop | Sterrenhemel met een sterrenbeeldkaart, de woorden als voorspelling; aan het eind een vallende ster |
+| `filmposter` | Filmposter | Dramatische poster met spotlights, de woorden als titel; aan het eind "BINNENKORT" en sterren van recensenten |
+| `rechtbank` | Rechtbank | Rechtersbank met een hamer, de woorden als vonnis; aan het eind valt de hamer met "SCHULDIG" |
+
+### De AI tekent zelf
+- In één op de vier emoji vraagt de Kroket God het taalmodel om zelf een tekening te maken: een SVG van 480×480 in de stijl van de set, zonder tekst. Dat gebeurt met een tweede vraag, ná de regie. De code beslist dat met toeval, niet het model.
+- De tekening is het decor. De woorden, het woordeffect en de grap komen van de regie en de scènetekenaar. Zo blijft de tekst leesbaar en loopt de animatie altijd.
+- **Strenge controle.**
+  - Alleen eenvoudige vormen mogen erin (paden, rechthoeken, cirkels, ellipsen, lijnen, veelhoeken, groepen, verlopen), met een vaste lijst attributen. Scripts, links, afbeeldingen, `<use>`, stijlen, entiteiten en tekst gaan eruit.
+  - Een tekening met te weinig of te veel vormen, te veel tekens, of die leeg of eenkleurig rendert, valt af.
+- **Terugval.** Valt de tekening af, of antwoordt het model niet binnen 25 seconden, dan wordt het gewoon de scène uit de bouwdoos. Er komt altijd een emoji.
+- Het dashboard toont bij elk voorstel of het een stijl, een scène of een tekening was.
+
+### Wat er verandert
+- De bouwdoos krijgt 22 complete stijlen: de 12 uit de set plus de 10 nieuwe.
+- Nieuwe bestanden:
+  - `lib/emojiformats.js`: de tien formats, in dezelfde vorm als de genres van `lib/memebeeld.js`;
+  - `lib/tekening.js`: de tekenvraag, de controle en de keuring; puur, op de keuring met resvg na.
+- `lib/memebeeld.js` krijgt alleen toevoegingen: `memeFilm` kan een genre-definitie van buiten aannemen, zodat de formats dezelfde filmmachine gebruiken.
+- Wachttijd: met een tekening kan het tot ongeveer een minuut duren. Het lid ziet eerst "de Kroket God stookt het vet op…".
