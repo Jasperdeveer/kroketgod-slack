@@ -37,7 +37,7 @@ globalThis.fetch = async (url, opts = {}) => {
 
 require('./harnas.js')(async (h) => {
   const laatsteAntwoord = () => h.antwoorden.at(-1);
-  h.schrijf('instellingen.json', { weekendRust: false }); // ook op zaterdag en zondag te draaien
+  h.schrijf('instellingen.json', { weekendRust: false, emojiVoorIedereen: true }); // ook op zaterdag en zondag; niet de proefstand
   h.schrijf('scores.json', { UA: 10, UB: 10, UC: 2, UD: 3 });
 
   // 1. Een emoji maken
@@ -265,7 +265,23 @@ require('./harnas.js')(async (h) => {
   h.ok(alle.length > 0 && alle.every((x) => ['stijl', 'scène', 'tekening'].includes(x.soort)), '(j) elk voorstel toont zijn soort');
   model.antwoord = () => stijlScene();
 
+  // 8z. De proef: niet voor iedereen → in het hoofdkanaal en de App Home een nee zonder kosten, in het testkanaal gewoon
+  h.schrijf('instellingen.json', { ...h.lees('instellingen.json'), emojiVoorIedereen: false });
+  h.schrijf('scores.json', { ...h.lees('scores.json'), UD: 10 });
+  h.schrijf('daglimieten.json', {}); // UD mag vandaag weer: de proef begint met een schone dag
+  const proefAntwoorden = [];
+  const magNogVandaagUD = () => !JSON.stringify(h.lees('daglimieten.json') || {}).includes('UD');
+  const proef = (kanaal, extra = {}) => h.handlers.command['/kroketgod']({ command: { user_id: 'UD', text: 'emoji proef in het vet', channel_id: kanaal.id, channel_name: kanaal.naam, trigger_id: 't', ...extra },
+    ack: async () => {}, respond: async (r) => { proefAntwoorden.push(typeof r === 'string' ? r : r.text); }, client: h.client });
+  await proef({ id: 'CKANAAL', naam: 'kroket-illuminati' });
+  await proef({ id: 'CKANAAL', naam: 'kroket-illuminati' }, { bron: 'home' });
+  h.ok(proefAntwoorden.length === 2 && proefAntwoorden.every((t) => /proef in het testkanaal/.test(t)) && h.lees('scores.json').UD === 10
+    && magNogVandaagUD(), '(p) proefstand: hoofdkanaal en App Home weigeren zonder kosten of limiet');
+  await proef({ id: 'CTEST', naam: 'bruin-schaap' });
+  h.ok(h.lees('scores.json').UD === 7 && /emoji/i.test(proefAntwoorden.at(-1)) && !/proef in het testkanaal/.test(proefAntwoorden.at(-1)), '(p) proefstand: in het testkanaal giet hij gewoon');
+
   // 9. Uitgeschakeld
+  // (de schakelaar gaat vóór de proefstand: uit is voor iedereen 'gesloten')
   h.schrijf('instellingen.json', { ...h.lees('instellingen.json'), emojiGieterij: false });
   await h.commando('UB', 'emoji hallo daar');
   h.ok(/gesloten/.test(laatsteAntwoord().text), 'schakelaar uit');

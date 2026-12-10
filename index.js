@@ -6779,6 +6779,12 @@ async function voerKroketCommandoUit({ command, respond, client }) {
     //    gietvorm hoort te krijgen wat het lid typte. De ledennaamtoets (lib/emojigieterij.js) kijkt
     //    zelf naar voornaam, naam en bijnaam.
     if (/^emoji(\s|$)/i.test(input)) {
+      // De proef: zolang de eigenaar hem niet voor iedereen aanzet, giet hij alleen in het testkanaal
+      // (de App Home telt als hoofdkanaal). Daarbuiten een vriendelijk nee, zonder kosten of limiet.
+      if (instelling('emojiGieterij') !== false && !instelling('emojiVoorIedereen') && (command.bron === 'home' || !isTestKanaalCmd)) {
+        await respond({ text: '🫕 _De Emojigieterij draait nog proef in het testkanaal. Binnenkort giet zij voor iedereen._', response_type: 'ephemeral' });
+        return;
+      }
       const ruw = String(command.text || '').trim().replace(/^emoji\b\s*/i, '');
       const uit = await gietEmoji(client, command.user_id, ruw, { wacht: (text) => respond({ text, response_type: 'ephemeral' }) });
       await respond({ text: uit.text, ...(uit.blocks ? { blocks: uit.blocks } : {}), response_type: 'ephemeral' });
@@ -11412,6 +11418,7 @@ async function emojiGieterijDashboard(client) {
     const leden = loadMembers();
     return {
       aan: instelling('emojiGieterij') !== false,
+      voorIedereen: !!instelling('emojiVoorIedereen'),
       slackBereikbaar,
       voorstellen: [...(emojiGieterijStaat().voorstellen || [])].reverse().map((v) => ({
         id: v.id, zin: v.zin, naam: v.naam, genre: v.genre, soort: emojigieterij.soortVan(v.genre), idee: v.idee || '', url: v.url, ts: v.ts, status: v.status,
@@ -11421,7 +11428,7 @@ async function emojiGieterijDashboard(client) {
     };
   } catch (err) {
     console.warn('⚠️ Emojigieterij: dashboard mislukt:', err.message);
-    return { aan: instelling('emojiGieterij') !== false, slackBereikbaar, voorstellen: [], eigen: [] };
+    return { aan: instelling('emojiGieterij') !== false, voorIedereen: !!instelling('emojiVoorIedereen'), slackBereikbaar, voorstellen: [], eigen: [] };
   }
 }
 
