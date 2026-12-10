@@ -198,7 +198,7 @@ Het genre kiezen met een klein LLM is ook overwogen. De keten zit vaak tegen zij
 - De instelling `emojiGieterij` (aan/uit) staat op het dashboard.
 - De vaste teksten zijn zonder LLM.
 - De naam van de functie: de Emojigieterij.
-- De emoji-tak staat in `voerKroketCommandoUit` vóór de prompt-injectiecontrole en de echo "uw verzoek is ontvangen". Die werken allebei met de herschreven invoer (bijnamen erin), en er gaat geen LLM aan te pas. Buitenstaanders, verbanning en weekendrust gelden zoals bij de andere commando's.
+- De emoji-tak staat in `voerKroketCommandoUit` naast de vensters (invite, casino): na de controles op buitenstaanders, DM, kanaal, weekendrust en verbanning, en vóór de echo "uw verzoek is ontvangen". Hij werkt met de ruwe `command.text`, niet met `input`. De prompt-injectiecontrole die eerder komt, blijft gewoon gelden: een zin die op een injectie lijkt, wordt daar al afgewezen.
 - Het rooktestharnas krijgt waar nodig een `respond` die ook blocks bewaart, zodat de rooktest het image-blok kan zien.
 - Licentiebestanden staan plat in `fonts/` (zoals `OFL-anton.txt`), zodat `deploy.sh` ze met `fonts/*` meeneemt.
 
