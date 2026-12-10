@@ -52,7 +52,8 @@ module.exports = async function harnas(test, { opstartMs = 2500 } = {}) {
   const uploads = []; // files.uploadV2: { kanaal, thread, filename, buf, tekst, id, ts }
   const handlers = { action: [], command: {}, event: {}, view: [] };
   let tsTeller = 1000;
-  const schakel = { faalPost: false, faalUpload: false, reacties: [], historie: null }; // reacties: [{ name, users }] voor reactions.get
+  const schakel = { faalPost: false, faalUpload: false, reacties: [], historie: null, emoji: null }; // reacties: [{ name, users }] voor reactions.get
+  // emoji: wat emoji.list teruggeeft (naam → URL), of een functie die zo'n object geeft of gooit (een kapotte emoji.list).
   // faalPost true: chat.postMessage gooit (een mislukte Slack-post); een functie: gooit als die voor deze args true geeft.
   const faalt = (args) => (typeof schakel.faalPost === 'function' ? schakel.faalPost(args) : schakel.faalPost);
   // faalUpload: hetzelfde voor files.uploadV2. historie(fn, args): eigen antwoord voor conversations.history/replies
@@ -66,6 +67,7 @@ module.exports = async function harnas(test, { opstartMs = 2500 } = {}) {
     if (ns === 'views') views.push({ fn, args });
     if (ns === 'reactions' && fn === 'add') reactiesGezet.push(args);
     if (ns === 'reactions' && fn === 'get') return { ok: true, message: { reactions: schakel.reacties || [] } };
+    if (ns === 'emoji' && fn === 'list') return { ok: true, emoji: (typeof schakel.emoji === 'function' ? schakel.emoji() : schakel.emoji) || {} };
     if (ns === 'files' && fn === 'uploadV2') {
       if (faaltUpload(args)) throw new Error('nep-500: upload mislukt');
       const u = { kanaal: args.channel_id, thread: args.thread_ts || null, filename: args.filename, buf: args.file, tekst: args.initial_comment || '', id: `F${uploads.length + 1}`, ts: String(++tsTeller) };
@@ -99,10 +101,15 @@ module.exports = async function harnas(test, { opstartMs = 2500 } = {}) {
   const body = (user, extra = {}) => ({ user: { id: user }, channel: { id: 'CKANAAL' }, container: { type: 'message' }, actions: [{}], ...extra });
   const klik = (id, user, extra = {}, bodyExtra = {}) => actie(id)({ ack: async () => {}, body: body(user, bodyExtra), action: { action_id: id, ...extra }, client });
   // Draait `/kroketgod <tekst>` als dit lid en geeft het antwoord terug (een commando werkt alleen in kroket-illuminati).
+  // Elk respond-argument komt ook als { text, blocks } in `antwoorden`.
+  const antwoorden = [];
   async function commando(user, text) {
     let antwoord = '';
     await handlers.command['/kroketgod']({ command: { user_id: user, text, channel_id: 'CKANAAL', channel_name: 'kroket-illuminati', trigger_id: 't' },
-      ack: async () => {}, respond: async (r) => { antwoord += (typeof r === 'string' ? r : r.text) + '\n'; }, client });
+      ack: async () => {}, respond: async (r) => {
+        antwoorden.push(typeof r === 'string' ? { text: r, blocks: undefined } : { text: r.text, blocks: r.blocks });
+        antwoord += (typeof r === 'string' ? r : r.text) + '\n';
+      }, client });
     return antwoord;
   }
   // Draait elke handler die met `app.event(naam, fn)` is geregistreerd, met { event, client, ack } (gebeurtenis('message', { user, text, channel, ts })).
@@ -122,7 +129,7 @@ module.exports = async function harnas(test, { opstartMs = 2500 } = {}) {
   const index = require(path.join(repo, 'index.js'));
   await wacht(opstartMs);
   try {
-    await test({ klik, verstuur, commando, lees, schrijf, posts, updates, ephemeral, views, reactiesGezet, uploads, ok, wacht, client, index, state, uitmap, r2, handlers, schakel, gebeurtenis });
+    await test({ klik, verstuur, commando, antwoorden, lees, schrijf, posts, updates, ephemeral, views, reactiesGezet, uploads, ok, wacht, client, index, state, uitmap, r2, handlers, schakel, gebeurtenis });
   } catch (err) { console.error('FOUT', err); process.exitCode = 1; }
   process.exit();
 };

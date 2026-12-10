@@ -146,7 +146,7 @@ const {
   zwakTegen, koopWeigering, wapenUithaal, pekelBonus, kanonInleg, kanonTotaal, kanonLeden, kanonVuurt, kanonSchade,
 } = require('./lib/wapens.js');
 const { aanvalFilm, kanonFilm, bliksemFilm } = require('./lib/vijandbeeld.js');
-const { createHash } = require('crypto');
+const { createHash, randomBytes } = require('crypto');
 const {
   VERBOND_MAX, VERZOEK_GELDIG_MS, groepen: verbondGroepen,
   groepVan: verbondGroepVan, bondgenotenVan, verlaat: verlaatVerbond, sluitPaar: sluitVerbondsPaar,
@@ -6774,6 +6774,17 @@ async function voerKroketCommandoUit({ command, respond, client }) {
       return;
     }
 
+    // ── De Emojigieterij: één efemeer antwoord, dus vóór de ontvangstbevestiging. Getoetst op `input`,
+    //    maar gegoten wordt de RUWE tekst: vervangNamen() maakt van een voornaam een bijnaam, en de
+    //    gietvorm hoort te krijgen wat het lid typte. De ledennaamtoets (lib/emojigieterij.js) kijkt
+    //    zelf naar voornaam, naam en bijnaam.
+    if (/^emoji(\s|$)/i.test(input)) {
+      const ruw = String(command.text || '').trim().replace(/^emoji\b\s*/i, '');
+      const uit = await gietEmoji(client, command.user_id, ruw);
+      await respond({ text: uit.text, ...(uit.blocks ? { blocks: uit.blocks } : {}), response_type: 'ephemeral' });
+      return;
+    }
+
     // ── Raadpleeg: zonder ritueel een venster (vóór de ontvangstbevestiging: trigger_id), met een onbekend woord de lijst.
     const raadpleegVraag = /^raadpleeg\b/i.test(input) ? raadpleeg.parseRaadpleeg(input) : null;
     if (raadpleegVraag && !raadpleegVraag.ritueel) {
@@ -11259,6 +11270,92 @@ function memeDashboard() {
 planCron('30 15 * * 1-5', () => memeVanDeDag(app.client, { modus: 'cron' })
   .catch((err) => console.error('⚠️ Meme van de Dag mislukt:', err.message)), { timezone: 'Europe/Amsterdam' });
 
+// ══════════════════════════════════════════════════════════════════════════════
+// EMOJIGIETERIJ — /kroketgod emoji <zin>: de Kroket God giet een zin in een Slack-emoji
+// ══════════════════════════════════════════════════════════════════════════════
+// Het pure deel (zin toetsen, naam, genre, voorstellen, teksten) staat in lib/emojigieterij.js, het
+// tekenen in lib/memebeeld.js (dezelfde tekenaar als de Meme van de Dag). Hier staat de volgorde: de
+// GIF gaat op R2 (emoji/, zonder lifecycle-regel), en pas als hij daar staat gaan er punten af en telt
+// de daglimiet. Het antwoord is efemeer; een mens voegt de emoji daarna zelf toe in Slack.
+// Zie docs/superpowers/specs/2026-12-10-emojigieterij-design.md.
+
+const emojigieterij = require('./lib/emojigieterij.js');
+const EMOJIGIETERIJ_BESTAND = 'emojigieterij.json';
+registreerFeature({ naam: 'emojigieterij', state: [EMOJIGIETERIJ_BESTAND, 'eigenemoji.json'] });
+const emojiGieterijStaat = () => readJSON(EMOJIGIETERIJ_BESTAND, {});
+const _emojiInHetVet = new Set(); // leden met een emoji in de maak: een dubbelklik in de Home giet er geen twee
+
+// De eigen emoji van de werkruimte (emoji.list: naam → URL), tien minuten in het geheugen. De gokkast
+// en de Emojigieterij delen hem: samen één aanroep per tien minuten. Een mislukte aanroep wordt niet
+// onthouden en gooit door.
+const EMOJI_LIJST_MS = 10 * 60_000;
+let _werkruimteEmoji = null, _werkruimteEmojiTs = 0;
+async function werkruimteEmoji(client) {
+  if (_werkruimteEmoji && Date.now() - _werkruimteEmojiTs < EMOJI_LIJST_MS) return _werkruimteEmoji;
+  const { emoji = {} } = await client.emoji.list();
+  _werkruimteEmoji = emoji;
+  _werkruimteEmojiTs = Date.now();
+  return emoji;
+}
+
+// De namen daarvan, voor de botsingscontrole. Faalt emoji.list (scope, rate limit), dan een lege lijst:
+// de emoji wordt toch gegoten, alleen zonder die controle.
+async function emojiLijst(client) {
+  try { return new Set(Object.keys(await werkruimteEmoji(client))); }
+  catch (err) {
+    console.warn('⚠️ Emojilijst ophalen mislukt:', err.data?.error || err.message);
+    return new Set();
+  }
+}
+
+// Alles van `/kroketgod emoji [zin]`; geeft { ok, text, blocks? } voor een efemeer antwoord. Toetsen
+// kost niets, en mislukt het tekenen of uploaden, dan is er ook niets geboekt.
+async function gietEmoji(client, userId, ruweTekst) {
+  const { KOSTEN, EMOJI_MAX_BYTES } = emojigieterij;
+  const weiger = (reden, extra) => ({ ok: false, text: emojigieterij.weigerTekst(reden, extra) });
+  if (instelling('emojiGieterij') === false) return weiger('uit');
+  if (!String(ruweTekst || '').trim()) {
+    const laatste = emojiGieterijStaat().laatste?.[userId];
+    return laatste ? { ok: true, ...emojigieterij.antwoordBericht(laatste) } : { ok: false, text: emojigieterij.uitlegTekst() };
+  }
+  const toets = emojigieterij.toetsZin(ruweTekst, { leden: loadMembers(), negeer: STOPWOORDEN });
+  if (!toets.ok) return weiger(toets.reden);
+  if (_emojiInHetVet.has(userId)) return weiger('bezig');
+  _emojiInHetVet.add(userId); // vóór de eerste await, anders glipt een dubbelklik erdoor
+  try {
+    const dag = dagSleutel();
+    if (!magNogVandaag(loadDaglimieten(), 'emoji', userId, dag)) return weiger('limiet');
+    const saldo = loadScores()[userId] || 0;
+    if (saldo < KOSTEN) return weiger('saldo', { saldo });
+
+    const id = randomBytes(4).toString('hex'); // ook het willekeurige stuk van de R2-sleutel
+    let genre, naam, url;
+    try {
+      const staat = emojiGieterijStaat();
+      genre = emojigieterij.kiesGenre(toets.zin, { beschikbaar: Object.keys(memebeeld.GENRES), recent: staat.genres || [] });
+      naam = emojigieterij.stelNaamVoor(toets.woorden, [...await emojiLijst(client), ...emojigieterij.bezetteNamen(staat)]);
+      const gif = await memebeeld.maakMemeGif(memebeeld.memeFilm({ genre, woorden: toets.zin, zaad: toets.zin, formaat: 'emoji' }),
+        { genre, breedte: 128, maxBytes: EMOJI_MAX_BYTES });
+      controleerMemeGif(gif.buf, { breedte: 128, hoogte: 128, maxBytes: EMOJI_MAX_BYTES });
+      url = await zetOpR2(gif.buf, `emoji/${naam}-${id}.gif`, 'image/gif', { fetch, timeout: 30000 });
+    } catch (err) {
+      console.warn('⚠️ Emojigieterij: gieten mislukt:', err.data?.error || err.message); // de fout, niet de zin
+      return weiger('fout');
+    }
+
+    // De GIF staat op R2. Nu pas betalen, de week een neutrale regel geven (zonder zin en zonder naam),
+    // de dag boeken en het voorstel vastleggen.
+    pasScoreAan(userId, -KOSTEN);
+    logGebeurtenis('winkel', userId, `${loadMembers()[userId]?.bijnaam || 'Ongepaneerde vreemdeling'} liet een emoji gieten (−${KOSTEN})`);
+    saveDaglimieten(boekDaglimiet(loadDaglimieten(), 'emoji', userId, dag));
+    writeJSON(EMOJIGIETERIJ_BESTAND, emojigieterij.legVoorstelVast(emojiGieterijStaat(),
+      { id, userId, zin: toets.zin, naam, genre, url, ts: Date.now() }));
+    return { ok: true, ...emojigieterij.antwoordBericht({ zin: toets.zin, naam, url }) };
+  } finally {
+    _emojiInHetVet.delete(userId);
+  }
+}
+
 // ── Cron: vrijdag 11:30 — aankondiging 30 minuten voor het heilige uur ────────
 
 planCron('30 11 * * 5', async () => {
@@ -14255,12 +14352,13 @@ async function casinoBeeldUrl(svg) {
 // De symbolen van de gokkast als data-URL, uit de eigen emoji van de werkruimte (emoji:read).
 // Alleen PNG en JPEG, op de inhoud bekeken: een emoji met .png in de naam kan WebP zijn, en dat
 // leest resvg niet. Wat ontbreekt, staat als naam op de rol; na tien minuten probeert de bot het opnieuw.
+// De lijst zelf komt uit werkruimteEmoji (bij de Emojigieterij), die hem tien minuten onthoudt.
 let _casinoPlaatjes = {}, _casinoPlaatjesTs = 0;
 async function casinoPlaatjes(client) {
   if (Object.keys(_casinoPlaatjes).length === GOKKAST.length || Date.now() - _casinoPlaatjesTs < 10 * 60_000) return _casinoPlaatjes;
   _casinoPlaatjesTs = Date.now();
   try {
-    const { emoji = {} } = await client.emoji.list();
+    const emoji = await werkruimteEmoji(client);
     for (const { emoji: naam } of GOKKAST) {
       try {
         const res = await fetch(emoji[naam], { timeout: 5000 });
@@ -15618,7 +15716,8 @@ async function voerRitueelUit(client, { userId, ritueel, rest, channelId, respon
 
 
 // De rooktests (scripts/rooktest/) komen zo bij de regisseur.
-if (process.env.KROKET_ROOKTEST) module.exports = { maakBeeldBytes, herstelKaartbeelden, startStilleMissie, dagSleutel, stadKeuzes, voegToeAanArchief, regieKlok, voerOffer, voerBamischijfAanval, bouwDashboardData, voerDashboardActie, saveInstellingen, casinoOpen, regieTik, bouwRegieStand, voerIngreepUit, UITVOERDERS, regieStaat, bewaarRegie, stemZaak, sluitZaak, mogAutonoomPosten, werkdagenStil, casinoToegangReden, casinoMax, casinoPlafond, boekCasinoUitslag, sluitGeleKaartPoll, startGeleKaartPoll, voerDuel, voerEer, winkelPrijs, prijsRedenen, prijsToelichting, CRON_LABELS, geplandeCronMeta, BINGO_POOL, bouwDossierBlok, voerRitueelUit, raadpleegStaat, bewaarRaadpleeg, bouwAppHomeBlocks, bouwNaslagVenster, kapHomeBlocks, stemTribunaal, vollooiMissie, telActie, getMondayOfWeek, kiesOpdrachten, opdrachtHaalbaar, opdrachtTekst, opdrachtPool, alleOpdrachten, kenAlliantiePuntenBonus, draagBijAanSeizoen, bedelUitkomst, legDagstandVast, OPPERKROKET_ID, bouwAppHome2Blocks, publiceerHome, homeKrijgt2, homeKaart, homeBeelden, zorgVoorKaartbeelden, voerTrekkingUit, rotteKroketTik, rkStaat, rkBewaar, rkSaboteer, rotteKroketDashboard, rotteKroketAfblazen, memeVanDeDag, memeStaat, memeBewaar, memeDashboard, laadNederlandseFeestdagen, isFeestdagOp };
+if (process.env.KROKET_ROOKTEST) module.exports = { maakBeeldBytes, herstelKaartbeelden, startStilleMissie, dagSleutel, stadKeuzes, voegToeAanArchief, regieKlok, voerOffer, voerBamischijfAanval, bouwDashboardData, voerDashboardActie, saveInstellingen, casinoOpen, regieTik, bouwRegieStand, voerIngreepUit, UITVOERDERS, regieStaat, bewaarRegie, stemZaak, sluitZaak, mogAutonoomPosten, werkdagenStil, casinoToegangReden, casinoMax, casinoPlafond, boekCasinoUitslag, sluitGeleKaartPoll, startGeleKaartPoll, voerDuel, voerEer, winkelPrijs, prijsRedenen, prijsToelichting, CRON_LABELS, geplandeCronMeta, BINGO_POOL, bouwDossierBlok, voerRitueelUit, raadpleegStaat, bewaarRaadpleeg, bouwAppHomeBlocks, bouwNaslagVenster, kapHomeBlocks, stemTribunaal, vollooiMissie, telActie, getMondayOfWeek, kiesOpdrachten, opdrachtHaalbaar, opdrachtTekst, opdrachtPool, alleOpdrachten, kenAlliantiePuntenBonus, draagBijAanSeizoen, bedelUitkomst, legDagstandVast, OPPERKROKET_ID, bouwAppHome2Blocks, publiceerHome, homeKrijgt2, homeKaart, homeBeelden, zorgVoorKaartbeelden, voerTrekkingUit, rotteKroketTik, rkStaat, rkBewaar, rkSaboteer, rotteKroketDashboard, rotteKroketAfblazen, memeVanDeDag, memeStaat, memeBewaar, memeDashboard, laadNederlandseFeestdagen, isFeestdagOp,
+  emojiLijst, vergeetEmojiLijst: () => { _werkruimteEmoji = null; } }; // vergeet: een nieuwe schakel.emoji geldt meteen
 
 // Wat het dashboard over het casino laat zien (bouwDashboardData) en kan (/api/casino).
 function casinoDashboardData(naam) {
