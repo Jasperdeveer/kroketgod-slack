@@ -231,8 +231,16 @@ require('./harnas.js')(async (h) => {
   u = vers('UE'); model.antwoord = () => bouwScene('Scène die niet getekend kan worden'); haken.tekenFout = 1;
   await h.commando(u, 'emoji tekenen faalt');
   v10 = voorstelVan(u);
-  h.ok((laatsteAntwoord().blocks || []).some((b) => b.type === 'image') && h.lees('scores.json').UE === 17 && v10 && v10.genre !== 'scene' && v10.genre !== 'tekening' && v10.idee === 'Scène die niet getekend kan worden',
-    `(d) tekenen gooit: tweede poging met stijl ${v10 && v10.genre}, idee blijft`);
+  h.ok((laatsteAntwoord().blocks || []).some((b) => b.type === 'image') && h.lees('scores.json').UE === 17 && v10 && v10.genre !== 'scene' && v10.genre !== 'tekening' && v10.idee === `tweede poging: stijl ${v10.genre}`,
+    `(d) tekenen gooit: tweede poging met stijl ${v10 && v10.genre}, idee zegt eerlijk wat getekend is`);
+
+  // (h1) de App Home krijgt geen wachtbericht: die publiceert pas aan het eind, het bericht bleef dan staan
+  u = vers('UF'); model.antwoord = () => stijlScene();
+  const homeAntwoorden = [];
+  await h.handlers.command['/kroketgod']({ command: { user_id: u, text: 'emoji vanuit huis', channel_id: 'CKANAAL', channel_name: 'kroket-illuminati', trigger_id: 't', bron: 'home' },
+    ack: async () => {}, respond: async (r) => { homeAntwoorden.push(typeof r === 'string' ? { text: r } : r); }, client: h.client });
+  h.ok(homeAntwoorden.length === 1 && (homeAntwoorden[0].blocks || []).some((b) => b.type === 'image') && !homeAntwoorden.some((r) => /stookt het vet/.test(r.text || '')),
+    '(h1) App Home: alleen het eindantwoord, geen wachtbericht');
 
   // (e) ook de tweede poging gooit: foutmelding, geen kosten, geen limiet, geen voorstel
   u = vers('UF'); haken.tekenFout = 2;

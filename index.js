@@ -6786,7 +6786,10 @@ async function voerKroketCommandoUit({ command, respond, client }) {
         return;
       }
       const ruw = String(command.text || '').trim().replace(/^emoji\b\s*/i, '');
-      const uit = await gietEmoji(client, command.user_id, ruw, { wacht: (text) => respond({ text, response_type: 'ephemeral' }) });
+      // De App Home verzamelt elk respond en publiceert pas aan het eind: een wachtbericht zou daar
+      // ná afloop blijven staan alsof het vet nog stookt. Daar dus geen wachtbericht.
+      const wacht = command.bron === 'home' ? null : (text) => respond({ text, response_type: 'ephemeral' });
+      const uit = await gietEmoji(client, command.user_id, ruw, { wacht });
       await respond({ text: uit.text, ...(uit.blocks ? { blocks: uit.blocks } : {}), response_type: 'ephemeral' });
       return;
     }
@@ -11535,7 +11538,11 @@ async function gietEmoji(client, userId, ruweTekst, { wacht } = {}) {
       catch (err) {
         // Eén tweede poging, met een complete stijl uit het oude genrekeuzesysteem: dat tekent altijd.
         console.warn('⚠️ Emojigieterij: scène tekenen mislukt, tweede poging met een stijl:', String(err?.message || err).slice(0, 120));
-        const stijl = emojigieterij.kiesGenre(toets.zin, { beschikbaar: Object.keys(memebeeld.GENRES), recent: staat.genres || [] });
+        // Een stijl die net faalde zou bij hetzelfde zaad opnieuw falen: die valt af. Het idee van de
+        // regisseur hoort bij een scène die niet getekend is; dashboard en herhalingslijst krijgen de waarheid.
+        const mislukt = scene.soort === 'stijl' ? scene.stijl : null;
+        const stijl = emojigieterij.kiesGenre(toets.zin, { beschikbaar: Object.keys(memebeeld.GENRES).filter((g) => g !== mislukt), recent: staat.genres || [] });
+        idee = `tweede poging: stijl ${stijl}`;
         scene = { soort: 'stijl', stijl, idee };
         buf = await tekenEmojiGif(scene, toets.zin, id);
       }
