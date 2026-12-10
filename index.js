@@ -11121,7 +11121,7 @@ function controleerMemeGif(buf, { breedte, hoogte = null, maxBytes }) {
 
 // Vraagt het model om een keuze en keurt die streng (lib/meme.js). Gooit als de hele keten om is.
 async function vraagMemeKeuze(kandidaten, staat, { poging, uitgesloten, afgewezen = [] }) {
-  const sleutels = Object.keys(memebeeld.GENRES);
+  const sleutels = memebeeld.MEME_GENRES; // zonder de genres die alleen voor de Emojigieterij zijn
   const lijst = kandidaten.filter((k) => !uitgesloten.has(meme.bronSleutel(k)));
   if (!lijst.length) return null;
   const genres = meme.vrijeGenres(sleutels, staat.recent).map((s) => ({ sleutel: s, naam: memebeeld.GENRES[s].naam }));
@@ -11213,7 +11213,7 @@ async function maakEnPlaatsMeme(client, { nu, dag, modus, staat, drempel = meme.
   if (!keuze) throw new Error(`geen bruikbare keuze: ${afgekeurd.join('; ')}`);
 
   // Tekenen: dezelfde film voor het kanaal (480 px) en als emoji (128 px, minder pop-beelden).
-  const sleutels = Object.keys(memebeeld.GENRES);
+  const sleutels = memebeeld.MEME_GENRES;
   const zaad = `${dag}|${keuze.sleutel}`;
   const genre = meme.kiesGenre(keuze.genre, staat.recent, sleutels, zaad);
   const datum = meme.cameraDatum(keuze.bronTs);
