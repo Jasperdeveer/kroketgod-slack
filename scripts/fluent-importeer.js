@@ -28,19 +28,30 @@ function onveiligPatroon(svg) {
   return null;
 }
 
-// "1f468 200d 1f4bc" -> "1f468-200d-1f4bc"; zonder fe0f en huidtint (1f3fb-1f3ff).
+// "1f468 200d 1f4bc" -> "1f468-200d-1f4bc"; zonder fe0f en huidtint (1f3fb-1f3ff). Per codepunt
+// zonder voorloopnullen ("0023" -> "23"), zodat sleutel == bestandsnaam == uitvoer van lib/fluent.js.
 function sleutelUitUnicode(unicode) {
-  return String(unicode).toLowerCase().split(/\s+/).filter(Boolean)
-    .filter((h) => h !== 'fe0f' && !(h >= '1f3fb' && h <= '1f3ff'))
+  return String(unicode).trim().split(/\s+/).filter(Boolean)
+    .map((h) => parseInt(h, 16))
+    .filter((cp) => Number.isFinite(cp) && cp !== 0xfe0f && !(cp >= 0x1f3fb && cp <= 0x1f3ff))
+    .map((cp) => cp.toString(16))
     .join('-');
+}
+
+// De bron is onvertrouwd: een symlink (naar bv. een bestand buiten de bron) wordt geweigerd.
+function eisEchtBestand(pad, soort) {
+  const st = fs.lstatSync(pad);
+  if (st.isSymbolicLink()) throw new Error(`Symlink geweigerd: ${pad}`);
+  if (soort === 'bestand' ? !st.isFile() : !st.isDirectory()) throw new Error(`Onverwacht type: ${pad}`);
 }
 
 function vindSvg(map) {
   for (const sub of ['Flat', path.join('Default', 'Flat')]) {
     const dir = path.join(map, sub);
     if (!fs.existsSync(dir)) continue;
+    eisEchtBestand(dir, 'map');
     const bestand = fs.readdirSync(dir).filter((f) => f.endsWith('.svg')).sort()[0];
-    if (bestand) return path.join(dir, bestand);
+    if (bestand) { eisEchtBestand(path.join(dir, bestand), 'bestand'); return path.join(dir, bestand); }
   }
   return null;
 }
@@ -51,8 +62,10 @@ function importeer(bron, doel) {
   const overgeslagen = [];
   for (const naam of fs.readdirSync(assets).sort()) {
     const map = path.join(assets, naam);
+    eisEchtBestand(map, 'map');
     const metaPad = path.join(map, 'metadata.json');
     if (!fs.existsSync(metaPad)) { overgeslagen.push([naam, 'geen metadata']); continue; }
+    eisEchtBestand(metaPad, 'bestand');
     const meta = JSON.parse(fs.readFileSync(metaPad, 'utf8'));
     const svgPad = vindSvg(map);
     if (!svgPad) { overgeslagen.push([naam, 'geen platte svg']); continue; }
@@ -65,6 +78,8 @@ function importeer(bron, doel) {
     fs.writeFileSync(path.join(doel, `${sleutel}.svg`), svg);
     index[sleutel] = { naam: String(meta.cldr || naam), groep: String(meta.group || '') };
   }
+  // Verouderde svg's (bv. onder een oude sleutel) opruimen, zodat map en index overeenkomen.
+  for (const f of fs.readdirSync(doel)) if (f.endsWith('.svg') && !index[f.slice(0, -4)]) fs.unlinkSync(path.join(doel, f));
   const gesorteerd = Object.fromEntries(Object.entries(index).sort(([a], [b]) => (a < b ? -1 : 1)));
   fs.writeFileSync(path.join(doel, 'index.json'), JSON.stringify(gesorteerd, null, 0) + '\n');
   return { aantal: Object.keys(index).length, overgeslagen };
