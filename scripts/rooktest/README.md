@@ -21,7 +21,7 @@ Draaien (vanuit de repo-root): `node scripts/rooktest/<script>.js`. Het harnas s
 
 - `klik(actionId, userId, extra)`: drukt een knop in, bijvoorbeeld `klik('wapen_kies', 'UA', { selected_option: { value: 'kroketmes' } })`.
 - `commando(userId, tekst)`: draait `/kroketgod <tekst>` en geeft het antwoord als tekst terug.
-- `antwoorden`: elk `respond`-argument van `commando`, als `{ text, blocks }` (de laatste is `h.antwoorden.at(-1)`), voor efemere antwoorden met blokken.
+- `antwoorden`: elk `respond`-argument van `commando`, als `{ text, blocks, response_type }` (de laatste is `h.antwoorden.at(-1)`), voor efemere antwoorden met blokken.
 - `schakel.emoji`: wat `emoji.list` teruggeeft (`{ naam: url }`, standaard leeg), of een functie die zo'n object teruggeeft of gooit (`() => { throw new Error('missing_scope'); }`). De bot onthoudt de lijst tien minuten; `index.vergeetEmojiLijst()` laat een nieuwe waarde meteen gelden.
 - `verstuur(callbackId, userId, values)`: dient een modal in (`app.view`) met `view.state.values` = `values` en geeft het argument van `ack` terug (`undefined` bij succes, `{ response_action: 'errors', errors }` bij een weigering), bijvoorbeeld `verstuur('modal_rk_stem', 'UA', { rk_stem: { rk_stem_keuze: { selected_option: { value: 'UB' } } } })`.
 - `gebeurtenis(naam, event)`: draait elke handler die met `app.event(naam, fn)` is geregistreerd met `{ event, client }`, bijvoorbeeld `gebeurtenis('reaction_added', { user, reaction, item, item_user, event_ts })`.

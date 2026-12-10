@@ -17,6 +17,7 @@ require('./harnas.js')(async (h) => {
   const beeld = (a.blocks || []).find(b => b.type === 'image');
   h.ok(beeld && beeld.image_url.startsWith('https://beeld.voorbeeld.nl/emoji/ditgaatnaarhr-'), 'efemeer antwoord met de GIF op R2');
   h.ok(/`ditgaatnaarhr`/.test(JSON.stringify(a.blocks)), 'voorgestelde naam in het antwoord');
+  h.ok(a.response_type === 'ephemeral', 'het antwoord is efemeer');
   const info = h.r2.length ? gifInfo(fs.readFileSync(path.join(h.uitmap, 'r2-1.gif'))) : null;
   h.ok(info && info.breedte === 128 && info.hoogte === 128 && info.lus === 0 && info.bytes < 125000 && info.duurMs < 10000, 'GIF 128×128, eindeloos, < 125 KB, < 10 s');
   h.ok(h.lees('scores.json').UA === 7, '3 punten eraf');
@@ -29,6 +30,7 @@ require('./harnas.js')(async (h) => {
   // 2. Tweede keer vandaag
   await h.commando('UA', 'emoji nog eentje');
   h.ok(/koelt af/.test(laatsteAntwoord().text) && h.lees('scores.json').UA === 7 && h.r2.length === 1, 'daglimiet, geen kosten');
+  h.ok(laatsteAntwoord().response_type === 'ephemeral', 'ook een weigering is efemeer');
 
   // 3. Naam van een lid
   await h.commando('UB', 'emoji shhh bravo');
@@ -43,6 +45,7 @@ require('./harnas.js')(async (h) => {
   // 5. Zonder zin: de laatste terug
   await h.commando('UA', 'emoji');
   h.ok((laatsteAntwoord().blocks || []).some(b => b.type === 'image' && b.image_url === beeld?.image_url), 'de laatste emoji opnieuw');
+  h.ok(!/−3/.test(laatsteAntwoord().text + JSON.stringify(laatsteAntwoord().blocks)), 'de herhaling noemt geen kosten');
 
   // 6. Dubbelklik: twee tegelijk, één GIF
   h.schrijf('scores.json', { ...h.lees('scores.json'), UE: 10 });
@@ -59,14 +62,23 @@ require('./harnas.js')(async (h) => {
   const lijst = await h.index.emojiLijst(h.client);
   h.ok(lijst.has('watnouweer') && lijstAanroepen === 1, 'emoji.list tien minuten onthouden');
 
-  // 8. R2 faalt (en emoji.list ook): niets afgeschreven, geen limiet, geen voorstel
+  // 8. R2 faalt (en emoji.list ook): niets afgeschreven, geen limiet, geen voorstel. De fout is een
+  //    time-out van node-fetch, met de hele URL (en dus de emojinaam) in de melding: die mag de log niet in.
   h.schrijf('daglimieten.json', {});
   h.schakel.emoji = () => { throw new Error('missing_scope'); };
   h.index.vergeetEmojiLijst();
-  h.schakel.fetch = async (url, opts) => (/r2\.cloudflarestorage/.test(url) && opts.method === 'PUT' ? { ok: false, status: 500 } : null);
+  h.schakel.fetch = async (url, opts) => {
+    if (/r2\.cloudflarestorage/.test(url) && opts.method === 'PUT') throw Object.assign(new Error(`network timeout at: ${url}`), { name: 'FetchError', type: 'request-timeout' });
+    return null;
+  };
   const voor = h.lees('scores.json').UB;
   const voorstellenVoor = h.lees('emojigieterij.json').voorstellen.length;
-  await h.commando('UB', 'emoji het vet spat');
+  const waarschuwingen = [];
+  const echteWarn = console.warn;
+  console.warn = (...args) => { waarschuwingen.push(args.join(' ')); echteWarn(...args); };
+  try { await h.commando('UB', 'emoji het vet spat'); } finally { console.warn = echteWarn; }
+  const gietfout = waarschuwingen.find(w => /gieten mislukt/.test(w)) || '';
+  h.ok(/request-timeout/.test(gietfout) && !waarschuwingen.some(w => /hetvetspat|emoji\/|cloudflarestorage/.test(w)), `R2-fout in de log, zonder naam of URL: ${gietfout}`);
   h.ok(/niets afgeschreven/.test(laatsteAntwoord().text) && h.lees('scores.json').UB === voor, 'R2-fout: geen kosten');
   h.ok(!h.lees('daglimieten.json').emoji?.UB && h.lees('emojigieterij.json').voorstellen.length === voorstellenVoor, 'R2-fout: geen limiet, geen voorstel');
   h.schakel.fetch = null;
@@ -74,6 +86,22 @@ require('./harnas.js')(async (h) => {
   // 8b. emoji.list blijft kapot, R2 werkt weer: de emoji komt er toch, alleen zonder botsingscontrole
   await h.commando('UB', 'emoji het vet spat');
   h.ok((laatsteAntwoord().blocks || []).some(b => b.type === 'image') && h.lees('scores.json').UB === voor - 3, 'kapotte emoji.list: toch gegoten');
+
+  // 8c. Saldo-race: tijdens het uploaden geeft het lid zijn punten uit (bv. in het casino). Dan geen
+  //     afschrijving van minder dan 3, geen limiet, geen voorstel en geen weekregel; het R2-bestand blijft wees.
+  h.schrijf('daglimieten.json', {});
+  h.schrijf('scores.json', { ...h.lees('scores.json'), UC: 10 });
+  h.schakel.fetch = async (url, opts) => {
+    if (/r2\.cloudflarestorage/.test(url) && opts.method === 'PUT') h.schrijf('scores.json', { ...h.lees('scores.json'), UC: 1 });
+    return null; // de PUT zelf lukt gewoon
+  };
+  const r2Voor = h.r2.length;
+  const voorstellenVoorRace = h.lees('emojigieterij.json').voorstellen.length;
+  await h.commando('UC', 'emoji te laat betaald');
+  h.schakel.fetch = null;
+  h.ok(h.r2.length === r2Voor + 1 && /U heeft er 1/.test(laatsteAntwoord().text) && h.lees('scores.json').UC === 1, 'saldo-race: opnieuw geteld vóór het boeken, niets afgeschreven');
+  h.ok(!h.lees('daglimieten.json').emoji?.UC && h.lees('emojigieterij.json').voorstellen.length === voorstellenVoorRace
+    && !/Charlie liet een emoji gieten/.test(JSON.stringify(h.lees('weekgebeurtenissen.json'))), 'saldo-race: geen limiet, geen voorstel, geen weekregel');
 
   // 9. Uitgeschakeld
   h.schrijf('instellingen.json', { ...h.lees('instellingen.json'), emojiGieterij: false });

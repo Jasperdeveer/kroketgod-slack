@@ -11316,7 +11316,7 @@ async function gietEmoji(client, userId, ruweTekst) {
   if (instelling('emojiGieterij') === false) return weiger('uit');
   if (!String(ruweTekst || '').trim()) {
     const laatste = emojiGieterijStaat().laatste?.[userId];
-    return laatste ? { ok: true, ...emojigieterij.antwoordBericht(laatste) } : { ok: false, text: emojigieterij.uitlegTekst() };
+    return laatste ? { ok: true, ...emojigieterij.antwoordBericht(laatste, { herhaling: true }) } : { ok: false, text: emojigieterij.uitlegTekst() };
   }
   const toets = emojigieterij.toetsZin(ruweTekst, { leden: loadMembers(), negeer: STOPWOORDEN });
   if (!toets.ok) return weiger(toets.reden);
@@ -11339,9 +11339,16 @@ async function gietEmoji(client, userId, ruweTekst) {
       controleerMemeGif(gif.buf, { breedte: 128, hoogte: 128, maxBytes: EMOJI_MAX_BYTES });
       url = await zetOpR2(gif.buf, `emoji/${naam}-${id}.gif`, 'image/gif', { fetch, timeout: 30000 });
     } catch (err) {
-      console.warn('⚠️ Emojigieterij: gieten mislukt:', err.data?.error || err.message); // de fout, niet de zin
+      // De fout, niet de zin: een netwerkfout van node-fetch noemt de hele URL, en daarin staat de naam.
+      const melding = String(err.data?.error || err.message || '').replace(/https?:\/\/\S+/g, '<url>');
+      console.warn('⚠️ Emojigieterij: gieten mislukt:', `${err.code || err.type || err.name || 'fout'}: ${melding}`);
       return weiger('fout');
     }
+
+    // Tekenen en uploaden duurde seconden. Wie intussen punten uitgaf (casino), betaalt nu niet minder
+    // dan de prijs: opnieuw tellen, en te weinig is alsnog een weigering. Het bestand op R2 blijft wees.
+    const saldoNu = loadScores()[userId] || 0;
+    if (saldoNu < KOSTEN) return weiger('saldo', { saldo: saldoNu });
 
     // De GIF staat op R2. Nu pas betalen, de week een neutrale regel geven (zonder zin en zonder naam),
     // de dag boeken en het voorstel vastleggen.

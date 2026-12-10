@@ -101,13 +101,13 @@ module.exports = async function harnas(test, { opstartMs = 2500 } = {}) {
   const body = (user, extra = {}) => ({ user: { id: user }, channel: { id: 'CKANAAL' }, container: { type: 'message' }, actions: [{}], ...extra });
   const klik = (id, user, extra = {}, bodyExtra = {}) => actie(id)({ ack: async () => {}, body: body(user, bodyExtra), action: { action_id: id, ...extra }, client });
   // Draait `/kroketgod <tekst>` als dit lid en geeft het antwoord terug (een commando werkt alleen in kroket-illuminati).
-  // Elk respond-argument komt ook als { text, blocks } in `antwoorden`.
+  // Elk respond-argument komt ook als { text, blocks, response_type } in `antwoorden`.
   const antwoorden = [];
   async function commando(user, text) {
     let antwoord = '';
     await handlers.command['/kroketgod']({ command: { user_id: user, text, channel_id: 'CKANAAL', channel_name: 'kroket-illuminati', trigger_id: 't' },
       ack: async () => {}, respond: async (r) => {
-        antwoorden.push(typeof r === 'string' ? { text: r, blocks: undefined } : { text: r.text, blocks: r.blocks });
+        antwoorden.push(typeof r === 'string' ? { text: r, blocks: undefined, response_type: undefined } : { text: r.text, blocks: r.blocks, response_type: r.response_type });
         antwoord += (typeof r === 'string' ? r : r.text) + '\n';
       }, client });
     return antwoord;
