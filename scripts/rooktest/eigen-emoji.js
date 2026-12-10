@@ -3,11 +3,13 @@
 // - Een mention: de Kroket God krijgt de emoji aangereikt in zijn prompt.
 // - Een gast die een lid antwoordt, krijgt hem in zijn prompt; wie Benito antwoordt :shhhbenito:.
 // - Benito die lang doordramt: :shhhbenito: op zijn eigen bericht. Benito zelf krijgt die nooit aangereikt.
+// - De slimme laag met opgenomen emoji (Emojigieterij): korte klassen eigen1, eigen2, … terug naar de naam.
 // Groq is hier nep (een eigen global fetch, die groq-sdk bij het laden van index.js overneemt), zodat
 // we de prompts kunnen lezen. Elk ander verkeer faalt, net als in het harnas.
 'use strict';
 
 const verzoeken = []; // { systeem, vraag } per nep-Groq-aanroep
+let slimAntwoord = 'geen'; // wat de nep-Groq de slimme laag antwoordt (stap 7 zet er een eigen klasse in)
 const BENITO_TEKST = 'Kijk, ik zeg het maar één keer. Wij werken hier met een snackroadmap, met focus en met een strategie ' +
   'die tot ver na het volgende kwartaal reikt. Wie dat niet ziet, mist de grote lijn van dit bedrijf.\n\n— Benito M.';
 
@@ -18,7 +20,7 @@ globalThis.fetch = async (url, opts = {}) => {
   const systeem = body.messages?.find(m => m.role === 'system')?.content || '';
   const vraag = body.messages?.filter(m => m.role === 'user').map(m => m.content).join('\n') || '';
   verzoeken.push({ systeem, vraag });
-  const inhoud = /Welke reactie\? Eén woord\./.test(vraag) ? 'geen'
+  const inhoud = /Welke reactie\? Eén woord\./.test(vraag) ? slimAntwoord
     : /Jij bent Benito M\./.test(systeem) ? BENITO_TEKST
       : /Jij bent Delta-gast\./.test(systeem) ? 'Benito, het is goed zo. Even ademhalen.\n\n— Delta-gast'
         : 'Zo spreekt de Kroket God: genoteerd, en vergeten.';
@@ -111,5 +113,24 @@ require('./harnas.js')(async (h) => {
   const naUit = verzoeken.slice(verzoekenVoorUit);
   h.ok(naUit.length > 0 && !naUit.some(v => /EIGEN EMOJI/.test(v.systeem + v.vraag)), 'schakelaar uit: de Kroket God krijgt geen emoji aangereikt');
   h.ok(!regels.slice(voorUit).some(r => /🙂 Emoji/.test(r)), 'schakelaar uit: geen tip en geen reactie in de log');
+
+  // 7. De slimme laag met opgenomen emoji (de Emojigieterij), los van de klok: slimmeEmoji zelf. Elke opgenomen
+  //    emoji is een korte klasse eigen1, eigen2, … met de betekenis van de eigenaar, en het antwoord van het
+  //    model gaat terug naar de emojinaam, ook als twee namen alleen in - en _ verschillen.
+  h.schrijf('eigenemoji.json', { lijst: [
+    { naam: 'vet-spat', zin: 'het vet spat', betekenis: 'het gaat mis in de frituur', ts: 1 },
+    { naam: 'vet_spat', zin: 'vet spat weer', betekenis: 'het gaat alweer mis', ts: 2 },
+  ] });
+  const slimVoor = verzoeken.length;
+  slimAntwoord = 'eigen2';
+  const gekozen = await h.index.slimmeEmoji('de friteuse vliegt bijna in brand');
+  const slimVraag = verzoeken.slice(slimVoor).find(v => /Welke reactie\? Eén woord\./.test(v.vraag));
+  h.ok(slimVraag && /- eigen1: het gaat mis in de frituur\n- eigen2: het gaat alweer mis\n- geen:/.test(slimVraag.systeem) && /- sarcasme: /.test(slimVraag.systeem),
+    'slimme laag: de opgenomen emoji staan als eigen1 en eigen2 in het palet, met hun betekenis');
+  h.ok(gekozen === 'vet_spat', `slimme laag: het antwoord eigen2 wordt :vet_spat: (${gekozen})`);
+  slimAntwoord = 'eigen1';
+  h.ok(await h.index.slimmeEmoji('de friteuse vliegt bijna in brand') === 'vet-spat', 'slimme laag: het antwoord eigen1 wordt :vet-spat:');
+  slimAntwoord = 'geen';
+  h.ok(await h.index.slimmeEmoji('de friteuse vliegt bijna in brand') === null, 'slimme laag: geen blijft niets');
   Math.random = echtRandom;
 });

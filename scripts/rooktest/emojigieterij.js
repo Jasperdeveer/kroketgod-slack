@@ -113,6 +113,8 @@ require('./harnas.js')(async (h) => {
   h.ok(v && v.status === 'gevonden', 'dashboard ziet de toegevoegde emoji');
   h.ok(v && v.door === 'Alfa' && d.voorstellen[0].ts >= d.voorstellen.at(-1).ts && h.lees('emojigieterij.json').voorstellen.find(x => x.id === v.id).status === 'gevonden',
     'met de bijnaam van de aanvrager, nieuwste eerst, en de status bewaard');
+  const teLang = await h.index.voerDashboardActie('emojiOpnemen', { id: v.id, betekenis: 'x'.repeat(201) });
+  h.ok(/hoogstens 200 tekens/.test(teLang) && h.lees('emojigieterij.json').voorstellen.find(x => x.id === v.id).status === 'gevonden', `betekenis te lang: ${teLang}`);
   const msg = await h.index.voerDashboardActie('emojiOpnemen', { id: v.id, betekenis: 'een ongepaste opmerking, plagerig gemeld' });
   h.ok(h.lees('eigenemoji.json').lijst[0].naam === 'ditgaatnaarhr', `opgenomen (${msg})`);
   h.ok((await h.index.emojiGieterijDashboard(h.client)).eigen.some(e => e.naam === 'ditgaatnaarhr'), 'het dashboard toont hem in de eigen lijst');
@@ -125,11 +127,18 @@ require('./harnas.js')(async (h) => {
   const vet = d.voorstellen.find(x => x.naam === 'hetvetspat');
   h.schakel.emoji = { vetspat: 'https://x' };
   h.index.vergeetEmojiLijst();
+  const bezet = await h.index.voerDashboardActie('emojiKoppel', { id: vet.id, naam: 'ditgaatnaarhr' });
+  h.ok(/ander voorstel/.test(bezet) && h.lees('emojigieterij.json').voorstellen.find(x => x.id === vet.id).naam === 'hetvetspat', `koppelen aan de naam van een ander voorstel: ${bezet}`);
   const nietDaar = await h.index.voerDashboardActie('emojiKoppel', { id: vet.id, naam: 'bestaatniet' });
   h.ok(/niet/.test(nietDaar) && h.lees('emojigieterij.json').voorstellen.find(x => x.id === vet.id).naam === 'hetvetspat', `koppelen aan een naam die Slack niet kent: ${nietDaar}`);
   await h.index.voerDashboardActie('emojiKoppel', { id: vet.id, naam: 'vetspat' });
   const gekoppeld = h.lees('emojigieterij.json').voorstellen.find(x => x.id === vet.id);
   h.ok(gekoppeld.naam === 'vetspat' && gekoppeld.status === 'gevonden', 'gekoppeld aan de naam in Slack');
+  // Intussen in Slack verwijderd: de status blijft gevonden, maar opnemen kan niet (geen dode :naam: in de tekst).
+  h.schakel.emoji = {};
+  h.index.vergeetEmojiLijst();
+  const weg = await h.index.voerDashboardActie('emojiOpnemen', { id: vet.id, betekenis: 'het vet spat' });
+  h.ok(/niet \(meer\) in Slack/.test(weg) && !h.lees('eigenemoji.json').lijst.length, `opnemen van een emoji die uit Slack verdween: ${weg}`);
 
   // 8f. emoji.list kapot: het dashboard laadt toch, en een actie zegt dat Slack niet bereikbaar is.
   h.schakel.emoji = () => { throw new Error('ratelimited'); };

@@ -9775,24 +9775,21 @@ function amsUur(nu = new Date()) {
   return Number(new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe/Amsterdam', hour: '2-digit', hourCycle: 'h23' }).format(nu));
 }
 
-// De slimme laag: een klein model kiest uit het vaste palet (plus de opgenomen emoji), of "geen"
-// (meestal het juiste antwoord). kiesKlasse leest in het antwoord alleen letters en cijfers, dus een
-// opgenomen emoji (klasse "eigen_<naam>") gaat kaal naar het model en wordt hier teruggezet. De vaste
-// klassen zijn al kaal en blijven precies zoals ze waren.
+// De slimme laag: een klein model kiest uit het vaste palet plus de opgenomen emoji (klassen eigen1,
+// eigen2, …, zie slimPalet), of "geen" (meestal het juiste antwoord). Eén keer gelezen: palet en
+// slimEmoji moeten dezelfde lijst zien, anders wijst eigen2 naar een andere emoji.
 async function slimmeEmoji(tekst, ctx = {}) {
   const extra = laadEigenEmoji();
   const { palet: klassenPalet, klassen } = slimPalet(extra);
-  const kaal = (klasse) => klasse.replace(/[^a-z0-9]/g, '');
-  const terug = Object.fromEntries(klassen.map((klasse) => [kaal(klasse), klasse]));
-  const palet = Object.entries(klassenPalet).map(([klasse, p]) => `- ${kaal(klasse)}: ${p.betekenis}`).join('\n');
+  const palet = Object.entries(klassenPalet).map(([klasse, p]) => `- ${klasse}: ${p.betekenis}`).join('\n');
   const recent = getRecenteContext(4);
   const systeem = `${DEFENSIEVE_INSTRUCTIE}\n\nJe beoordeelt één bericht uit de Slack-groep van een vriendengroep. ` +
     `Kies welke reactie erbij past:\n${palet}\n- geen: niets hiervan is duidelijk het geval\n\n` +
     'Kies "geen", tenzij een van de andere overduidelijk klopt. Antwoord met precies één woord uit deze lijst, zonder uitleg.';
   const vraag = `${recent ? `${wrapOnvertrouwd('Het gesprek van zojuist', recent)}\n\n` : ''}` +
     `${wrapOnvertrouwd('Het bericht', tekst)}\n\nWelke reactie? Eén woord.`;
-  const klasse = await classificeer(systeem, vraag, { klassen: Object.keys(terug), vangnet: 'geen' });
-  return slimEmoji(terug[klasse] || klasse, { ...ctx, extra });
+  const klasse = await classificeer(systeem, vraag, { klassen, vangnet: 'geen' });
+  return slimEmoji(klasse, { ...ctx, extra });
 }
 
 async function overwegEmojiReactie(client, event, { isTestKanaalMsg = false } = {}) {
@@ -11393,6 +11390,9 @@ const EMOJI_ACTIE_WEIGERING = {
   al_opgenomen: 'Die emoji staat al in de eigen lijst.',
   niet_gevonden: 'Die emoji staat nog niet in Slack. Voeg hem eerst toe, of koppel de naam die in Slack gekozen is.',
   geen_betekenis: 'Geef een betekenis: wanneer past deze emoji?',
+  te_lang: `De betekenis is te lang: hoogstens ${emojigieterij.MAX_BETEKENIS} tekens. Hij komt in de prompt van de Kroket God, dus kort en krachtig.`,
+  bezet: 'Een ander voorstel heeft die naam al. In Slack hoort één naam bij één emoji.',
+  al_in_lijst: 'Een emoji met die naam staat al in de eigen lijst. Schrap hem daar eerst als u hem opnieuw wilt opnemen.',
 };
 
 // Alles van `/kroketgod emoji [zin]`; geeft { ok, text, blocks? } voor een efemeer antwoord. Toetsen
@@ -15811,7 +15811,7 @@ async function voerRitueelUit(client, { userId, ritueel, rest, channelId, respon
 
 // De rooktests (scripts/rooktest/) komen zo bij de regisseur.
 if (process.env.KROKET_ROOKTEST) module.exports = { maakBeeldBytes, herstelKaartbeelden, startStilleMissie, dagSleutel, stadKeuzes, voegToeAanArchief, regieKlok, voerOffer, voerBamischijfAanval, bouwDashboardData, voerDashboardActie, saveInstellingen, casinoOpen, regieTik, bouwRegieStand, voerIngreepUit, UITVOERDERS, regieStaat, bewaarRegie, stemZaak, sluitZaak, mogAutonoomPosten, werkdagenStil, casinoToegangReden, casinoMax, casinoPlafond, boekCasinoUitslag, sluitGeleKaartPoll, startGeleKaartPoll, voerDuel, voerEer, winkelPrijs, prijsRedenen, prijsToelichting, CRON_LABELS, geplandeCronMeta, BINGO_POOL, bouwDossierBlok, voerRitueelUit, raadpleegStaat, bewaarRaadpleeg, bouwAppHomeBlocks, bouwNaslagVenster, kapHomeBlocks, stemTribunaal, vollooiMissie, telActie, getMondayOfWeek, kiesOpdrachten, opdrachtHaalbaar, opdrachtTekst, opdrachtPool, alleOpdrachten, kenAlliantiePuntenBonus, draagBijAanSeizoen, bedelUitkomst, legDagstandVast, OPPERKROKET_ID, bouwAppHome2Blocks, publiceerHome, homeKrijgt2, homeKaart, homeBeelden, zorgVoorKaartbeelden, voerTrekkingUit, rotteKroketTik, rkStaat, rkBewaar, rkSaboteer, rotteKroketDashboard, rotteKroketAfblazen, memeVanDeDag, memeStaat, memeBewaar, memeDashboard, laadNederlandseFeestdagen, isFeestdagOp,
-  emojiLijst, vergeetEmojiLijst: () => { _werkruimteEmoji = null; _emojiOnderweg = null; }, emojiGieterijDashboard }; // vergeet: een nieuwe schakel.emoji geldt meteen
+  emojiLijst, vergeetEmojiLijst: () => { _werkruimteEmoji = null; _emojiOnderweg = null; }, emojiGieterijDashboard, slimmeEmoji }; // vergeet: een nieuwe schakel.emoji geldt meteen
 
 // Wat het dashboard over het casino laat zien (bouwDashboardData) en kan (/api/casino).
 function casinoDashboardData(naam) {
@@ -23330,6 +23330,9 @@ async function voerDashboardActie(actie, body = {}) {
         logAudit('emojigieterij', `voorstel :${oudeNaam}: gekoppeld aan :${naam}:`);
         return `Gekoppeld: het voorstel heet nu :${naam}: en staat op gevonden.`;
       }
+      // Een voorstel valt nooit terug van gevonden. Is de emoji intussen uit Slack verwijderd, dan niet opnemen:
+      // anders zet de schrijftip een dode :naam: in de tekst van de Kroket God.
+      if (oudeNaam && !bestaand.has(oudeNaam)) return `De emoji :${oudeNaam}: staat niet (meer) in Slack. Voeg hem daar opnieuw toe onder deze naam en probeer het dan nog eens.`;
       const r = emojigieterij.neemOp(laadEigenEmoji(), staat, id, body.betekenis, Date.now());
       if (!r.ok) return EMOJI_ACTIE_WEIGERING[r.reden] || 'Opnemen mislukt.';
       writeJSON('eigenemoji.json', { lijst: r.eigen });
