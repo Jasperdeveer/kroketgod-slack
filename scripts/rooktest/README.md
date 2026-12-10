@@ -28,6 +28,7 @@ Draaien (vanuit de repo-root): `node scripts/rooktest/<script>.js`. Het harnas s
 - `ok(voorwaarde, omschrijving)`: print ✔ of ✖ en zet de exitcode op 1 bij een falende voorwaarde.
 - `gebeurtenis(naam, event)`: vuurt een Slack-event af (`app.event`), bijvoorbeeld `gebeurtenis('message', { user, text, channel: 'CKANAAL', ts })`.
 - `wacht(ms)`, `client` (de nep-Slack-client), `index` (wat `index.js` exporteert onder `KROKET_ROOKTEST`: `regieTik`, `bouwRegieStand`, `voerIngreepUit`, `UITVOERDERS`, `regieStaat`, `bewaarRegie`, `mogAutonoomPosten`, `werkdagenStil`), `state` en `uitmap` (de paden), `r2` (de nep-uploads), `handlers`, `schakel.faalPost` (zet op `true` en `chat.postMessage` gooit, om een mislukte post te testen).
+- `uploads` (alle `files.uploadV2`, met `kanaal`, `thread`, `filename`, `buf`, `tekst`, `id`, `ts`). `conversations.history` en `conversations.replies` geven die uploads standaard terug als berichten (nieuwste eerst), zodat code het bericht van een upload kan terugvinden. `schakel.historie = (fn, args) => ({ ok: true, messages: [...] })` geeft een eigen antwoord (geef niets terug voor het standaardantwoord); `schakel.faalUpload` werkt als `faalPost`, maar voor uploads.
 
 Opties: `harnas(test, { opstartMs })` wacht standaard 2500 ms op de opstart van de bot.
 

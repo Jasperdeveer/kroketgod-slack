@@ -10152,6 +10152,7 @@ const CRON_LABELS = {
   '*/5 9-18 * * 1-5': { label: 'Rotte Kroket (klok)', nietInLijst: true },
   '2 9 * * 1':       { label: 'Frituurloterij (trekking)' },
   '20 9 * * 1':      { label: 'Kroketkroniek' },
+  '30 15 * * 1-5':   { label: 'Meme van de Dag' },
 };
 const geplandeCronMeta = []; // { key, label, vast, taak, toonTaak }
 
@@ -10979,6 +10980,284 @@ planCron('45 10 1-7 * 1', async () => {
     if (tekst) await postToChannel(app.client, process.env.SLACK_CHANNEL_ID, tekst);
   } catch (err) { console.error('⚠️ Weefselrapport mislukt:', err.message); }
 }, { timezone: 'Europe/Amsterdam' });
+
+// ══════════════════════════════════════════════════════════════════════════════
+// MEME VAN DE DAG — werkdagen 15:30: één geanimeerde meme uit het gesprek van vandaag
+// ══════════════════════════════════════════════════════════════════════════════
+// De bron is alleen het Grote Archief (ledenberichten in het hoofdkanaal, tot 15:30) plus de
+// reacties uit Slack. Bewust GEEN staatbestanden van de spellen: de verrader van de Rotte Kroket
+// en de anonieme decreten mogen er nooit in komen. De beslissingen staan in lib/meme.js (puur),
+// het tekenen in lib/memebeeld.js. Niet op R2: die emmer is openbaar en dit gaat over collega's,
+// dus de GIF gaat rechtstreeks als bestand naar Slack. Eén per dag: eerst de dag claimen in
+// meme.json, dan pas tekenen (zoals verwerkGeplandeBerichten). Mislukt het na één herkansing, dan
+// komt er niets (geen algemene noodmeme): de fout staat in het auditlog en op het dashboard.
+
+const meme = require('./lib/meme.js');
+const memebeeld = require('./lib/memebeeld.js');
+registreerFeature({ naam: 'meme van de dag', state: [meme.MEME_BESTAND] });
+const memeStaat = () => meme.normaliseerStaat(readJSON(meme.MEME_BESTAND, meme.legeStaat()));
+const memeBewaar = (staat) => writeJSON(meme.MEME_BESTAND, staat);
+const MEME_KANAAL_MAX = 2 * 1024 * 1024; // Slack speelt grotere GIF's niet altijd af
+const MEME_EMOJI_MAX = 128 * 1024;       // de grens van Slack voor een eigen emoji
+let _memeBezig = false;
+
+function isFeestdagOp(dag) { return _feestdagenCache.some((f) => f.date === dag); }
+
+// De berichten van vandaag uit Slack, platgeslagen voor meme.koppelSlack: reacties (zonder die van
+// de bot zelf en zonder die van de schrijver op zijn eigen bericht), antwoorden en draad. Alleen het
+// hoofdkanaal. Faalt dit (rechten, storing), dan gaat de meme door zonder reacties.
+async function haalSlackDrukte(client, { van, tot }) {
+  const kanaal = KANAAL();
+  const ruw = [];
+  try {
+    let cursor = null;
+    for (let i = 0; i < 3; i++) {
+      const res = await slackLimiter.schedule(() => client.conversations.history({
+        channel: kanaal, oldest: String(van / 1000), latest: String(tot / 1000), inclusive: true, limit: 200,
+        ...(cursor ? { cursor } : {}),
+      }));
+      ruw.push(...(res.messages || []));
+      cursor = res.response_metadata?.next_cursor;
+      if (!cursor) break;
+    }
+    const draden = ruw.filter((m) => (m.reply_count || 0) >= 2)
+      .sort((a, b) => (b.reply_count || 0) - (a.reply_count || 0)).slice(0, 5);
+    for (const d of draden) {
+      const res = await slackLimiter.schedule(() => client.conversations.replies({ channel: kanaal, ts: d.ts, limit: 200 }));
+      ruw.push(...(res.messages || []).filter((m) => m.ts !== d.ts));
+    }
+  } catch (err) {
+    console.warn('⚠️ Meme van de Dag: reacties uit Slack ophalen mislukt:', err.data?.error || err.message);
+  }
+  return ruw.filter((m) => m.user && !m.bot_id).map((m) => ({
+    ms: Math.round(parseFloat(m.ts) * 1000),
+    slackTs: m.ts,
+    user: m.user,
+    tekst: stripSlackOpmaak(m.text || '', 500),
+    reacties: (m.reactions || []).reduce((n, r) =>
+      n + Math.max(0, (r.count || 0) - (r.users || []).filter((u) => u === BOT_USER_ID || u === m.user).length), 0),
+    antwoorden: m.reply_count || 0,
+    draad: m.thread_ts && m.thread_ts !== m.ts ? m.thread_ts : null,
+  })).filter((b) => b.ms <= tot);
+}
+
+// Zoekt het bericht waarmee een upload in het kanaal (of in een draad) verscheen. files.uploadV2
+// geeft geen ts terug en het delen gebeurt een tel later, dus een paar keer kijken.
+async function zoekMemeBericht(client, kanaal, { sinds, fileId = null, filename = null, threadTs = null, pogingen = 4 }) {
+  for (let i = 0; i < pogingen; i++) {
+    if (i) await new Promise((r) => setTimeout(r, 1500 * i));
+    try {
+      const res = await slackLimiter.schedule(() => (threadTs
+        ? client.conversations.replies({ channel: kanaal, ts: threadTs, limit: 50 })
+        : client.conversations.history({ channel: kanaal, oldest: String((sinds - 5000) / 1000), limit: 20 })));
+      const m = (res.messages || []).find((x) => (x.files || []).some((f) => (fileId && f.id === fileId) || (filename && f.name === filename)));
+      if (m) return m.ts;
+    } catch (err) {
+      console.warn('⚠️ Meme van de Dag: geplaatst bericht zoeken mislukt:', err.data?.error || err.message);
+    }
+  }
+  return null;
+}
+
+// Eén upload met één herkansing. Vóór de herkansing kijken we of de eerste toch is aangekomen:
+// liever geen meme dan twee.
+async function plaatsMemeBestand(client, { kanaal, buf, filename, tekst, threadTs = null }) {
+  const sinds = Date.now();
+  let laatsteFout = null;
+  for (const poging of [1, 2]) {
+    if (poging === 2) {
+      const ts = await zoekMemeBericht(client, kanaal, { sinds, filename, threadTs, pogingen: 2 });
+      if (ts) return { ts, fileId: null, sinds };
+    }
+    try {
+      const upload = await slackLimiter.schedule(() => client.files.uploadV2({
+        channel_id: kanaal, file: buf, filename, initial_comment: tekst, ...(threadTs ? { thread_ts: threadTs } : {}),
+      }));
+      // De vorm verschilt per SDK-versie (zie het visioen): defensief uitpakken.
+      const bestand = upload?.files?.[0]?.files?.[0] || upload?.files?.[0] || upload?.file || null;
+      if (upload?.ok === false || !bestand?.id) throw new Error(`Slack gaf geen bestand terug (${upload?.error || 'onbekend'})`);
+      return { ts: null, fileId: bestand.id, sinds };
+    } catch (err) {
+      laatsteFout = err;
+      console.warn(`⚠️ Meme van de Dag: upload (poging ${poging}) mislukt:`, err.data?.error || err.message);
+    }
+  }
+  throw laatsteFout;
+}
+
+// Controle vóór het plaatsen: is het echt een GIF van de goede maat, die eindeloos herhaalt,
+// binnen de bytes en onder de tien seconden?
+function controleerMemeGif(buf, { breedte, hoogte = null, maxBytes }) {
+  const info = memebeeld.gifInfo(buf);
+  if (!info) throw new Error('geen geldige GIF');
+  if (info.breedte !== breedte || (hoogte && info.hoogte !== hoogte)) throw new Error(`verkeerde maat ${info.breedte}×${info.hoogte}`);
+  if (info.bytes > maxBytes) throw new Error(`te groot (${info.bytes} bytes)`);
+  if (info.beelden < 2) throw new Error('geen animatie');
+  if (info.duurMs >= 10_000) throw new Error(`te lang (${info.duurMs} ms)`);
+  if (info.lus !== 0) throw new Error('herhaalt niet eindeloos');
+  return info;
+}
+
+// Vraagt het model om een keuze en keurt die streng (lib/meme.js). Gooit als de hele keten om is.
+async function vraagMemeKeuze(kandidaten, staat, { poging, uitgesloten, afgewezen = [] }) {
+  const sleutels = Object.keys(memebeeld.GENRES);
+  const lijst = kandidaten.filter((k) => !uitgesloten.has(meme.bronSleutel(k)));
+  if (!lijst.length) return null;
+  const genres = meme.vrijeGenres(sleutels, staat.recent).map((s) => ({ sleutel: s, naam: memebeeld.GENRES[s].naam }));
+  const { systeem, vraag } = meme.bouwMemePrompt(lijst, { genres, recent: staat.recent, afgewezen });
+  const lees = (t) => meme.leesMemeKeuze(t, lijst, { genres: sleutels });
+  const rauw = await _draaiModellen([{ role: 'system', content: systeem }, { role: 'user', content: vraag }], 350, 'slim', {
+    keurKarakter: false, fallback: null, temperatuur: poging === 1 ? 0.8 : 1, deadlineMs: 40_000,
+    valideer: (t) => !!lees(t),
+  });
+  return lees(rauw);
+}
+
+// Het eigenlijke werk, na de claim. Geeft het record terug dat in meme.json komt.
+async function maakEnPlaatsMeme(client, { nu, dag, modus, staat }) {
+  const proef = modus === 'proef';
+  const { van, tot } = meme.bronVenster(dag, nu);
+  const entries = entriesTussen({ van, tot, soort: 'lid', max: 2000 });
+  if (entries.length < meme.STIL_DREMPEL) {
+    console.log(`🖼️ Meme van de Dag: stille dag (${entries.length} berichten) — geen meme.`);
+    return { ok: false, status: 'stil', reden: `stille dag (${entries.length} berichten)`, berichten: entries.length, klaar: Date.now(), modus };
+  }
+  const slack = await haalSlackDrukte(client, { van, tot });
+  const kandidaten = meme.kiesKandidaten(meme.koppelSlack(entries, slack), { uitgesloten: new Set(staat.recent.map((r) => r.bron)) });
+  if (!kandidaten.length) {
+    return { ok: false, status: 'stil', reden: 'geen bruikbare berichten', berichten: entries.length, klaar: Date.now(), modus };
+  }
+
+  // Kiezen en keuren, met één herkansing. Een afgekeurde bron doet in de herkansing niet meer mee.
+  const uitgesloten = new Set(staat.recent.map((r) => r.bron));
+  const afgekeurd = [];
+  let keuze = null;
+  for (const poging of [1, 2]) {
+    let k;
+    try { k = await vraagMemeKeuze(kandidaten, staat, { poging, uitgesloten, afgewezen: afgekeurd }); }
+    catch (err) { afgekeurd.push(`keten faalde (${err?.status || err?.message || 'onbekend'})`); continue; }
+    if (!k) { afgekeurd.push('onbruikbaar antwoord'); continue; }
+    if (k.geen) {
+      return { ok: false, status: 'overgeslagen', reden: 'het model vond geen geschikt moment', berichten: entries.length, klaar: Date.now(), modus };
+    }
+    const dubbel = meme.herhaling(k, staat.recent);
+    if (dubbel) { afgekeurd.push(dubbel); uitgesloten.add(k.sleutel); continue; }
+    const vraag = meme.veiligheidsVraag(k);
+    // Vangnet 'ja': kan de keuring niet draaien, dan liever geen meme.
+    const oordeel = await classificeer(vraag.systeem, vraag.vraag, { klassen: ['ja', 'nee'], vangnet: 'ja', maxTokens: 5 });
+    if (oordeel !== 'nee') { afgekeurd.push('tweede keuring vond hem ongepast'); uitgesloten.add(k.sleutel); continue; }
+    keuze = k;
+    break;
+  }
+  if (!keuze) throw new Error(`geen bruikbare keuze: ${afgekeurd.join('; ')}`);
+
+  // Tekenen: dezelfde film voor het kanaal (480 px) en als emoji (128 px, minder pop-beelden).
+  const sleutels = Object.keys(memebeeld.GENRES);
+  const zaad = `${dag}|${keuze.sleutel}`;
+  const genre = meme.kiesGenre(keuze.genre, staat.recent, sleutels, zaad);
+  const datum = meme.cameraDatum(keuze.bronTs);
+  const kanaalGif = await memebeeld.maakMemeGif(memebeeld.memeFilm({ genre, woorden: keuze.woorden, zaad, datum }),
+    { genre, breedte: 480, maxBytes: MEME_KANAAL_MAX });
+  const emojiGif = await memebeeld.maakMemeGif(memebeeld.memeFilm({ genre, woorden: keuze.woorden, zaad, datum, formaat: 'emoji' }),
+    { genre, breedte: 128, maxBytes: MEME_EMOJI_MAX });
+  const kanaalInfo = controleerMemeGif(kanaalGif.buf, { breedte: 480, maxBytes: MEME_KANAAL_MAX });
+  const emojiInfo = controleerMemeGif(emojiGif.buf, { breedte: 128, hoogte: 128, maxBytes: MEME_EMOJI_MAX });
+
+  // Plaatsen. In het kanaal met de bijnaam in het onderschrift, nooit een tag.
+  const kanaal = proef ? [...TEST_KANAAL_IDS][0] : KANAAL();
+  if (!kanaal) throw new Error(proef ? 'geen testkanaal bekend' : 'geen kanaal ingesteld');
+  const filename = `meme-van-de-dag-${dag}.gif`;
+  const tekst = meme.bouwCaption(keuze.caption, keuze.spreker) + (proef ? '\n_(proef: alleen in het testkanaal)_' : '');
+  const hoofd = await plaatsMemeBestand(client, { kanaal, buf: kanaalGif.buf, filename, tekst });
+  const ts = hoofd.ts || await zoekMemeBericht(client, kanaal, { sinds: hoofd.sinds, fileId: hoofd.fileId, filename });
+
+  // De emoji in de draad eronder, met een voorgestelde naam. Mislukt dat, dan staat de meme er
+  // toch: dat telt als geplaatst, met de fout erbij voor het dashboard.
+  const emojiNaam = meme.emojiNaam(keuze.woorden);
+  let emojiFout = null;
+  if (!ts) emojiFout = 'bericht van de meme niet teruggevonden, dus geen draad';
+  else {
+    try {
+      await plaatsMemeBestand(client, {
+        kanaal, buf: emojiGif.buf, filename: `${emojiNaam}.gif`, threadTs: ts,
+        tekst: `Als emoji: sla deze GIF op en voeg hem toe via *Emoji toevoegen*, met de naam \`${emojiNaam}\`.`,
+      });
+    } catch (err) { emojiFout = String(err.data?.error || err.message).slice(0, 200); }
+  }
+  if (emojiFout) {
+    console.warn('⚠️ Meme van de Dag: emoji in de draad mislukt:', emojiFout);
+    logAudit('meme', `emoji in de draad mislukt (${modus}): ${emojiFout}`);
+  }
+  console.log(`🖼️ Meme van de Dag geplaatst (${modus}, ${genre}, ${kanaalInfo.bytes} + ${emojiInfo.bytes} bytes).`);
+  return {
+    ok: true, status: 'geplaatst', klaar: Date.now(), modus, ts: ts || null, fileId: hoofd.fileId || null,
+    bron: keuze.sleutel, spreker: keuze.spreker, citaat: keuze.citaat, moment: keuze.moment, waarom: keuze.waarom,
+    genre, woorden: keuze.woorden, caption: keuze.caption,
+    bytes: kanaalInfo.bytes, beelden: kanaalInfo.beelden, duurMs: kanaalInfo.duurMs,
+    emojiNaam, emojiBytes: emojiInfo.bytes, emojiFout, berichten: entries.length, kandidaten: kandidaten.length, fout: null,
+  };
+}
+
+// modus: 'cron' (15:30), 'inhaal' (opstart), 'handmatig' (dashboard, hoofdkanaal), 'proef' (dashboard, testkanaal).
+async function memeVanDeDag(client, { nu = Date.now(), modus = 'cron' } = {}) {
+  if (_memeBezig) return { ok: false, reden: 'al bezig' };
+  const staat = memeStaat();
+  const besluit = meme.magMaken({
+    nu, staat, modus, aan: !!instelling('memeVanDeDag'),
+    feestdag: isFeestdagOp(amsDelen(nu).dag), magPosten: mogAutonoomPosten(nu, { weekendTelt: false }),
+  });
+  if (!besluit.ok) {
+    if (modus !== 'inhaal') console.log(`🖼️ Meme van de Dag (${modus}): niet nu — ${besluit.reden}.`);
+    return besluit;
+  }
+  const { dag } = besluit;
+  const proef = modus === 'proef';
+  _memeBezig = true;
+  try {
+    // Eerst claimen, zonder await ervoor: een tweede start (herstart, dubbele klik) ziet 'bezig'.
+    // Een nieuwe poging na een mislukte of stille dag begint met een leeg record.
+    if (!proef) memeBewaar(meme.legVast({ ...staat, dagen: { ...staat.dagen, [dag]: {} } }, dag, { status: 'bezig', sinds: nu, modus }));
+    const uitkomst = await maakEnPlaatsMeme(client, { nu, dag, modus, staat });
+    if (proef) memeBewaar({ ...memeStaat(), proef: { dag, ...uitkomst } });
+    else memeBewaar(meme.legVast(memeStaat(), dag, uitkomst));
+    if (uitkomst.status === 'overgeslagen') logAudit('meme', `overgeslagen (${modus}): ${uitkomst.reden}`);
+    return uitkomst;
+  } catch (err) {
+    const fout = String(err?.data?.error || err?.message || err).slice(0, 300);
+    console.error(`⚠️ Meme van de Dag (${modus}) mislukt:`, fout);
+    logAudit('meme', `mislukt (${modus}): ${fout}`);
+    const record = { ok: false, status: 'mislukt', fout, klaar: Date.now(), modus };
+    if (proef) memeBewaar({ ...memeStaat(), proef: { dag, ...record } });
+    else memeBewaar(meme.legVast(memeStaat(), dag, record));
+    return record;
+  } finally {
+    _memeBezig = false;
+  }
+}
+
+// Wat de dashboardkaart toont: de laatste dag, de laatste proef en een korte week.
+function memeDashboard() {
+  const staat = memeStaat();
+  const dagen = Object.keys(staat.dagen).sort();
+  const kaart = (r) => r && {
+    dag: r.dag, status: r.status, modus: r.modus || null, klaar: r.klaar || r.sinds || null, fout: r.fout || null, reden: r.reden || null,
+    genre: r.genre || null, genreNaam: r.genre ? memebeeld.GENRES[r.genre]?.naam || r.genre : null,
+    woorden: r.woorden || null, caption: r.caption || null, spreker: r.spreker || null,
+    bytes: r.bytes || null, emojiBytes: r.emojiBytes || null, emojiNaam: r.emojiNaam || null, emojiFout: r.emojiFout || null,
+    berichten: r.berichten ?? null,
+  };
+  const laatste = dagen.at(-1);
+  return {
+    aan: !!instelling('memeVanDeDag'),
+    bezig: _memeBezig,
+    laatste: laatste ? kaart({ dag: laatste, ...staat.dagen[laatste] }) : null,
+    proef: staat.proef ? kaart(staat.proef) : null,
+    week: dagen.slice(-7).reverse().map((d) => ({ dag: d, status: staat.dagen[d].status, genre: staat.dagen[d].genre || null })),
+  };
+}
+
+planCron('30 15 * * 1-5', () => memeVanDeDag(app.client, { modus: 'cron' })
+  .catch((err) => console.error('⚠️ Meme van de Dag mislukt:', err.message)), { timezone: 'Europe/Amsterdam' });
 
 // ── Cron: vrijdag 11:30 — aankondiging 30 minuten voor het heilige uur ────────
 
@@ -15339,7 +15618,7 @@ async function voerRitueelUit(client, { userId, ritueel, rest, channelId, respon
 
 
 // De rooktests (scripts/rooktest/) komen zo bij de regisseur.
-if (process.env.KROKET_ROOKTEST) module.exports = { maakBeeldBytes, herstelKaartbeelden, startStilleMissie, dagSleutel, stadKeuzes, voegToeAanArchief, regieKlok, voerOffer, voerBamischijfAanval, bouwDashboardData, voerDashboardActie, saveInstellingen, casinoOpen, regieTik, bouwRegieStand, voerIngreepUit, UITVOERDERS, regieStaat, bewaarRegie, stemZaak, sluitZaak, mogAutonoomPosten, werkdagenStil, casinoToegangReden, casinoMax, casinoPlafond, boekCasinoUitslag, sluitGeleKaartPoll, startGeleKaartPoll, voerDuel, voerEer, winkelPrijs, prijsRedenen, prijsToelichting, CRON_LABELS, geplandeCronMeta, BINGO_POOL, bouwDossierBlok, voerRitueelUit, raadpleegStaat, bewaarRaadpleeg, bouwAppHomeBlocks, bouwNaslagVenster, kapHomeBlocks, stemTribunaal, vollooiMissie, telActie, getMondayOfWeek, kiesOpdrachten, opdrachtHaalbaar, opdrachtTekst, opdrachtPool, alleOpdrachten, kenAlliantiePuntenBonus, draagBijAanSeizoen, bedelUitkomst, legDagstandVast, OPPERKROKET_ID, bouwAppHome2Blocks, publiceerHome, homeKrijgt2, homeKaart, homeBeelden, zorgVoorKaartbeelden, voerTrekkingUit, rotteKroketTik, rkStaat, rkBewaar, rkSaboteer, rotteKroketDashboard, rotteKroketAfblazen };
+if (process.env.KROKET_ROOKTEST) module.exports = { maakBeeldBytes, herstelKaartbeelden, startStilleMissie, dagSleutel, stadKeuzes, voegToeAanArchief, regieKlok, voerOffer, voerBamischijfAanval, bouwDashboardData, voerDashboardActie, saveInstellingen, casinoOpen, regieTik, bouwRegieStand, voerIngreepUit, UITVOERDERS, regieStaat, bewaarRegie, stemZaak, sluitZaak, mogAutonoomPosten, werkdagenStil, casinoToegangReden, casinoMax, casinoPlafond, boekCasinoUitslag, sluitGeleKaartPoll, startGeleKaartPoll, voerDuel, voerEer, winkelPrijs, prijsRedenen, prijsToelichting, CRON_LABELS, geplandeCronMeta, BINGO_POOL, bouwDossierBlok, voerRitueelUit, raadpleegStaat, bewaarRaadpleeg, bouwAppHomeBlocks, bouwNaslagVenster, kapHomeBlocks, stemTribunaal, vollooiMissie, telActie, getMondayOfWeek, kiesOpdrachten, opdrachtHaalbaar, opdrachtTekst, opdrachtPool, alleOpdrachten, kenAlliantiePuntenBonus, draagBijAanSeizoen, bedelUitkomst, legDagstandVast, OPPERKROKET_ID, bouwAppHome2Blocks, publiceerHome, homeKrijgt2, homeKaart, homeBeelden, zorgVoorKaartbeelden, voerTrekkingUit, rotteKroketTik, rkStaat, rkBewaar, rkSaboteer, rotteKroketDashboard, rotteKroketAfblazen, memeVanDeDag, memeStaat, memeBewaar, memeDashboard, laadNederlandseFeestdagen, isFeestdagOp };
 
 // Wat het dashboard over het casino laat zien (bouwDashboardData) en kan (/api/casino).
 function casinoDashboardData(naam) {
@@ -22553,6 +22832,7 @@ async function bouwDashboardData() {
     spel,
     instellingen: loadInstellingen(),
     rotteKroket: rotteKroketDashboard(),
+    meme: memeDashboard(),
     regie: regieDash,
     nuBezig: bouwNuBezig(nu, regieDash, spel.casino.gokpauze.filter((g) => g.rustdag).length),
     // Geen scheveKansen-veld meer: de eigenaar wil de kansmechaniek nergens vermeld hebben, dus hij
@@ -22826,6 +23106,18 @@ async function voerDashboardActie(actie, body = {}) {
     }
     case 'rotteKroketAfblazen':
       return rotteKroketAfblazen(app.client);
+    // De Meme van de Dag nu maken: in het hoofdkanaal (telt als de meme van vandaag) of als proef in
+    // het testkanaal (claimt niets). Niet wachten: tekenen en plaatsen duurt even, de kaart toont de uitkomst.
+    case 'memeNu':
+    case 'memeProef': {
+      const modus = actie === 'memeProef' ? 'proef' : 'handmatig';
+      if (_memeBezig) return 'Er wordt al een meme gemaakt.';
+      if (modus === 'proef' && !TEST_KANAAL_IDS.size) return 'Geen testkanaal bekend.';
+      const besluit = meme.magMaken({ nu: Date.now(), staat: memeStaat(), modus });
+      if (!besluit.ok) return `Geen meme: ${besluit.reden}.`;
+      memeVanDeDag(app.client, { modus }).catch((err) => console.error('⚠️ Meme van de Dag (dashboard) mislukt:', err.message));
+      return modus === 'proef' ? 'Proef gestart: de meme komt zo in het testkanaal.' : 'Meme gestart: hij komt zo in het kanaal.';
+    }
     case 'resetCooldowns':
       geminiKeyCooldownTot.clear(); providerCooldownTot.clear(); wisBank();
       return 'Cooldowns en bank gewist.';
@@ -23259,6 +23551,10 @@ process.on('SIGINT',  () => gracefulShutdown('SIGINT'));
     try { await zorgVoorZwarteKorst(app.client); }
     catch (err) { console.error('Fout bij Zwarte Korst-inhaalslag:', err); }
   }
+  // De Meme van de Dag inhalen: alleen op een werkdag tussen 15:30 en 17:00 en als er vandaag nog
+  // geen is (meme.magMaken). Niet wachten: tekenen en plaatsen hoeft de opstart niet op te houden.
+  memeVanDeDag(app.client, { modus: 'inhaal' })
+    .catch((err) => console.error('Fout bij Meme van de Dag-inhaalslag:', err.data?.error || err.message));
   // Het Grote Archief: bij een leeg archief eenmalig vullen uit de Slack-historie. Staat
   // bewust achteraan de opstart — het is een gratis extraatje, niet iets waar de bot op wacht.
   try {

@@ -49,11 +49,15 @@ module.exports = async function harnas(test, { opstartMs = 2500 } = {}) {
   const ephemeral = []; // chat.postEphemeral: { user, text }
   const views = []; // client.views.* aanroepen: { fn, args }
   const reactiesGezet = []; // reactions.add aanroepen: { name, timestamp, ... }
+  const uploads = []; // files.uploadV2: { kanaal, thread, filename, buf, tekst, id, ts }
   const handlers = { action: [], command: {}, event: {}, view: [] };
   let tsTeller = 1000;
-  const schakel = { faalPost: false, reacties: [] }; // reacties: [{ name, users }] voor reactions.get
+  const schakel = { faalPost: false, faalUpload: false, reacties: [], historie: null }; // reacties: [{ name, users }] voor reactions.get
   // faalPost true: chat.postMessage gooit (een mislukte Slack-post); een functie: gooit als die voor deze args true geeft.
   const faalt = (args) => (typeof schakel.faalPost === 'function' ? schakel.faalPost(args) : schakel.faalPost);
+  // faalUpload: hetzelfde voor files.uploadV2. historie(fn, args): eigen antwoord voor conversations.history/replies
+  // (geef niets terug voor het standaardantwoord: de uploads van het harnas als berichten, nieuwste eerst).
+  const faaltUpload = (args) => (typeof schakel.faalUpload === 'function' ? schakel.faalUpload(args) : schakel.faalUpload);
   const client = new Proxy({}, { get: (_, ns) => new Proxy({}, { get: (_, fn) => async (args = {}) => {
     if (ns === 'chat' && fn === 'postMessage' && faalt(args)) throw new Error('nep-429: post mislukt');
     if (ns === 'chat' && fn === 'postMessage') posts.push({ text: args.text, blocks: args.blocks, thread: args.thread_ts || null, ts: String(++tsTeller) });
@@ -62,6 +66,19 @@ module.exports = async function harnas(test, { opstartMs = 2500 } = {}) {
     if (ns === 'views') views.push({ fn, args });
     if (ns === 'reactions' && fn === 'add') reactiesGezet.push(args);
     if (ns === 'reactions' && fn === 'get') return { ok: true, message: { reactions: schakel.reacties || [] } };
+    if (ns === 'files' && fn === 'uploadV2') {
+      if (faaltUpload(args)) throw new Error('nep-500: upload mislukt');
+      const u = { kanaal: args.channel_id, thread: args.thread_ts || null, filename: args.filename, buf: args.file, tekst: args.initial_comment || '', id: `F${uploads.length + 1}`, ts: String(++tsTeller) };
+      uploads.push(u);
+      return { ok: true, files: [{ ok: true, files: [{ id: u.id, name: u.filename }] }] };
+    }
+    if (ns === 'conversations' && (fn === 'history' || fn === 'replies')) {
+      const eigen = schakel.historie ? await schakel.historie(fn, args) : null;
+      if (eigen) return eigen;
+      const messages = uploads.filter((u) => u.kanaal === args.channel && (fn === 'replies' ? u.thread === args.ts : !u.thread))
+        .map((u) => ({ ts: u.ts, bot_id: 'BBOT', text: u.tekst, files: [{ id: u.id, name: u.filename }] })).reverse();
+      return { ok: true, messages, response_metadata: {} };
+    }
     return { ok: true, ts: String(tsTeller), channel: 'CKANAAL', user_id: 'UBOT', view: { id: 'V1' }, members: ['UA', 'UB', 'UC', 'UD', 'UE', 'UF'], channels: [], user: { profile: {} }, response_metadata: {} };
   } }) });
   class App {
@@ -105,7 +122,7 @@ module.exports = async function harnas(test, { opstartMs = 2500 } = {}) {
   const index = require(path.join(repo, 'index.js'));
   await wacht(opstartMs);
   try {
-    await test({ klik, verstuur, commando, lees, schrijf, posts, updates, ephemeral, views, reactiesGezet, ok, wacht, client, index, state, uitmap, r2, handlers, schakel, gebeurtenis });
+    await test({ klik, verstuur, commando, lees, schrijf, posts, updates, ephemeral, views, reactiesGezet, uploads, ok, wacht, client, index, state, uitmap, r2, handlers, schakel, gebeurtenis });
   } catch (err) { console.error('FOUT', err); process.exitCode = 1; }
   process.exit();
 };
