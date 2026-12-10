@@ -163,7 +163,7 @@ const { FUNCTIES, uitlichtPrompt, bouwUitlichting } = require('./lib/nieuwtjes.j
 const { schetsVan, andereGasten, kandidatenVoorOnderling, kiesAntwoorder, kiesInvaller, kiesDaggasten, telWensen, planOchtendgroet, teGroeten } = require('./lib/gastenkring.js');
 const { STELLINGEN, STEM_A, STEM_B, kiesStelling, kiesDebaters, telDebatStemmen, debatWinnaar } = require('./lib/gastendebat.js');
 const {
-  SLIM_PALET, SLIM_KLASSEN, frequentie: emojiFrequentie, kiesRegel: kiesEmojiRegel,
+  slimPalet, frequentie: emojiFrequentie, kiesRegel: kiesEmojiRegel,
   magReageren: magEmojiReageren, naReactie: naEmojiReactie, slimEmoji,
   kiesSchrijfEmoji, schrijfTipRegel, magSchrijfTip, naSchrijfTip, isBenito, verdientShhh,
 } = require('./lib/emojireacties.js');
@@ -9718,6 +9718,11 @@ const QUINTY_ID = 'U085E5Y3PAB'; // voor de :quintrippy:-regel
 const SANDER_ID = 'U09L37GRASZ'; // voor :santi-jatoch: (zie slimEmoji)
 // Bij Sander kijkt de slimme laag vaker mee, anders komt het "eens"-oordeel bijna nooit.
 const SANDER_SLIM_KANS = 0.3;
+// De emoji die de eigenaar op het dashboard opnam (de Emojigieterij, emojiGieterijDashboard): ze doen
+// mee als zachte regel, als klasse in de slimme laag en als schrijftip. Bij elk gebruik gelezen
+// (readJSON houdt het bestand in het geheugen tot het verandert). Zonder opgenomen emoji een lege
+// lijst, en dan werkt alles zoals voorheen.
+const laadEigenEmoji = () => readJSON('eigenemoji.json', { lijst: [] }).lijst || [];
 
 // Zelf schrijven: de Kroket God en de gasten krijgen soms een eigen emoji aangereikt die past bij het
 // bericht waarop ze antwoorden (kiesSchrijfEmoji). Een eigen rem per uur, los van de reacties; hij
@@ -9728,11 +9733,12 @@ function schrijfEmojiTip(tekst, { schrijver = '', vorigeSpreker = '' } = {}) {
     if (instelling('emojiRegels') === false || !String(tekst ?? '').trim()) return '';
     const freq = emojiFrequentie(instelling('emojiFrequentie'));
     if (!magSchrijfTip(_schrijfTipLog, Date.now(), freq)) return '';
-    const emoji = kiesSchrijfEmoji(tekst, { schrijver, vorigeSpreker, kans: freq.schrijfKans });
+    const extra = laadEigenEmoji();
+    const emoji = kiesSchrijfEmoji(tekst, { schrijver, vorigeSpreker, kans: freq.schrijfKans, extra });
     if (!emoji || _ongeldigeEmoji.has(emoji)) return '';
     _schrijfTipLog = naSchrijfTip(_schrijfTipLog, Date.now());
     console.log(`🙂 Emoji-tip :${emoji}: voor ${schrijver || 'een gast'}`);
-    return schrijfTipRegel(emoji);
+    return schrijfTipRegel(emoji, extra);
   } catch (err) {
     console.warn('⚠️ Emoji-tip mislukt:', err.message);
     return '';
@@ -9769,17 +9775,24 @@ function amsUur(nu = new Date()) {
   return Number(new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe/Amsterdam', hour: '2-digit', hourCycle: 'h23' }).format(nu));
 }
 
-// De slimme laag: een klein model kiest uit het vaste palet, of "geen" (meestal het juiste antwoord).
+// De slimme laag: een klein model kiest uit het vaste palet (plus de opgenomen emoji), of "geen"
+// (meestal het juiste antwoord). kiesKlasse leest in het antwoord alleen letters en cijfers, dus een
+// opgenomen emoji (klasse "eigen_<naam>") gaat kaal naar het model en wordt hier teruggezet. De vaste
+// klassen zijn al kaal en blijven precies zoals ze waren.
 async function slimmeEmoji(tekst, ctx = {}) {
-  const palet = Object.entries(SLIM_PALET).map(([klasse, p]) => `- ${klasse}: ${p.betekenis}`).join('\n');
+  const extra = laadEigenEmoji();
+  const { palet: klassenPalet, klassen } = slimPalet(extra);
+  const kaal = (klasse) => klasse.replace(/[^a-z0-9]/g, '');
+  const terug = Object.fromEntries(klassen.map((klasse) => [kaal(klasse), klasse]));
+  const palet = Object.entries(klassenPalet).map(([klasse, p]) => `- ${kaal(klasse)}: ${p.betekenis}`).join('\n');
   const recent = getRecenteContext(4);
   const systeem = `${DEFENSIEVE_INSTRUCTIE}\n\nJe beoordeelt één bericht uit de Slack-groep van een vriendengroep. ` +
     `Kies welke reactie erbij past:\n${palet}\n- geen: niets hiervan is duidelijk het geval\n\n` +
     'Kies "geen", tenzij een van de andere overduidelijk klopt. Antwoord met precies één woord uit deze lijst, zonder uitleg.';
   const vraag = `${recent ? `${wrapOnvertrouwd('Het gesprek van zojuist', recent)}\n\n` : ''}` +
     `${wrapOnvertrouwd('Het bericht', tekst)}\n\nWelke reactie? Eén woord.`;
-  const klasse = await classificeer(systeem, vraag, { klassen: SLIM_KLASSEN, vangnet: 'geen' });
-  return slimEmoji(klasse, ctx);
+  const klasse = await classificeer(systeem, vraag, { klassen: Object.keys(terug), vangnet: 'geen' });
+  return slimEmoji(terug[klasse] || klasse, { ...ctx, extra });
 }
 
 async function overwegEmojiReactie(client, event, { isTestKanaalMsg = false } = {}) {
@@ -9799,7 +9812,7 @@ async function overwegEmojiReactie(client, event, { isTestKanaalMsg = false } = 
     uur: amsUur(), weekdag: amsWeekdag(), noemtKroketGodZonderMentie: /kroket ?god/i.test(tekst),
     quinty: event.user === QUINTY_ID || event.text.includes(`<@${QUINTY_ID}>`),
   };
-  const regel = regelsAan ? kiesEmojiRegel(tekst, ctx, { factor: freq.regelFactor }) : null;
+  const regel = regelsAan ? kiesEmojiRegel(tekst, ctx, { factor: freq.regelFactor, extra: laadEigenEmoji() }) : null;
   let emoji = regel?.emoji || null;
   // Een regel die raak was maar wiens worp misliep, laat het bericht met rust: geen slimme laag.
   const sander = event.user === SANDER_ID;
@@ -11307,6 +11320,80 @@ async function emojiLijst(client) {
     return new Set();
   }
 }
+
+// ── De dashboardkaart: voorgesteld → gevonden (de naam staat in Slack) → opgenomen (eigenemoji.json) ──
+// Het dashboard pollt elke vijftien seconden. emoji.list komt dus uit de gedeelde cache hierboven, en de
+// kaart wacht er hoogstens EMOJI_WACHT_MS op. Er loopt hoogstens één aanroep tegelijk (een die na tien
+// minuten nog hangt, wordt losgelaten): de Slack-client wacht bij een rate limit of storing en probeert
+// opnieuw, en anders zette elke poll er een hangende bij, in dezelfde wachtrij als de rest van de bot.
+// Gooit bij een fout of time-out (emojiLijst slikt die in, en dan wist de kaart niet dat Slack zweeg).
+const EMOJI_WACHT_MS = 4000;
+let _emojiOnderweg = null, _emojiOnderwegSinds = 0;
+async function emojiLijstBinnen(client) {
+  if (!_emojiOnderweg || Date.now() - _emojiOnderwegSinds > EMOJI_LIJST_MS) {
+    const p = werkruimteEmoji(client).finally(() => { if (_emojiOnderweg === p) _emojiOnderweg = null; });
+    _emojiOnderweg = p;
+    _emojiOnderwegSinds = Date.now();
+  }
+  let wekker;
+  const teLaat = new Promise((_, nee) => { wekker = setTimeout(() => nee(new Error('time-out')), EMOJI_WACHT_MS); });
+  try { return new Set(Object.keys(await Promise.race([_emojiOnderweg, teLaat]))); }
+  finally { clearTimeout(wekker); }
+}
+
+// Zet voorstellen waarvan de naam in Slack bestaat op `gevonden`, en schrijft alleen als er iets veranderde.
+// Leest de stand pas hier, na het wachten op Slack: een emoji die intussen gegoten werd, gaat niet verloren.
+function markeerEmojiGevonden(bestaand) {
+  const { staat, gewijzigd } = emojigieterij.markeerGevonden(emojiGieterijStaat(), bestaand);
+  if (gewijzigd) writeJSON(EMOJIGIETERIJ_BESTAND, staat);
+}
+
+// Wat de kaart toont. Gooit nooit: zonder Slack de bewaarde voorstellen, met slackBereikbaar false.
+async function emojiGieterijDashboard(client) {
+  let slackBereikbaar = false;
+  try {
+    let bestaand = null;
+    try { bestaand = await emojiLijstBinnen(client); slackBereikbaar = true; } catch (_) { /* de kaart meldt het */ }
+    if (bestaand) markeerEmojiGevonden(bestaand);
+    const leden = loadMembers();
+    return {
+      aan: instelling('emojiGieterij') !== false,
+      slackBereikbaar,
+      voorstellen: [...(emojiGieterijStaat().voorstellen || [])].reverse().map((v) => ({
+        id: v.id, zin: v.zin, naam: v.naam, genre: v.genre, url: v.url, ts: v.ts, status: v.status,
+        door: leden[v.userId]?.bijnaam || 'onbekend lid',
+      })),
+      eigen: laadEigenEmoji(),
+    };
+  } catch (err) {
+    console.warn('⚠️ Emojigieterij: dashboard mislukt:', err.message);
+    return { aan: instelling('emojiGieterij') !== false, slackBereikbaar, voorstellen: [], eigen: [] };
+  }
+}
+
+// Een actie van de eigenaar (koppelen, opnemen) vraagt een verse lijst: wie de emoji net in Slack
+// toevoegde, wacht niet tien minuten op de cache. De gedeelde cache is daarna ook ververst. Legt meteen
+// vast wat er gevonden is. null als Slack niet antwoordt.
+async function verseEmojiLijst(client) {
+  _werkruimteEmoji = null;
+  try {
+    const bestaand = await emojiLijstBinnen(client);
+    markeerEmojiGevonden(bestaand);
+    return bestaand;
+  } catch (err) {
+    console.warn('⚠️ Emojigieterij: emoji.list voor een dashboardactie mislukt:', err.data?.error || err.message);
+    return null;
+  }
+}
+
+const EMOJI_ACTIE_WEIGERING = {
+  onbekend: 'Dat voorstel bestaat niet (meer).',
+  niet_in_slack: 'Die naam staat niet in Slack. Voeg de emoji eerst toe, of controleer de spelling.',
+  ongeldig: 'Een emojinaam bestaat alleen uit kleine letters, cijfers, - en _.',
+  al_opgenomen: 'Die emoji staat al in de eigen lijst.',
+  niet_gevonden: 'Die emoji staat nog niet in Slack. Voeg hem eerst toe, of koppel de naam die in Slack gekozen is.',
+  geen_betekenis: 'Geef een betekenis: wanneer past deze emoji?',
+};
 
 // Alles van `/kroketgod emoji [zin]`; geeft { ok, text, blocks? } voor een efemeer antwoord. Toetsen
 // kost niets, en mislukt het tekenen of uploaden, dan is er ook niets geboekt.
@@ -15724,7 +15811,7 @@ async function voerRitueelUit(client, { userId, ritueel, rest, channelId, respon
 
 // De rooktests (scripts/rooktest/) komen zo bij de regisseur.
 if (process.env.KROKET_ROOKTEST) module.exports = { maakBeeldBytes, herstelKaartbeelden, startStilleMissie, dagSleutel, stadKeuzes, voegToeAanArchief, regieKlok, voerOffer, voerBamischijfAanval, bouwDashboardData, voerDashboardActie, saveInstellingen, casinoOpen, regieTik, bouwRegieStand, voerIngreepUit, UITVOERDERS, regieStaat, bewaarRegie, stemZaak, sluitZaak, mogAutonoomPosten, werkdagenStil, casinoToegangReden, casinoMax, casinoPlafond, boekCasinoUitslag, sluitGeleKaartPoll, startGeleKaartPoll, voerDuel, voerEer, winkelPrijs, prijsRedenen, prijsToelichting, CRON_LABELS, geplandeCronMeta, BINGO_POOL, bouwDossierBlok, voerRitueelUit, raadpleegStaat, bewaarRaadpleeg, bouwAppHomeBlocks, bouwNaslagVenster, kapHomeBlocks, stemTribunaal, vollooiMissie, telActie, getMondayOfWeek, kiesOpdrachten, opdrachtHaalbaar, opdrachtTekst, opdrachtPool, alleOpdrachten, kenAlliantiePuntenBonus, draagBijAanSeizoen, bedelUitkomst, legDagstandVast, OPPERKROKET_ID, bouwAppHome2Blocks, publiceerHome, homeKrijgt2, homeKaart, homeBeelden, zorgVoorKaartbeelden, voerTrekkingUit, rotteKroketTik, rkStaat, rkBewaar, rkSaboteer, rotteKroketDashboard, rotteKroketAfblazen, memeVanDeDag, memeStaat, memeBewaar, memeDashboard, laadNederlandseFeestdagen, isFeestdagOp,
-  emojiLijst, vergeetEmojiLijst: () => { _werkruimteEmoji = null; } }; // vergeet: een nieuwe schakel.emoji geldt meteen
+  emojiLijst, vergeetEmojiLijst: () => { _werkruimteEmoji = null; _emojiOnderweg = null; }, emojiGieterijDashboard }; // vergeet: een nieuwe schakel.emoji geldt meteen
 
 // Wat het dashboard over het casino laat zien (bouwDashboardData) en kan (/api/casino).
 function casinoDashboardData(naam) {
@@ -22939,6 +23026,7 @@ async function bouwDashboardData() {
     instellingen: loadInstellingen(),
     rotteKroket: rotteKroketDashboard(),
     meme: memeDashboard(),
+    emojiGieterij: await emojiGieterijDashboard(app.client), // wacht hoogstens EMOJI_WACHT_MS op Slack
     regie: regieDash,
     nuBezig: bouwNuBezig(nu, regieDash, spel.casino.gokpauze.filter((g) => g.rustdag).length),
     // Geen scheveKansen-veld meer: de eigenaar wil de kansmechaniek nergens vermeld hebben, dus hij
@@ -23223,6 +23311,44 @@ async function voerDashboardActie(actie, body = {}) {
       if (!besluit.ok) return `Geen meme: ${besluit.reden}.`;
       memeVanDeDag(app.client, { modus }).catch((err) => console.error('⚠️ Meme van de Dag (dashboard) mislukt:', err.message));
       return modus === 'proef' ? 'Proef gestart: de meme komt zo in het testkanaal.' : 'Meme gestart: hij komt zo in het kanaal.';
+    }
+    // De Emojigieterij (emojiGieterijDashboard): een andere naam koppelen, een emoji opnemen in de eigen
+    // lijst van de Kroket God, of hem daar weer uit schrappen. Koppelen en opnemen vragen eerst een
+    // verse emoji.list en leggen vast wat er gevonden is; pas daarna komt de actie zelf.
+    case 'emojiKoppel':
+    case 'emojiOpnemen': {
+      const bestaand = await verseEmojiLijst(app.client);
+      if (!bestaand) return 'Slack kon niet bevraagd worden (emoji.list), dus er is niets veranderd. Probeer het zo opnieuw.';
+      const id = String(body.id || '');
+      const staat = emojiGieterijStaat();
+      const oudeNaam = (staat.voorstellen || []).find((v) => v.id === id)?.naam;
+      if (actie === 'emojiKoppel') {
+        const naam = String(body.naam || '').trim().replace(/^:|:$/g, '').toLowerCase();
+        const r = emojigieterij.koppelNaam(staat, id, naam, bestaand);
+        if (!r.ok) return EMOJI_ACTIE_WEIGERING[r.reden] || 'Koppelen mislukt.';
+        writeJSON(EMOJIGIETERIJ_BESTAND, r.staat);
+        logAudit('emojigieterij', `voorstel :${oudeNaam}: gekoppeld aan :${naam}:`);
+        return `Gekoppeld: het voorstel heet nu :${naam}: en staat op gevonden.`;
+      }
+      const r = emojigieterij.neemOp(laadEigenEmoji(), staat, id, body.betekenis, Date.now());
+      if (!r.ok) return EMOJI_ACTIE_WEIGERING[r.reden] || 'Opnemen mislukt.';
+      writeJSON('eigenemoji.json', { lijst: r.eigen });
+      writeJSON(EMOJIGIETERIJ_BESTAND, r.staat);
+      logAudit('emojigieterij', `:${oudeNaam}: opgenomen in de eigen lijst`);
+      return `:${oudeNaam}: staat in de eigen lijst. De Kroket God gebruikt hem voortaan zelf.`;
+    }
+    case 'emojiSchrappen': {
+      const naam = String(body.naam || '');
+      const eigen = laadEigenEmoji();
+      if (!eigen.some((e) => e.naam === naam)) return 'Die emoji staat niet in de eigen lijst.';
+      writeJSON('eigenemoji.json', { lijst: emojigieterij.schrapEigen(eigen, naam) });
+      // Het voorstel gaat terug naar gevonden: de eigenaar kan hem later opnieuw opnemen, met een andere betekenis.
+      const staat = emojiGieterijStaat();
+      if ((staat.voorstellen || []).some((v) => v.naam === naam && v.status === 'opgenomen')) {
+        writeJSON(EMOJIGIETERIJ_BESTAND, { ...staat, voorstellen: staat.voorstellen.map((v) => (v.naam === naam && v.status === 'opgenomen' ? { ...v, status: 'gevonden' } : v)) });
+      }
+      logAudit('emojigieterij', `:${naam}: geschrapt uit de eigen lijst`);
+      return `:${naam}: is geschrapt uit de eigen lijst.`;
     }
     case 'resetCooldowns':
       geminiKeyCooldownTot.clear(); providerCooldownTot.clear(); wisBank();

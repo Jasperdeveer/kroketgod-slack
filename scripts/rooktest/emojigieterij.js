@@ -1,5 +1,6 @@
 // Rooktest Emojigieterij: `/kroketgod emoji <zin>` giet een zin in een Slack-emoji (128×128 GIF op R2),
-// efemeer, 3 punten en één per dag, en pas betaald als de GIF op R2 staat.
+// efemeer, 3 punten en één per dag, en pas betaald als de GIF op R2 staat. Daarna de dashboardkaart (8d-8g):
+// gevonden in Slack, een andere naam koppelen, opnemen in de eigen lijst en weer schrappen.
 // Zie docs/superpowers/specs/2026-12-10-emojigieterij-design.md. Draaien: node scripts/rooktest/emojigieterij.js
 'use strict';
 const fs = require('fs');
@@ -102,6 +103,51 @@ require('./harnas.js')(async (h) => {
   h.ok(h.r2.length === r2Voor + 1 && /U heeft er 1/.test(laatsteAntwoord().text) && h.lees('scores.json').UC === 1, 'saldo-race: opnieuw geteld vóór het boeken, niets afgeschreven');
   h.ok(!h.lees('daglimieten.json').emoji?.UC && h.lees('emojigieterij.json').voorstellen.length === voorstellenVoorRace
     && !/Charlie liet een emoji gieten/.test(JSON.stringify(h.lees('weekgebeurtenissen.json'))), 'saldo-race: geen limiet, geen voorstel, geen weekregel');
+
+  // 8d. Het dashboard: een mens voegde de emoji toe in Slack, de kaart ziet hem, de eigenaar neemt hem op en
+  //     schrapt hem weer. De bot onthoudt emoji.list tien minuten: na elke nieuwe schakel.emoji eerst vergeten.
+  h.schakel.emoji = { ditgaatnaarhr: 'https://x' };
+  h.index.vergeetEmojiLijst();
+  const d = await h.index.emojiGieterijDashboard(h.client);
+  const v = d.voorstellen.find(x => x.naam === 'ditgaatnaarhr');
+  h.ok(v && v.status === 'gevonden', 'dashboard ziet de toegevoegde emoji');
+  h.ok(v && v.door === 'Alfa' && d.voorstellen[0].ts >= d.voorstellen.at(-1).ts && h.lees('emojigieterij.json').voorstellen.find(x => x.id === v.id).status === 'gevonden',
+    'met de bijnaam van de aanvrager, nieuwste eerst, en de status bewaard');
+  const msg = await h.index.voerDashboardActie('emojiOpnemen', { id: v.id, betekenis: 'een ongepaste opmerking, plagerig gemeld' });
+  h.ok(h.lees('eigenemoji.json').lijst[0].naam === 'ditgaatnaarhr', `opgenomen (${msg})`);
+  h.ok((await h.index.emojiGieterijDashboard(h.client)).eigen.some(e => e.naam === 'ditgaatnaarhr'), 'het dashboard toont hem in de eigen lijst');
+  await h.index.voerDashboardActie('emojiSchrappen', { naam: 'ditgaatnaarhr' });
+  h.ok(h.lees('eigenemoji.json').lijst.length === 0, 'weer geschrapt');
+  h.ok(h.lees('emojigieterij.json').voorstellen.find(x => x.id === v.id).status === 'gevonden', 'geschrapt: het voorstel kan opnieuw worden opgenomen');
+  h.ok((h.lees('auditlog.json').items || []).filter(x => x.endpoint === 'emojigieterij').length === 2, 'opnemen en schrappen staan in het audit-log');
+
+  // 8e. Een andere naam koppelen: de mens koos in Slack "vetspat" in plaats van "hetvetspat".
+  const vet = d.voorstellen.find(x => x.naam === 'hetvetspat');
+  h.schakel.emoji = { vetspat: 'https://x' };
+  h.index.vergeetEmojiLijst();
+  const nietDaar = await h.index.voerDashboardActie('emojiKoppel', { id: vet.id, naam: 'bestaatniet' });
+  h.ok(/niet/.test(nietDaar) && h.lees('emojigieterij.json').voorstellen.find(x => x.id === vet.id).naam === 'hetvetspat', `koppelen aan een naam die Slack niet kent: ${nietDaar}`);
+  await h.index.voerDashboardActie('emojiKoppel', { id: vet.id, naam: 'vetspat' });
+  const gekoppeld = h.lees('emojigieterij.json').voorstellen.find(x => x.id === vet.id);
+  h.ok(gekoppeld.naam === 'vetspat' && gekoppeld.status === 'gevonden', 'gekoppeld aan de naam in Slack');
+
+  // 8f. emoji.list kapot: het dashboard laadt toch, en een actie zegt dat Slack niet bereikbaar is.
+  h.schakel.emoji = () => { throw new Error('ratelimited'); };
+  h.index.vergeetEmojiLijst();
+  const d2 = await h.index.emojiGieterijDashboard(h.client);
+  h.ok(d2.slackBereikbaar === false && d2.voorstellen.length > 0, 'dashboard laadt ook zonder emoji.list');
+  const zonderSlack = await h.index.voerDashboardActie('emojiOpnemen', { id: vet.id, betekenis: 'het vet spat' });
+  h.ok(/Slack/.test(zonderSlack) && !h.lees('eigenemoji.json').lijst.length, `opnemen zonder Slack: ${zonderSlack}`);
+
+  // 8g. Een hangende emoji.list houdt /api/stats niet op: hoogstens vier seconden, en twee polls delen één aanroep.
+  let hangt = 0;
+  const hangend = { emoji: { list: () => { hangt++; return new Promise(() => {}); } } };
+  h.index.vergeetEmojiLijst();
+  const begin = Date.now();
+  const [d3] = await Promise.all([h.index.emojiGieterijDashboard(hangend), h.index.emojiGieterijDashboard(hangend)]);
+  const duur = Date.now() - begin;
+  h.ok(d3.slackBereikbaar === false && d3.voorstellen.length > 0 && duur < 6000 && hangt === 1, `hangende emoji.list: na ${duur} ms klaar, één aanroep`);
+  h.index.vergeetEmojiLijst();
 
   // 9. Uitgeschakeld
   h.schrijf('instellingen.json', { ...h.lees('instellingen.json'), emojiGieterij: false });
