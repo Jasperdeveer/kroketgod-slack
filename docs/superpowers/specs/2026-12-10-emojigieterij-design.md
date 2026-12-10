@@ -109,6 +109,8 @@ De bouwer mag per genre details kiezen (precieze kleuren, aantal beelden, tempo)
 
 ### Het genre kiezen
 
+> **Vervangen door de AI-regisseur** (zie "Herziening: de AI-regisseur" onderaan). De eigenaar vond de keuze op trefwoord en volgorde onlogisch. Wat hieronder staat, blijft alleen als vangnet voor als het taalmodel uitvalt.
+
 Puur en deterministisch, zonder LLM:
 
 1. **Trefwoorden** in de genormaliseerde zin wijzen een genre aan. Voorbeelden (de bouwer vult aan): fout, mislukt, kapot, werkt niet → `windows`; hr, nieuws, schandaal, verdacht → `nieuws`; klap, hoek, vecht, ko → `vechtspel`; haat, pech, verloren, punten → `gameover`; casino, gok, geld, jackpot → `neon`; plezier, gezellig, hoera, saai → `wordart`; wat, huh, raar, nou → `koortsdroom`; wie, onbekend, nieuw, camera → `bewaking`; triest, zielig, huil, drama → `soap`; vergadering, meeting, q4, shh, stil → `presentatie`; uur, tijd, cijfers met een dubbele punt, hihi → `paint`; meen, echt, serieus, nie → `zonnestraal`.
@@ -223,3 +225,51 @@ Het genre kiezen met een klein LLM is ook overwogen. De keten zit vaak tegen zij
 
 - Live draait `rottekroket` plus één ongecommitte regel uit de hoofdcheckout van de eigenaar (de profielprompt-substring van 8000). Die regel moet bij een deploy mee.
 - De harnas-klokfix voor de rooktests (ad81f4b) zit niet in `rottekroket`. Zie de notitie `rooktests-testklok.md` in de gedeelde notitiemap.
+
+## Herziening: de AI-regisseur (10 december 2026)
+
+### Waarom
+De eigenaar zag de eerste emoji en vond de stijlkeuze onlogisch. "Het vet spat" werd een Windows-foutmelding. Zijn wens: de stijl moet bij het thema van de zin passen, er mogen nieuwe stijlen bij komen, alles moet kunnen en hij wil elke keer weer verrast worden. Fouten mogen er niet in zitten. Hij koos de **AI-regisseur**, boven een AI-plaatje per zin en boven een mix van die twee.
+
+### Hoe het werkt
+1. Na het toetsen van de zin (en vóór het tekenen) vraagt de Kroket God een taalmodel om een **scène** die bij het thema van de zin past. Het model krijgt de zin, de bouwdoos en de laatste acht scènes, zodat het zich niet herhaalt. De opdracht is: verras, kies een onverwachte maar passende invalshoek, en blijf in memestijl.
+2. Het model antwoordt met JSON in een vast schema. Elk veld is een keuze uit een vaste lijst, behalve twee: `idee` (één zin uitleg, alleen voor het dashboard) en `grapTekst` (hoogstens één kort woord in beeld).
+3. Een pure module controleert elk veld. Een onbekende waarde gaat naar een veilige standaard en niet naar een fout. Een `grapTekst` met een ledennaam, opmaak of verboden tekens valt weg.
+4. De tekenaar maakt de scène: de zin woord voor woord in het gekozen woordeffect, dan de grap, dan een slotbeeld, in een eindeloze lus van 128×128.
+5. Het model zelf kiest wat bij de zin past. Kleine details krijgen elke keer een nieuw toeval (een zaad uit de zin plus een willekeurig getal). Dezelfde zin twee keer geeft dus twee verschillende emoji.
+
+### De bouwdoos
+- **Complete stijlen**: de twaalf genres uit de tabel hierboven. Het model kiest er een als die precies past, zoals breaking news bij "dit gaat naar HR".
+- **Vrije scène**: het model stelt zelf samen:
+  - een achtergrond (onder meer effen, verloop, zonnestraal, tunnel, sterren, tv-ruis, vaporwave-raster, regen, confetti, vlammen, golven, ruitjes, dia, nieuwsstudio, met twee kleuren);
+  - een letter (uit `fonts/`);
+  - tekst- en randkleur;
+  - een woordeffect (pop, stuiter, wiebel, typemachine, glitch, neon, druip, zoom, schud, golf);
+  - hoogstens drie figuren met plek en beweging;
+  - of de kroket meedoet en met welk gezicht;
+  - een grap voor het einde (onder meer laserogen, explosie, regen van een figuur, inzoomen, stempel, K.O., wegvliegen, omvallen, flits).
+- **Figuren**: elke emoji uit Microsofts Fluent-set, plat ontwerp (MIT), dezelfde familie als de figuren in de originele set. Het model noemt een figuur met het emoji-teken zelf, bijvoorbeeld 🔥 of 💸. Een teken zonder bestand valt weg.
+- De bouwdoos mag groeien: een nieuwe achtergrond, effect of grap is één object erbij. De validatie en de fuzztest pakken die vanzelf op.
+
+### Geen fouten
+- **Leesbaarheid.** Tekst en achtergrond moeten genoeg contrast hebben. Lukt dat niet met de kleuren van het model, dan wordt de tekst wit of zwart met een dikke rand.
+- **Taalmodel valt uit.** Bij een time-out (20 s) of onbruikbare JSON neemt een lokale regisseur het over. Die kiest een thema uit de trefwoorden en stelt met het toeval een vrije scène samen. Er komt altijd een emoji.
+- **Tekenen mislukt.** Faalt het tekenen of is de GIF te groot of te lang, dan volgt één nieuwe poging met een complete stijl. Pas als ook die faalt, komt de foutmelding, zonder kosten.
+- **Fuzztest.** Een test tekent honderden willekeurige scènes en eist van elke GIF: 128×128, eindeloze lus, onder 125 KB, korter dan 10 s, en elk woord in beeld.
+- **Prompt-injectie.** De zin gaat omheind als onvertrouwde data naar het model. Het antwoord is alleen JSON uit vaste lijsten, dus een kwaadaardige zin kan hoogstens een vreemde scène opleveren.
+- **Wachten.** Het lid krijgt meteen een efemeer "de Kroket God stookt het vet op…". Het taalmodel en het tekenen samen duren tot een halve minuut.
+
+### Wat er verandert aan het eerdere ontwerp
+- De trefwoorden- en volgordekeuze is nu alleen het vangnet.
+- Elk voorstel bewaart ook `idee` en de scène. Het dashboard toont het idee onder de zin.
+- Per emoji is er één taalmodelaanroep (hoogstens één per lid per dag), op het niveau `slim` via `_draaiModellen`, met `valideer` zoals bij de Meme van de Dag.
+- Nieuwe bestanden:
+  - `lib/regisseur.js`: schema, prompt, controle, lokale regisseur; puur en getest;
+  - `lib/scenebeeld.js`: de vrije scène tekenen, met de hulpjes van `lib/memebeeld.js`;
+  - `lib/fluent.js` met de map `assets/fluent/`: de platte Fluent-SVG's met licentie en een index van teken naar bestand;
+  - `deploy.sh` kopieert die map mee.
+
+### Klaar betekent (aanvulling)
+- De fuzztest is groen: elke willekeurige scène levert een geldige emoji.
+- De rooktest dekt drie gevallen met een nep-taalmodel: een goede scène, onzin-JSON (de lokale regisseur neemt over) en een time-out.
+- Een contactvel van twintig echte zinnen door de echte keten laat zien dat de stijl bij het thema past. De eigenaar ziet dat vel.
