@@ -23,6 +23,9 @@ emoji komt in de draad, en na een herstart halen we de meme in tot 17:00.
 - Eén per dag: de dag wordt eerst geclaimd (`bezig` in `meme.json`), daarna pas getekend. Elke latere
   start ziet de claim. Een mislukte dag probeert de klok niet opnieuw; de dashboardknop mag dat wel.
   Blijft een claim door een crash op `bezig` staan, dan mag de knop hem na 15 minuten overnemen.
+- Drempel en weekmaximum (aanvulling van dezelfde dag, zie `2026-12-10-meme-drempel-design.md`): een
+  keurmeester geeft elke meme een cijfer; de klok post alleen bij minstens de drempel
+  (`memeDrempel`: soepel 6, normaal 7, streng 8) en hooguit `memePerWeek` keer per week (1, 2, 3 of 5).
 
 ## Bron
 

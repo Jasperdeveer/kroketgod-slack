@@ -11134,9 +11134,27 @@ async function vraagMemeKeuze(kandidaten, staat, { poging, uitgesloten, afgeweze
   return lees(rauw);
 }
 
+// De keurmeester: een cijfer van 1 tot 10 voor hoe grappig de meme is, of null als dat niet lukt.
+async function keurMeme(keuze) {
+  const { systeem, vraag } = meme.keurmeesterVraag(keuze);
+  try {
+    const rauw = await _draaiModellen([{ role: 'system', content: systeem }, { role: 'user', content: vraag }], 300, 'slim', {
+      keurKarakter: false, fallback: null, temperatuur: 0.2, deadlineMs: 30_000,
+      valideer: (t) => !!meme.leesCijfer(t),
+    });
+    return meme.leesCijfer(rauw);
+  } catch (err) {
+    console.warn('⚠️ Meme van de Dag: keurmeester faalde:', err?.message || err);
+    return null;
+  }
+}
+
 // Het eigenlijke werk, na de claim. Geeft het record terug dat in meme.json komt.
-async function maakEnPlaatsMeme(client, { nu, dag, modus, staat }) {
+// drempel: het minimale cijfer van de keurmeester. Alleen de klok (cron, inhaal) houdt zich eraan;
+// de knop en de proef plaatsen altijd en krijgen het cijfer erbij.
+async function maakEnPlaatsMeme(client, { nu, dag, modus, staat, drempel = meme.DREMPELS.normaal }) {
   const proef = modus === 'proef';
+  const streng = modus === 'cron' || modus === 'inhaal';
   const { van, tot } = meme.bronVenster(dag, nu);
   const entries = entriesTussen({ van, tot, soort: 'lid', max: 2000 });
   if (entries.length < meme.STIL_DREMPEL) {
@@ -11153,6 +11171,8 @@ async function maakEnPlaatsMeme(client, { nu, dag, modus, staat }) {
   const uitgesloten = new Set(staat.recent.map((r) => r.bron));
   const afgekeurd = [];
   let keuze = null;
+  let oordeel = null;
+  let beste = null; // het hoogste cijfer van wat te flauw was
   for (const poging of [1, 2]) {
     let k;
     try { k = await vraagMemeKeuze(kandidaten, staat, { poging, uitgesloten, afgewezen: afgekeurd }); }
@@ -11165,10 +11185,30 @@ async function maakEnPlaatsMeme(client, { nu, dag, modus, staat }) {
     if (dubbel) { afgekeurd.push(dubbel); uitgesloten.add(k.sleutel); continue; }
     const vraag = meme.veiligheidsVraag(k);
     // Vangnet 'ja': kan de keuring niet draaien, dan liever geen meme.
-    const oordeel = await classificeer(vraag.systeem, vraag.vraag, { klassen: ['ja', 'nee'], vangnet: 'ja', maxTokens: 5 });
-    if (oordeel !== 'nee') { afgekeurd.push('tweede keuring vond hem ongepast'); uitgesloten.add(k.sleutel); continue; }
+    const veilig = await classificeer(vraag.systeem, vraag.vraag, { klassen: ['ja', 'nee'], vangnet: 'ja', maxTokens: 5 });
+    if (veilig !== 'nee') { afgekeurd.push('tweede keuring vond hem ongepast'); uitgesloten.add(k.sleutel); continue; }
+    const cijfer = await keurMeme(k);
+    if (streng && !cijfer) {
+      // Bij twijfel niet posten.
+      return { ok: false, status: 'overgeslagen', reden: 'keurmeester gaf geen cijfer', drempel, berichten: entries.length, klaar: Date.now(), modus };
+    }
+    if (streng && cijfer.cijfer < drempel) {
+      // Alleen het cijfer: de uitleg van de keurmeester is modeltekst en komt niet ongefenced in de keuzeprompt.
+      afgekeurd.push(`te flauw (cijfer ${cijfer.cijfer}, drempel ${drempel})`);
+      uitgesloten.add(k.sleutel);
+      beste = Math.max(beste ?? 0, cijfer.cijfer);
+      continue;
+    }
     keuze = k;
+    oordeel = cijfer;
     break;
+  }
+  if (!keuze && beste !== null) {
+    // Ging de herkansing om een andere reden mis, dan staat die er ook bij.
+    const anders = afgekeurd.filter((r) => !r.startsWith('te flauw'));
+    const reden = `te flauw (beste cijfer ${beste}, drempel ${drempel})${anders.length ? `; daarna: ${anders.join('; ')}` : ''}`;
+    return { ok: false, status: 'overgeslagen', reden, cijfer: beste, drempel,
+      berichten: entries.length, klaar: Date.now(), modus };
   }
   if (!keuze) throw new Error(`geen bruikbare keuze: ${afgekeurd.join('; ')}`);
 
@@ -11188,7 +11228,9 @@ async function maakEnPlaatsMeme(client, { nu, dag, modus, staat }) {
   const kanaal = proef ? [...TEST_KANAAL_IDS][0] : KANAAL();
   if (!kanaal) throw new Error(proef ? 'geen testkanaal bekend' : 'geen kanaal ingesteld');
   const filename = `meme-van-de-dag-${dag}.gif`;
-  const tekst = meme.bouwCaption(keuze.caption, keuze.spreker) + (proef ? '\n_(proef: alleen in het testkanaal)_' : '');
+  const proefNoot = !oordeel ? 'geen cijfer'
+    : `cijfer ${oordeel.cijfer}/10: bij drempel ${drempel} ${oordeel.cijfer >= drempel ? 'wel' : 'niet'} geplaatst`;
+  const tekst = meme.bouwCaption(keuze.caption, keuze.spreker) + (proef ? `\n_(proef: alleen in het testkanaal · ${proefNoot})_` : '');
   const hoofd = await plaatsMemeBestand(client, { kanaal, buf: kanaalGif.buf, filename, tekst });
   const ts = hoofd.ts || await zoekMemeBericht(client, kanaal, { sinds: hoofd.sinds, fileId: hoofd.fileId, filename });
 
@@ -11214,6 +11256,7 @@ async function maakEnPlaatsMeme(client, { nu, dag, modus, staat }) {
     ok: true, status: 'geplaatst', klaar: Date.now(), modus, ts: ts || null, fileId: hoofd.fileId || null,
     bron: keuze.sleutel, spreker: keuze.spreker, citaat: keuze.citaat, moment: keuze.moment, waarom: keuze.waarom,
     genre, woorden: keuze.woorden, caption: keuze.caption,
+    cijfer: oordeel?.cijfer ?? null, keurWaarom: oordeel?.waarom || null, drempel,
     bytes: kanaalInfo.bytes, beelden: kanaalInfo.beelden, duurMs: kanaalInfo.duurMs,
     emojiNaam, emojiBytes: emojiInfo.bytes, emojiFout, berichten: entries.length, kandidaten: kandidaten.length, fout: null,
   };
@@ -11226,7 +11269,16 @@ async function memeVanDeDag(client, { nu = Date.now(), modus = 'cron' } = {}) {
   const besluit = meme.magMaken({
     nu, staat, modus, aan: !!instelling('memeVanDeDag'),
     feestdag: isFeestdagOp(amsDelen(nu).dag), magPosten: mogAutonoomPosten(nu, { weekendTelt: false }),
+    perWeek: Number(instelling('memePerWeek')) || 5,
   });
+  if (!besluit.ok && besluit.vastleggen) {
+    // Het weekmaximum: de dag geldt als overgeslagen, zodat het dashboard het laat zien en een
+    // herstart hem niet opnieuw probeert.
+    memeBewaar(meme.legVast(staat, besluit.dag, { status: 'overgeslagen', reden: besluit.reden, klaar: Date.now(), modus }));
+    logAudit('meme', `overgeslagen (${modus}): ${besluit.reden}`);
+    console.log(`🖼️ Meme van de Dag (${modus}): overgeslagen — ${besluit.reden}.`);
+    return besluit;
+  }
   if (!besluit.ok) {
     if (modus !== 'inhaal') console.log(`🖼️ Meme van de Dag (${modus}): niet nu — ${besluit.reden}.`);
     return besluit;
@@ -11238,7 +11290,7 @@ async function memeVanDeDag(client, { nu = Date.now(), modus = 'cron' } = {}) {
     // Eerst claimen, zonder await ervoor: een tweede start (herstart, dubbele klik) ziet 'bezig'.
     // Een nieuwe poging na een mislukte of stille dag begint met een leeg record.
     if (!proef) memeBewaar(meme.legVast({ ...staat, dagen: { ...staat.dagen, [dag]: {} } }, dag, { status: 'bezig', sinds: nu, modus }));
-    const uitkomst = await maakEnPlaatsMeme(client, { nu, dag, modus, staat });
+    const uitkomst = await maakEnPlaatsMeme(client, { nu, dag, modus, staat, drempel: meme.drempelCijfer(instelling('memeDrempel')) });
     if (proef) memeBewaar({ ...memeStaat(), proef: { dag, ...uitkomst } });
     else memeBewaar(meme.legVast(memeStaat(), dag, uitkomst));
     if (uitkomst.status === 'overgeslagen') logAudit('meme', `overgeslagen (${modus}): ${uitkomst.reden}`);
@@ -11265,15 +11317,18 @@ function memeDashboard() {
     genre: r.genre || null, genreNaam: r.genre ? memebeeld.GENRES[r.genre]?.naam || r.genre : null,
     woorden: r.woorden || null, caption: r.caption || null, spreker: r.spreker || null,
     bytes: r.bytes || null, emojiBytes: r.emojiBytes || null, emojiNaam: r.emojiNaam || null, emojiFout: r.emojiFout || null,
-    berichten: r.berichten ?? null,
+    berichten: r.berichten ?? null, cijfer: r.cijfer ?? null, drempel: r.drempel ?? null, keurWaarom: r.keurWaarom || null,
   };
   const laatste = dagen.at(-1);
+  const drempel = instelling('memeDrempel');
   return {
     aan: !!instelling('memeVanDeDag'),
+    drempel, drempelCijfer: meme.drempelCijfer(drempel), perWeek: Number(instelling('memePerWeek')) || 5,
+    dezeWeek: meme.geplaatstInWeek(staat, amsDelen(Date.now()).dag),
     bezig: _memeBezig,
     laatste: laatste ? kaart({ dag: laatste, ...staat.dagen[laatste] }) : null,
     proef: staat.proef ? kaart(staat.proef) : null,
-    week: dagen.slice(-7).reverse().map((d) => ({ dag: d, status: staat.dagen[d].status, genre: staat.dagen[d].genre || null })),
+    week: dagen.slice(-7).reverse().map((d) => ({ dag: d, status: staat.dagen[d].status, genre: staat.dagen[d].genre || null, cijfer: staat.dagen[d].cijfer ?? null })),
   };
 }
 

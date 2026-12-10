@@ -5,6 +5,8 @@
 // - Inhalen bij de opstart: tussen 15:30 en 17:00 wel, ervoor en erna niet.
 // - Een upload die eenmaal faalt: de herkansing plaatst hem, zonder dubbele meme. Faalt hij twee
 //   keer, of keurt de tweede keuring hem af: geen meme, wel een fout in meme.json en het auditlog.
+// - De keurmeester: onder de drempel (ook na een herkansing) of zonder cijfer slaat de klok de dag
+//   over. Het weekmaximum houdt de klok en het inhalen tegen, niet de knop; de proef toont het cijfer.
 // Groq is hier nep (een eigen global fetch, die groq-sdk bij het laden van index.js overneemt).
 'use strict';
 
@@ -13,6 +15,9 @@ const fs = require('fs');
 
 const verzoeken = []; // { systeem, vraag } per nep-Groq-aanroep
 let veiligAntwoord = 'NEE';
+let veiligRij = [];      // als hij niet leeg is: per keuring het volgende antwoord
+let keurCijfer = 8;      // wat de nep-keurmeester geeft
+let keurOnzin = false;   // true: de keurmeester antwoordt zonder JSON
 // Per dag een eigen moment, zodat de herhalingscontrole niet in de weg zit.
 const MOMENTEN = {
   koffiezetapparaat: 'DIT WAS GEEN KOFFIE',
@@ -21,6 +26,8 @@ const MOMENTEN = {
   parkeerplaats: 'WIE STAAT ER NOU',
   kerstmuts: 'DE MUTS BLIJFT OP',
   vergaderzaal: 'TOCH WEER BEZET',
+  lift: 'DE LIFT HAAT ONS',
+  fietsenstalling: 'MIJN FIETS IS WEG',
 };
 
 function memeAntwoord(vraag) {
@@ -46,8 +53,9 @@ globalThis.fetch = async (url, opts = {}) => {
   const systeem = body.messages?.find((m) => m.role === 'system')?.content || '';
   const vraag = body.messages?.filter((m) => m.role === 'user').map((m) => m.content).join('\n') || '';
   verzoeken.push({ systeem, vraag });
-  const inhoud = /meme-redacteur/.test(systeem) ? memeAntwoord(vraag)
-    : /Is deze meme kwetsend of ongepast\?/.test(vraag) ? veiligAntwoord
+  const inhoud = /keurmeester/.test(systeem) ? (keurOnzin ? 'geen idee eigenlijk' : JSON.stringify({ cijfer: keurCijfer, waarom: 'KEURTEKST uit het model' }))
+    : /meme-redacteur/.test(systeem) ? memeAntwoord(vraag)
+    : /Is deze meme kwetsend of ongepast\?/.test(vraag) ? (veiligRij.length ? veiligRij.shift() : veiligAntwoord)
       : 'Zo spreekt de Kroket God: genoteerd, en vergeten.';
   return new Response(JSON.stringify({
     id: 'nep', object: 'chat.completion', created: 0, model: body.model,
@@ -56,11 +64,12 @@ globalThis.fetch = async (url, opts = {}) => {
   }), { status: 200, headers: { 'content-type': 'application/json' } });
 };
 
+process.env.TEST_CHANNEL_IDS = 'CTEST'; // voor de proef
 require('./harnas.js')(async (h) => {
   const { amsMoment } = require('../../lib/rottekroket.js');
   const { gifInfo } = require('../../lib/memebeeld.js');
   const uitMap = process.env.MEME_UIT || null; // zet dit om de GIF's na afloop te bekijken
-  h.schrijf('instellingen.json', { stilModus: false, weekendRust: true, alleenTestkanaal: false, memeVanDeDag: true });
+  h.schrijf('instellingen.json', { stilModus: false, weekendRust: true, alleenTestkanaal: false, memeVanDeDag: true, memePerWeek: 5 });
   const leden = { UA: 'Alfa', UB: 'Bravo', UC: 'Charlie', UD: 'Delta', UE: 'Echo', UF: 'Foxtrot' };
   const ids = Object.keys(leden);
   // Een dag vol berichten: `aantal` stuks tussen 09:00 en 15:00, met het moment van de dag erin.
@@ -111,6 +120,8 @@ require('./harnas.js')(async (h) => {
   h.ok(keuzePrompt && keuzePrompt.systeem.length + keuzePrompt.vraag.length < 16_000, `korte prompt (${keuzePrompt ? keuzePrompt.systeem.length + keuzePrompt.vraag.length : '?'} tekens)`);
   h.ok(verzoeken.slice(voor).some((v) => /Is deze meme kwetsend of ongepast\?/.test(v.vraag)), 'de tweede keuring draaide');
   h.ok(memeVan(MA)?.status === 'geplaatst' && memeVan(MA)?.genre, `meme.json: geplaatst, genre ${memeVan(MA)?.genre}`);
+  h.ok(verzoeken.slice(voor).some((v) => /keurmeester/.test(v.systeem) && /DIT WAS GEEN KOFFIE/.test(v.vraag)), 'de keurmeester keek naar de meme');
+  h.ok(memeVan(MA)?.cijfer === 8 && memeVan(MA)?.drempel === 7, `meme.json: cijfer ${memeVan(MA)?.cijfer}, drempel ${memeVan(MA)?.drempel}`);
   h.uploads.forEach(bewaar);
 
   // 2. Opnieuw starten op dezelfde dag: geen tweede meme.
@@ -188,9 +199,74 @@ require('./harnas.js')(async (h) => {
   h.ok(keuzes.length >= 2 && /Je vorige voorstel ging niet door \(tweede keuring/.test(keuzes.at(-1).vraag), 'en hoorde waarom het eerste voorstel niet doorging');
   h.ok(h.uploads.length === 6, 'afgekeurd: geen uploads');
 
-  // 9. Het dashboard ziet de laatste dag en de week.
+  // 9. Te flauw: twee keer een 5 bij drempel 7, dus overgeslagen, zonder upload.
+  const DI2 = '2026-11-24'; // al gevuld (parkeerplaats) bij de test met de instelling uit
+  keurCijfer = 5;
+  const voorFlauw = verzoeken.length;
+  const flauw = await meme(DI2, 15, 30);
+  keurCijfer = 8;
+  h.ok(!flauw.ok && memeVan(DI2)?.status === 'overgeslagen' && /te flauw \(beste cijfer 5, drempel 7\)/.test(memeVan(DI2)?.reden || ''), `te flauw: ${memeVan(DI2)?.status} (${memeVan(DI2)?.reden})`);
+  h.ok(memeVan(DI2)?.cijfer === 5, 'het beste cijfer staat in meme.json');
+  const keuringen = verzoeken.slice(voorFlauw).filter((v) => /keurmeester/.test(v.systeem));
+  const keuzes2 = verzoeken.slice(voorFlauw).filter((v) => /meme-redacteur/.test(v.systeem));
+  h.ok(keuringen.length === 2 && keuzes2.length === 2, `twee keer gekeurd (${keuringen.length}), twee keuzes (${keuzes2.length})`);
+  h.ok(/te flauw \(cijfer 5, drempel 7\)/.test(keuzes2.at(-1)?.vraag || ''), 'de herkansing hoorde dat de vorige te flauw was');
+  h.ok(!/KEURTEKST/.test(keuzes2.at(-1)?.vraag || ''), 'de woorden van de keurmeester komen niet ongefenced in de keuzeprompt');
+  h.ok(h.uploads.length === 6, 'te flauw: geen uploads');
+  h.ok((h.lees('auditlog.json').items || []).some((a) => a.endpoint === 'meme' && /overgeslagen.*te flauw/.test(a.samenvatting)), 'te flauw staat in het auditlog');
+
+  // 10. De keurmeester geeft geen cijfer: bij twijfel niet posten.
+  const WO2 = '2026-11-25';
+  vulDag(WO2, 10, 'kerstmuts');
+  keurOnzin = true;
+  const onzin = await meme(WO2, 15, 30);
+  keurOnzin = false;
+  h.ok(!onzin.ok && memeVan(WO2)?.status === 'overgeslagen' && /geen cijfer/.test(memeVan(WO2)?.reden || ''), `keurmeester zonder cijfer: ${memeVan(WO2)?.status} (${memeVan(WO2)?.reden})`);
+  h.ok(h.uploads.length === 6, 'zonder cijfer: geen uploads');
+
+  // 11. Een goede donderdag, daarna maximaal één per week: vrijdag slaat de klok over.
+  const DO2 = '2026-11-26';
+  vulDag(DO2, 10, 'vergaderzaal');
+  const goed = await meme(DO2, 15, 30);
+  h.ok(goed.ok && memeVan(DO2)?.status === 'geplaatst' && memeVan(DO2)?.cijfer === 8 && h.uploads.length === 8, `donderdag cijfer 8: geplaatst (${h.uploads.length} uploads)`);
+  h.index.saveInstellingen({ memePerWeek: 1 });
+  const VR2 = '2026-11-27';
+  vulDag(VR2, 10, 'lift');
+  const voorMax = verzoeken.length;
+  const vol = await meme(VR2, 15, 30);
+  h.ok(!vol.ok && vol.reden === 'weekmaximum (1 van 1)' && memeVan(VR2)?.status === 'overgeslagen' && memeVan(VR2)?.reden === 'weekmaximum (1 van 1)', `weekmaximum: ${vol.reden}, meme.json ${memeVan(VR2)?.status}`);
+  h.ok(verzoeken.length === voorMax, 'weekmaximum: geen enkele modelaanroep');
+  const volInhaal = await meme(VR2, 16, 0, 'inhaal');
+  h.ok(!volInhaal.ok && volInhaal.reden === 'al overgeslagen', `inhalen na het weekmaximum: ${volInhaal.reden}`);
+
+  // 12. De proef plaatst altijd en zegt wat het cijfer zou doen; de knop negeert drempel en maximum.
+  keurCijfer = 5;
+  const proef = await meme(VR2, 15, 40, 'proef');
+  const proefUpload = h.uploads.find((u) => u.kanaal === 'CTEST' && !u.thread);
+  h.ok(proef.ok && proefUpload && /cijfer 5\/10: bij drempel 7 niet geplaatst/.test(proefUpload.tekst), `proef: ${proef.status} (${proefUpload?.tekst?.split('\n').at(-1)})`);
+  h.ok(memeVan(VR2)?.status === 'overgeslagen', 'de proef verandert de dag niet');
+  keurCijfer = 3;
+  const knop = await meme(VR2, 15, 45, 'handmatig');
+  keurCijfer = 8;
+  h.ok(knop.ok && memeVan(VR2)?.status === 'geplaatst' && memeVan(VR2)?.cijfer === 3, `knop bij weekmaximum en cijfer 3: ${memeVan(VR2)?.status}, cijfer ${memeVan(VR2)?.cijfer}`);
+  h.index.saveInstellingen({ memePerWeek: 3 });
+
+  // 13. Het dashboard ziet de laatste dag, de week, het cijfer en de instellingen.
   const data = await h.index.bouwDashboardData();
   if (uitMap) fs.writeFileSync(path.join(uitMap, 'dashboard.json'), JSON.stringify(data));
-  h.ok(data.meme && data.meme.aan === true && data.meme.laatste?.dag === MA2 && data.meme.week.length >= 5, `dashboard: laatste ${data.meme?.laatste?.dag}, ${data.meme?.week?.length} dagen`);
+  h.ok(data.meme && data.meme.aan === true && data.meme.laatste?.dag === VR2 && data.meme.week.length >= 5, `dashboard: laatste ${data.meme?.laatste?.dag}, ${data.meme?.week?.length} dagen`);
+  h.ok(data.meme.laatste?.cijfer === 3 && data.meme.drempel === 'normaal' && data.meme.drempelCijfer === 7 && data.meme.perWeek === 3 && typeof data.meme.dezeWeek === 'number', `dashboard: cijfer ${data.meme.laatste?.cijfer}, drempel ${data.meme.drempel}, ${data.meme.perWeek} per week`);
+  h.ok(data.meme.week.some((w) => w.dag === DI2 && w.cijfer === 5), 'de weeklijst toont het cijfer');
   h.ok(h.index.CRON_LABELS['30 15 * * 1-5']?.label === 'Meme van de Dag', 'de cron staat in de takenlijst (en is over te slaan)');
+
+  // 14. Eerst te flauw, daarna keurt de tweede keuring de herkansing af: de reden noemt allebei.
+  const MA3 = '2026-11-30';
+  vulDag(MA3, 10, 'fietsenstalling');
+  keurCijfer = 5;
+  veiligRij = ['NEE', 'JA'];
+  const gemengd = await meme(MA3, 15, 30);
+  keurCijfer = 8;
+  veiligRij = [];
+  const rg = memeVan(MA3)?.reden || '';
+  h.ok(!gemengd.ok && memeVan(MA3)?.status === 'overgeslagen' && /te flauw \(beste cijfer 5, drempel 7\)/.test(rg) && /tweede keuring/.test(rg), `te flauw en daarna afgekeurd: ${rg}`);
 });
