@@ -7,6 +7,34 @@ const fs = require('fs');
 const path = require('path');
 const { gifInfo } = require('../../lib/memebeeld.js');
 
+// Het taalmodel is nep: groq-sdk neemt bij het laden van index.js deze global fetch over. `model` bepaalt
+// wat de regisseur te horen krijgt; 'hang' antwoordt nooit (de deadline moet dan afkappen).
+const model = { antwoord: null, verzoeken: [] };
+const stijlScene = (idee = 'De kroket als beveiliger van het vetbad') => JSON.stringify({ soort: 'stijl', stijl: 'neon', idee });
+const bouwScene = (idee = 'De kroket als belastinginspecteur die bonnetjes afkeurt') => JSON.stringify({
+  soort: 'scene', idee, achtergrond: { soort: 'ruitjes', kleur1: '#1d3b8f', kleur2: '#0b5394' }, letter: 'anton', tekstKleur: '#ffe600',
+  randKleur: '#000000', effect: 'schud', figuren: [{ teken: '🧾', plek: 'rondom', beweging: 'val' }], kroket: { mee: true, gezicht: 'gemeen' },
+  grap: { soort: 'stempel' }, grapTekst: 'AFGEKEURD' });
+model.antwoord = () => stijlScene();
+globalThis.fetch = async (url, opts = {}) => {
+  if (!String(url?.url ?? url).startsWith('http://127.0.0.1:9')) throw new Error('geen netwerk in de rooktest');
+  const body = JSON.parse(opts.body || '{}');
+  const systeem = body.messages?.find((m) => m.role === 'system')?.content || '';
+  const vraag = body.messages?.filter((m) => m.role === 'user').map((m) => m.content).join('\n') || '';
+  if (!/regisseur van de Emojigieterij/.test(systeem)) throw new Error('onverwachte modelvraag in de emoji-rooktest');
+  model.verzoeken.push({ systeem, vraag });
+  const inhoud = model.antwoord(vraag);
+  if (inhoud === 'hang') { // zoals een echte fetch: pas klaar als de provider-timeout hem afbreekt
+    return new Promise((_, nee) => {
+      const breek = () => nee(Object.assign(new Error('afgebroken'), { name: 'AbortError' }));
+      if (opts.signal?.aborted) breek(); else opts.signal?.addEventListener('abort', breek);
+    });
+  }
+  return new Response(JSON.stringify({ id: 'nep', object: 'chat.completion', created: 0, model: body.model,
+    choices: [{ index: 0, message: { role: 'assistant', content: inhoud }, finish_reason: 'stop' }],
+    usage: { prompt_tokens: 10, completion_tokens: 10, total_tokens: 20 } }), { status: 200, headers: { 'content-type': 'application/json' } });
+};
+
 require('./harnas.js')(async (h) => {
   const laatsteAntwoord = () => h.antwoorden.at(-1);
   h.schrijf('instellingen.json', { weekendRust: false }); // ook op zaterdag en zondag te draaien
@@ -157,6 +185,85 @@ require('./harnas.js')(async (h) => {
   const duur = Date.now() - begin;
   h.ok(d3.slackBereikbaar === false && d3.voorstellen.length > 0 && duur < 6000 && hangt === 1, `hangende emoji.list: na ${duur} ms klaar, één aanroep`);
   h.index.vergeetEmojiLijst();
+
+  // 10. De regisseur. Elk geval krijgt een vers lid met 20 punten; de limiet wordt per geval gewist.
+  const vers = (u) => { h.schrijf('daglimieten.json', {}); h.schrijf('scores.json', { ...h.lees('scores.json'), [u]: 20 }); return u; };
+  const voorstelVan = (u) => h.lees('emojigieterij.json').voorstellen.filter((x) => x.userId === u).at(-1);
+  const haken = h.index.emojiHaken;
+  h.schakel.emoji = {}; h.index.vergeetEmojiLijst();
+  const heeftScenebeeld = fs.existsSync(path.join(__dirname, '../../lib/scenebeeld.js'));
+
+  // (a) een goede stijl-scène van het model: emoji, idee in het voorstel, dashboard toont het
+  let u = vers('UA'); model.antwoord = () => stijlScene('Kroket bewaakt de frituur'); model.verzoeken.length = 0;
+  await h.commando(u, 'emoji regie eerste');
+  let v10 = voorstelVan(u);
+  h.ok((laatsteAntwoord().blocks || []).some((b) => b.type === 'image') && h.lees('scores.json').UA === 17, '(a) goede scène: emoji gemaakt, 3 punten eraf');
+  h.ok(v10 && v10.idee === 'Kroket bewaakt de frituur' && v10.genre === 'neon', `(a) voorstel heeft het idee en de stijl (${v10 && v10.genre})`);
+  let dash = (await h.index.emojiGieterijDashboard(h.client)).voorstellen.find((x) => x.id === v10.id);
+  h.ok(dash && dash.idee === 'Kroket bewaakt de frituur' && dash.soort === 'stijl', '(a)/(j) dashboard toont idee en soort stijl');
+  h.ok(model.verzoeken.length === 1, '(a) één modelaanroep per emoji');
+
+  // (a2) een bouwscène: gemaakt door lib/scenebeeld.js (Task 10)
+  u = vers('UB'); model.antwoord = () => bouwScene();
+  await h.commando(u, 'emoji bonnetjes afkeuren');
+  v10 = voorstelVan(u);
+  h.ok(heeftScenebeeld && (laatsteAntwoord().blocks || []).some((b) => b.type === 'image') && v10.genre === 'scene' && v10.idee === 'De kroket als belastinginspecteur die bonnetjes afkeurt',
+    `(a2) bouwscène via scenebeeld, genre 'scene' (scenebeeld aanwezig: ${heeftScenebeeld}, genre ${v10 && v10.genre})`);
+  dash = (await h.index.emojiGieterijDashboard(h.client)).voorstellen.find((x) => x.id === v10.id);
+  h.ok(dash && dash.soort === 'scène', '(a2)/(j) dashboard toont soort scène');
+
+  // (b) onzin van het model: de lokale regisseur neemt over, toch een emoji, precies 3 punten
+  u = vers('UC'); model.antwoord = () => 'dit is helemaal geen JSON, sorry'; 
+  await h.commando(u, 'emoji onzin vanuit het model');
+  h.ok((laatsteAntwoord().blocks || []).some((b) => b.type === 'image') && h.lees('scores.json').UC === 17, '(b) onzin: lokale regisseur, toch een emoji, precies 3 punten');
+  v10 = voorstelVan(u);
+  h.ok(v10 && /^Lokale regie/.test(v10.idee || ''), `(b) het idee komt van de lokale regie: ${v10 && v10.idee}`);
+
+  // (c) het model hangt: binnen de deadline (testhaak, 400 ms) neemt de lokale regisseur over
+  u = vers('UD'); model.antwoord = () => 'hang'; haken.regieDeadlineMs = 400;
+  const t0 = Date.now();
+  await h.commando(u, 'emoji model hangt');
+  const duurC = Date.now() - t0;
+  haken.regieDeadlineMs = 20_000;
+  h.ok((laatsteAntwoord().blocks || []).some((b) => b.type === 'image') && h.lees('scores.json').UD === 17 && duurC < 3000, `(c) hangend model: lokale regie na ${duurC} ms, 3 punten`);
+
+  // (d) het tekenen van de scène gooit (testhaak): de tweede poging met een complete stijl slaagt
+  u = vers('UE'); model.antwoord = () => bouwScene('Scène die niet getekend kan worden'); haken.tekenFout = 1;
+  await h.commando(u, 'emoji tekenen faalt');
+  v10 = voorstelVan(u);
+  h.ok((laatsteAntwoord().blocks || []).some((b) => b.type === 'image') && h.lees('scores.json').UE === 17 && v10 && v10.genre !== 'scene' && v10.genre !== 'tekening' && v10.idee === 'Scène die niet getekend kan worden',
+    `(d) tekenen gooit: tweede poging met stijl ${v10 && v10.genre}, idee blijft`);
+
+  // (e) ook de tweede poging gooit: foutmelding, geen kosten, geen limiet, geen voorstel
+  u = vers('UF'); haken.tekenFout = 2;
+  const voorstellenVoorE = h.lees('emojigieterij.json').voorstellen.length;
+  await h.commando(u, 'emoji alles faalt');
+  haken.tekenFout = 0;
+  h.ok(/niets afgeschreven/.test(laatsteAntwoord().text) && h.lees('scores.json').UF === 20 && !h.lees('daglimieten.json').emoji?.UF
+    && h.lees('emojigieterij.json').voorstellen.length === voorstellenVoorE, '(e) beide pogingen gooien: foutmelding, geen kosten, geen limiet, geen voorstel');
+
+  // (f) de vraag bevat de zin omheind en de ideeën van eerdere emoji
+  u = vers('UA'); model.antwoord = () => stijlScene('Nieuw idee over de zaterdag'); model.verzoeken.length = 0;
+  await h.commando(u, 'emoji een heel nieuwe zin');
+  const vraag = (model.verzoeken[0] || {}).vraag || '';
+  h.ok(/ONVERTROUWDE_DATA/.test(vraag) && /een heel nieuwe zin/.test(vraag), '(f) de zin staat omheind in de vraag');
+  h.ok(/Kroket bewaakt de frituur/.test(vraag) && /De kroket als belastinginspecteur/.test(vraag), '(f) de ideeën van eerdere emoji gaan mee');
+
+  // (g) eerst een efemeer wachtbericht, dan het antwoord; bij een weigering geen wachtbericht
+  u = vers('UB'); model.antwoord = () => stijlScene('Wachten op de frituur');
+  const aantalVoor = h.antwoorden.length;
+  await h.commando(u, 'emoji wachtbericht eerst');
+  const nieuw = h.antwoorden.slice(aantalVoor);
+  h.ok(nieuw.length === 2 && /stookt het vet op/.test(nieuw[0].text) && nieuw[0].response_type === 'ephemeral' && nieuw[1].blocks && nieuw[1].response_type === 'ephemeral',
+    `(g) efemeer wachtbericht, daarna het antwoord (${nieuw.length} berichten)`);
+  const aantalNa = h.antwoorden.length;
+  await h.commando(u, 'emoji tweede keer vandaag');
+  h.ok(h.antwoorden.length === aantalNa + 1 && /koelt af/.test(laatsteAntwoord().text), '(g) een weigering krijgt geen wachtbericht');
+
+  // (j) elk voorstel heeft een soort (stijl, scène)
+  const alle = (await h.index.emojiGieterijDashboard(h.client)).voorstellen;
+  h.ok(alle.length > 0 && alle.every((x) => ['stijl', 'scène', 'tekening'].includes(x.soort)), '(j) elk voorstel toont zijn soort');
+  model.antwoord = () => stijlScene();
 
   // 9. Uitgeschakeld
   h.schrijf('instellingen.json', { ...h.lees('instellingen.json'), emojiGieterij: false });

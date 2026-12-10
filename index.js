@@ -6780,7 +6780,7 @@ async function voerKroketCommandoUit({ command, respond, client }) {
     //    zelf naar voornaam, naam en bijnaam.
     if (/^emoji(\s|$)/i.test(input)) {
       const ruw = String(command.text || '').trim().replace(/^emoji\b\s*/i, '');
-      const uit = await gietEmoji(client, command.user_id, ruw);
+      const uit = await gietEmoji(client, command.user_id, ruw, { wacht: (text) => respond({ text, response_type: 'ephemeral' }) });
       await respond({ text: uit.text, ...(uit.blocks ? { blocks: uit.blocks } : {}), response_type: 'ephemeral' });
       return;
     }
@@ -11345,6 +11345,8 @@ planCron('30 15 * * 1-5', () => memeVanDeDag(app.client, { modus: 'cron' })
 // Zie docs/superpowers/specs/2026-12-10-emojigieterij-design.md.
 
 const emojigieterij = require('./lib/emojigieterij.js');
+const regisseur = require('./lib/regisseur.js');
+const fluent = require('./lib/fluent.js');
 const EMOJIGIETERIJ_BESTAND = 'emojigieterij.json';
 registreerFeature({ naam: 'emojigieterij', state: [EMOJIGIETERIJ_BESTAND, 'eigenemoji.json'] });
 const emojiGieterijStaat = () => readJSON(EMOJIGIETERIJ_BESTAND, {});
@@ -11412,7 +11414,7 @@ async function emojiGieterijDashboard(client) {
       aan: instelling('emojiGieterij') !== false,
       slackBereikbaar,
       voorstellen: [...(emojiGieterijStaat().voorstellen || [])].reverse().map((v) => ({
-        id: v.id, zin: v.zin, naam: v.naam, genre: v.genre, url: v.url, ts: v.ts, status: v.status,
+        id: v.id, zin: v.zin, naam: v.naam, genre: v.genre, soort: emojigieterij.soortVan(v.genre), idee: v.idee || '', url: v.url, ts: v.ts, status: v.status,
         door: leden[v.userId]?.bijnaam || 'onbekend lid',
       })),
       eigen: laadEigenEmoji(),
@@ -11450,9 +11452,53 @@ const EMOJI_ACTIE_WEIGERING = {
   al_in_lijst: 'Een emoji met die naam staat al in de eigen lijst. Schrap hem daar eerst als u hem opnieuw wilt opnemen.',
 };
 
+// Testhaken (alleen de rooktest zet ze): de deadline van de regisseur, het toeval van de lokale regie en
+// het aantal tekenpogingen dat moet mislukken.
+const _emojiHaken = { regieDeadlineMs: 20_000, rng: null, tekenFout: 0 };
+
+// De regisseur (lib/regisseur.js): het model kiest bij het thema van de zin een Scene. Eén aanroep, niveau
+// slim. Valt die uit of is het antwoord onbruikbaar, dan neemt de lokale regisseur het over: er komt altijd
+// een scène. Gooit nooit.
+async function kiesEmojiScene(zin, staat) {
+  const lees = { heeftFiguur: fluent.heeftFiguur, leden: loadMembers(), negeer: STOPWOORDEN };
+  const { systeem, vraag } = regisseur.regieVraag(zin, { recent: emojigieterij.recenteIdeeen(staat) });
+  try {
+    // De keten probeert de laatste schakel ook ná de deadline nog (tot 8 s): een harde klok erboven houdt
+    // de emoji binnen de deadline. De aanroep eronder loopt dan nog even door en wordt genegeerd.
+    let klok;
+    const teLaat = new Promise((_, nee) => { klok = setTimeout(() => nee(new Error('regisseur: deadline')), _emojiHaken.regieDeadlineMs + 500); });
+    const rauw = await Promise.race([_draaiModellen([{ role: 'system', content: systeem }, { role: 'user', content: vraag }], 500, 'slim', {
+      keurKarakter: false, fallback: null, temperatuur: 1, deadlineMs: _emojiHaken.regieDeadlineMs,
+      valideer: (t) => !!regisseur.leesRegie(t, lees),
+    }), teLaat]).finally(() => clearTimeout(klok));
+    const scene = regisseur.leesRegie(rauw, lees);
+    if (scene) return scene;
+  } catch (err) {
+    console.warn('⚠️ Emojigieterij: regisseur viel uit, lokale regie:', String(err?.message || err).slice(0, 120));
+  }
+  return regisseur.lokaleRegie(zin, _emojiHaken.rng || Math.random, lees);
+}
+
+// Tekent de scène tot een gecontroleerde GIF. Een complete stijl gaat rechtstreeks door memebeeld; een
+// bouwscène door lib/scenebeeld.js (pas hier geladen). zaad: de zin, toeval: de 8 hex van het voorstel.
+async function tekenEmojiGif(scene, zin, toeval) {
+  const { EMOJI_MAX_BYTES } = emojigieterij;
+  if (_emojiHaken.tekenFout > 0) { _emojiHaken.tekenFout--; throw new Error('tekenen mislukt (testhaak)'); }
+  let gif;
+  if (scene.soort === 'stijl') {
+    gif = await memebeeld.maakMemeGif(memebeeld.memeFilm({ genre: scene.stijl, woorden: zin, zaad: zin, formaat: 'emoji' }),
+      { genre: scene.stijl, breedte: 128, maxBytes: EMOJI_MAX_BYTES });
+  } else {
+    gif = await require('./lib/scenebeeld.js').maakSceneGif(scene, zin, { zaad: zin, toeval, maxBytes: EMOJI_MAX_BYTES });
+  }
+  controleerMemeGif(gif.buf, { breedte: 128, hoogte: 128, maxBytes: EMOJI_MAX_BYTES });
+  return gif.buf;
+}
+
 // Alles van `/kroketgod emoji [zin]`; geeft { ok, text, blocks? } voor een efemeer antwoord. Toetsen
 // kost niets, en mislukt het tekenen of uploaden, dan is er ook niets geboekt.
-async function gietEmoji(client, userId, ruweTekst) {
+// opties.wacht: stuurt een efemeer wachtbericht, nadat de goedkope controles geslaagd zijn.
+async function gietEmoji(client, userId, ruweTekst, { wacht } = {}) {
   const { KOSTEN, EMOJI_MAX_BYTES } = emojigieterij;
   const weiger = (reden, extra) => ({ ok: false, text: emojigieterij.weigerTekst(reden, extra) });
   if (instelling('emojiGieterij') === false) return weiger('uit');
@@ -11471,15 +11517,24 @@ async function gietEmoji(client, userId, ruweTekst) {
     if (saldo < KOSTEN) return weiger('saldo', { saldo });
 
     const id = randomBytes(4).toString('hex'); // ook het willekeurige stuk van de R2-sleutel
-    let genre, naam, url;
+    if (wacht) await Promise.resolve(wacht('_De Kroket God stookt het vet op…_')).catch(() => {}); // de rest duurt seconden
+    let genre, naam, url, idee;
     try {
       const staat = emojiGieterijStaat();
-      genre = emojigieterij.kiesGenre(toets.zin, { beschikbaar: Object.keys(memebeeld.GENRES), recent: staat.genres || [] });
+      let scene = await kiesEmojiScene(toets.zin, staat);
+      idee = scene.idee;
+      let buf;
+      try { buf = await tekenEmojiGif(scene, toets.zin, id); }
+      catch (err) {
+        // Eén tweede poging, met een complete stijl uit het oude genrekeuzesysteem: dat tekent altijd.
+        console.warn('⚠️ Emojigieterij: scène tekenen mislukt, tweede poging met een stijl:', String(err?.message || err).slice(0, 120));
+        const stijl = emojigieterij.kiesGenre(toets.zin, { beschikbaar: Object.keys(memebeeld.GENRES), recent: staat.genres || [] });
+        scene = { soort: 'stijl', stijl, idee };
+        buf = await tekenEmojiGif(scene, toets.zin, id);
+      }
+      genre = scene.soort === 'stijl' ? scene.stijl : 'scene';
       naam = emojigieterij.stelNaamVoor(toets.woorden, [...await emojiLijst(client), ...emojigieterij.bezetteNamen(staat)]);
-      const gif = await memebeeld.maakMemeGif(memebeeld.memeFilm({ genre, woorden: toets.zin, zaad: toets.zin, formaat: 'emoji' }),
-        { genre, breedte: 128, maxBytes: EMOJI_MAX_BYTES });
-      controleerMemeGif(gif.buf, { breedte: 128, hoogte: 128, maxBytes: EMOJI_MAX_BYTES });
-      url = await zetOpR2(gif.buf, `emoji/${naam}-${id}.gif`, 'image/gif', { fetch, timeout: 30000 });
+      url = await zetOpR2(buf, `emoji/${naam}-${id}.gif`, 'image/gif', { fetch, timeout: 30000 });
     } catch (err) {
       // De fout, niet de zin: een netwerkfout van node-fetch noemt de hele URL, en daarin staat de naam.
       const melding = String(err.data?.error || err.message || '').replace(/https?:\/\/\S+/g, '<url>');
@@ -11498,7 +11553,7 @@ async function gietEmoji(client, userId, ruweTekst) {
     logGebeurtenis('winkel', userId, `${loadMembers()[userId]?.bijnaam || 'Ongepaneerde vreemdeling'} liet een emoji gieten (−${KOSTEN})`);
     saveDaglimieten(boekDaglimiet(loadDaglimieten(), 'emoji', userId, dag));
     writeJSON(EMOJIGIETERIJ_BESTAND, emojigieterij.legVoorstelVast(emojiGieterijStaat(),
-      { id, userId, zin: toets.zin, naam, genre, url, ts: Date.now() }));
+      { id, userId, zin: toets.zin, naam, genre, idee, url, ts: Date.now() }));
     return { ok: true, ...emojigieterij.antwoordBericht({ zin: toets.zin, naam, url }) };
   } finally {
     _emojiInHetVet.delete(userId);
@@ -15866,7 +15921,7 @@ async function voerRitueelUit(client, { userId, ritueel, rest, channelId, respon
 
 // De rooktests (scripts/rooktest/) komen zo bij de regisseur.
 if (process.env.KROKET_ROOKTEST) module.exports = { maakBeeldBytes, herstelKaartbeelden, startStilleMissie, dagSleutel, stadKeuzes, voegToeAanArchief, regieKlok, voerOffer, voerBamischijfAanval, bouwDashboardData, voerDashboardActie, saveInstellingen, casinoOpen, regieTik, bouwRegieStand, voerIngreepUit, UITVOERDERS, regieStaat, bewaarRegie, stemZaak, sluitZaak, mogAutonoomPosten, werkdagenStil, casinoToegangReden, casinoMax, casinoPlafond, boekCasinoUitslag, sluitGeleKaartPoll, startGeleKaartPoll, voerDuel, voerEer, winkelPrijs, prijsRedenen, prijsToelichting, CRON_LABELS, geplandeCronMeta, BINGO_POOL, bouwDossierBlok, voerRitueelUit, raadpleegStaat, bewaarRaadpleeg, bouwAppHomeBlocks, bouwNaslagVenster, kapHomeBlocks, stemTribunaal, vollooiMissie, telActie, getMondayOfWeek, kiesOpdrachten, opdrachtHaalbaar, opdrachtTekst, opdrachtPool, alleOpdrachten, kenAlliantiePuntenBonus, draagBijAanSeizoen, bedelUitkomst, legDagstandVast, OPPERKROKET_ID, bouwAppHome2Blocks, publiceerHome, homeKrijgt2, homeKaart, homeBeelden, zorgVoorKaartbeelden, voerTrekkingUit, rotteKroketTik, rkStaat, rkBewaar, rkSaboteer, rotteKroketDashboard, rotteKroketAfblazen, memeVanDeDag, memeStaat, memeBewaar, memeDashboard, laadNederlandseFeestdagen, isFeestdagOp,
-  emojiLijst, vergeetEmojiLijst: () => { _werkruimteEmoji = null; _emojiOnderweg = null; }, emojiGieterijDashboard, slimmeEmoji }; // vergeet: een nieuwe schakel.emoji geldt meteen
+  emojiLijst, vergeetEmojiLijst: () => { _werkruimteEmoji = null; _emojiOnderweg = null; }, emojiGieterijDashboard, slimmeEmoji, emojiHaken: _emojiHaken }; // vergeet: een nieuwe schakel.emoji geldt meteen
 
 // Wat het dashboard over het casino laat zien (bouwDashboardData) en kan (/api/casino).
 function casinoDashboardData(naam) {
