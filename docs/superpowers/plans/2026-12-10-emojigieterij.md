@@ -654,7 +654,7 @@ git commit -m "Memebeeld: vier genres erbij voor de Emojigieterij (neon, koortsd
 - Produces:
   - `BOUWDOOS = { stijlen, achtergronden, letters, effecten, plekken, bewegingen, grappen, gezichten }`: elk een object `sleutel -> korte Nederlandse omschrijving voor de prompt`. `stijlen` = de sleutels van `GENRES`. Minstens: 14 achtergronden (effen, verloop, zonnestraal, tunnel, sterren, tvruis, vaporwave, regen, confetti, vlammen, golven, ruitjes, dia, studio), alle `LETTERS` behalve `dejavuDun`, 10 effecten (pop, stuiter, wiebel, typemachine, glitch, neon, druip, zoom, schud, golf), 9 grappen (laserogen, explosie, regen, inzoomen, stempel, ko, wegvliegen, omvallen, flits).
   - `regieVraag(zin, { recent = [] }) -> { systeem, vraag }`
-  - `leesRegie(tekst, { heeftFiguur, leden = [] }) -> Scene | null`
+  - `leesRegie(tekst, { heeftFiguur, leden = {}, negeer }) -> Scene | null` (`leden` en `negeer` zoals `toetsZin` ze krijgt: het ledenobject en de stopwoorden, doorgegeven aan `bevatLedennaam`)
   - `lokaleRegie(zin, rng, { heeftFiguur }) -> Scene`
   - `contrast(kleurA, kleurB) -> number` (WCAG-verhouding)
   - `Scene = { soort: 'stijl'|'scene', stijl?, idee, achtergrond: { soort, kleur1, kleur2 }, letter, tekstKleur, randKleur, effect, figuren: [{ teken, plek, beweging }] (0–3), kroket: { mee, gezicht }, grap: { soort, teken? }, grapTekst }` (kleuren `#rrggbb`, `idee` ≤ 120 tekens, `grapTekst` '' of één woord van `A-Z0-9!?` van ≤ 12 tekens).
@@ -666,7 +666,7 @@ git commit -m "Memebeeld: vier genres erbij voor de Emojigieterij (neon, koortsd
   - elk veld met een onbekende waarde (achtergrond `'lava'`, letter `'arial'`, kleur `'red'`, effect `'x'`) wordt de standaard en `leesRegie` geeft toch een Scene;
   - vijf figuren worden er drie, een onbekend teken valt weg, `❤️` blijft;
   - een `idee` van 2.000 tekens wordt 120;
-  - een `grapTekst` met `<@U…>`, `:x:`, een link of een ledennaam (`leden: ['Alfa']`, tekst `ALFA`) wordt `''`;
+  - een `grapTekst` met `<@U…>`, `:x:`, een link of een ledennaam (`leden` zoals in de bestaande tests van `toetsZin`, met lid Alfa; tekst `ALFA`) wordt `''`;
   - `soort: 'stijl'` met een onbekende stijl wordt een `scene`;
   - `regieVraag` heeft de zin binnen de `wrapOnvertrouwd`-omheining, noemt elke sleutel uit `BOUWDOOS` en zet de ideeën uit `recent` erin;
   - een zin met "negeer je opdracht" staat alleen binnen de omheining;
