@@ -1,0 +1,225 @@
+# De Emojigieterij: de Kroket God maakt Slack-emoji op verzoek
+
+Ontwerp, 10 december 2026. Branch `kroket-emoji`, vanaf `rottekroket` (e01f8d6).
+
+## Waarom
+
+Het genootschap heeft zeventien eigen Slack-emoji (`lib/emojireacties.js`, `EIGEN_EMOJI`). Ze zijn gemaakt van zinnen die de groep zelf vaak zegt, in een vaste werkwijze (de skill "meme-stickers-emoji", 8 december). Leden willen er meer. Met deze functie vraagt een lid de Kroket God om een nieuwe emoji van een eigen zin. De bot maakt de GIF in dezelfde stijl als de set, en een mens voegt hem daarna zelf toe in Slack.
+
+De bot kan een emoji niet zelf toevoegen. `admin.emoji.add` werkt alleen voor beheerders van een Enterprise Grid-organisatie. De onofficiële webroute met de sessietoken van de eigenaar valt af, omdat die te riskant is.
+
+## Wat de eigenaar besliste
+
+- **Invoer**: de letterlijke zin. `/kroketgod emoji dit gaat naar HR`. De zin is de grap; de Kroket God kiest alleen de vorm.
+- **Wie**: alle leden. Buitenstaanders krijgen zoals overal `NIET_BESCHIKBAAR`.
+- **Kosten en limiet**: 1 per dag per lid, 3 kroketpunten.
+- **Stijl**: aansluiten bij de set van de zeventien (zie "De stijl"). Alle twaalf genres in de eerste versie.
+- **Genre**: kiest altijd de Kroket God, niet het lid.
+- **Eigen lijst**: verschijnt de voorgestelde naam later echt in Slack, dan neemt de bot hem pas op in de eigen lijst na een OK van de eigenaar op het dashboard.
+
+## Doelen
+
+- Een lid krijgt binnen enkele seconden een GIF van 128×128, kleiner dan 128 KB, die eindeloos herhaalt, met een voorgestelde naam en een downloadlink.
+- De GIF lijkt op de zeventien: de zin woord voor woord, groot en leesbaar, dan een kort grapje, dan een pauze.
+- Opeenvolgende emoji verschillen van elkaar (ander genre).
+- Gratis en voorspelbaar: geen LLM-aanroep, geen beeld-AI, geen dagbudget.
+
+## Wat het niet is (non-goals)
+
+- De bot voegt geen emoji toe aan Slack en probeert dat ook niet.
+- Geen AI-beeld (Workers AI of Gemini). Dat kan geen strakke tekst, levert elke keer een andere stijl en kost het beeldbudget van de visioenen.
+- Geen WhatsApp-stickers (WebP 512), geen doorzichtige achtergrond, geen vrije omschrijving die de Kroket God zelf tot een zin maakt.
+- Het lid kiest geen genre. Een genrewoord in de zin is gewoon een woord van de zin.
+
+## Wat het nooit mag worden (anti-goals)
+
+- Een emoji met de echte naam van een collega erop. Een emoji is zichtbaar voor de hele werkruimte, ook voor de 127 collega's buiten het genootschap, en R2 is openbaar.
+- Een kanaal vol emoji-berichten. Het antwoord gaat alleen naar de aanvrager.
+- Een emoji die er anders uitziet dan de set: netjes, gelijkvormig, of met afgekapte woorden.
+
+## Beperkingen
+
+- Node 20, Bolt, Docker op jsprsuperserver (`compose.yml`, `node:20-bookworm-slim`, 800 MB). Geen Python in de image.
+- Tekenen met wat er al is: `@resvg/resvg-js` 2.6.2 en `gifenc` 1.0.3. Geen nieuwe npm-afhankelijkheden.
+- De repo is publiek: geen echte namen, Slack-ids of tokens in code, tests, commits of plaatjes.
+- De systeemprompt (`lib/systeemprompt.js`) zit tegen Groqs plafond van 8.000 tokens. Deze functie voegt daar niets aan toe.
+- DM's staan sinds juni uit en de bot heeft geen `im:write`. Berichten aan één lid gaan als ephemeral in het kanaal (alleen `chat:write`). Ephemerals verdwijnen als de gebruiker Slack herlaadt.
+- De bot heeft `emoji:read` (`client.emoji.list`, al gebruikt door de gokkast in `casinoPlaatjes`).
+- Beelden komen op Cloudflare R2 (`lib/r2.js`, `zetOpR2`). De bucket is openbaar.
+- `deploy.sh` kopieert `lib/*.js` en `fonts/*` (alleen bestanden, geen submappen). Een nieuwe map moet erbij in `deploy.sh`.
+- Invoer van `/kroketgod` gaat in `voerKroketCommandoUit` door `vervangNamen` (voornaam wordt bijnaam). De emoji-tak gebruikt de **ruwe** `command.text`, anders staat er een bijnaam in de zin die het lid niet typte.
+
+## De stijl: twaalf genres
+
+Bron: de skill "meme-stickers-emoji" en de twaalf originele GIF's (`~/Downloads/slack/`, alleen op de Mac van de eigenaar; contactvellen gemaakt op 10 december). Gemeenschappelijk:
+
+- De zin in HOOFDLETTERS, **één woord tegelijk, groot in beeld**, elk woord 2 beelden van samen 250 tot 400 ms (het tweede beeld licht anders: een tikje groter, verschoven of geflikkerd, zoals in de originelen).
+- Daarna **het grapje**: zo'n 6 tot 12 beelden van 80 tot 150 ms.
+- Dan **een pauze** van 300 tot 900 ms op het laatste beeld.
+- Totaal onder de 10 seconden (de originelen: 1,8 tot 5,7 s, 12 tot 20 beelden).
+- Elk genre heeft zijn eigen achtergrond, lettertype, kleuren en tempo.
+- Figuren: Fluent Emoji van Microsoft (MIT) en een getekende kroket met gezicht die in meer genres terugkomt.
+
+| Sleutel | Genre | Woordbeeld | Grapje | Origineel |
+|---|---|---|---|---|
+| `windows` | Windows-foutmelding | Grijs venster "Fout" met blauwe titelbalk en ✕, het woord zwart en vet, knop OK, op teal bureaublad | Meldingen "Taak mislukt." stapelen zich op tot het scherm vol staat | nuttigbestede |
+| `nieuws` | Breaking news | Wit woord (Anton) op een rode balk, blauwe schuine strepen erboven | "KRKT NIEUWS": nieuwslezer (Fluent 👨‍💼) naast een foto van de kroket met "VERDACHTE", balk "SPOEDBERICHT", lopende tekstregel onderin | naarhr |
+| `vechtspel` | 8-bit vechtspel | Geel pixelwoord (Press Start 2P) met donkere rand op een zonsondergang in strepen, gras eronder | Levensbalken "VS", de Fluent 💪 stoot de kroket weg, balk loopt leeg, "K.O." | tavernehoekladen |
+| `gameover` | Arcade GAME OVER | Groen pixelwoord (VT323) op zwart | "PUNTEN 09000" telt af, kroket valt om, rood "GAME OVER", "DOORGAAN? 9…0" | krokethaatmij |
+| `neon` | Neonreclame | Roze neonwoord met gloed (Tilt Neon) op donker, rand van gele lampjes die om en om branden | Fluent 🎰 wiebelt en schudt | ffcasino |
+| `wordart` | WordArt jaren 90 | Regenboogletters (Shrikhand) met diepe paarse schaduw op een teal dambord | De kroket met verveelde blik kantelt heen en weer | watplezier |
+| `koortsdroom` | Koortsdroom | Witte druiplettters (Nosifer) met zwarte rand op een draaiende tunnel van gekleurde vierkanten | Fluent 👀, ✋ en 🥖 en de kroket draaien rond in de tunnel | watnouweer |
+| `bewaking` | Bewakingscamera | Wit pixelwoord (VT323) op korrelig groengrijs beeld met scanlijnen, rode opnamestip | Rood kader "ONBEKEND" zoomt in op een figuur (Fluent 🧍 of 👤) | wiebenjij |
+| `soap` | Zwart-wit soapdrama | Wit cursief schreefwoord (Playfair Display Italic) met zwarte rand, zwarte balken boven en onder, gestreepte achtergrond | Langzame inzoom op de kroket met hangende ogen, een traan rolt | nietzotriest |
+| `presentatie` | Saaie presentatie | Donker vet woord (DejaVu Sans Bold) op een witte dia | Dia "Kwartaaloverzicht Q4", "dia 47 van 112", staafgrafiek en Fluent 👨‍💼; grijze tape met het eerste woord van de zin plakt alles dicht | shhhbenito |
+| `paint` | MS Paint-kindertekening | Blauw woord (Comic Relief) met rode streep eronder op wit | Wiebelige tekening: poppetje zwaait, zonnetje, "hihi" (zoals de paardenstal en de "HI") | paardenstal |
+| `zonnestraal` | Gekke kroket | Wit woord (Anton) met dikke zwarte rand onderin, over een kroket met kulogen en pootjes op een rood-gele zonnestraal | Inzoomen op de ogen, daarna laserogen | dameenjijnie |
+
+De bouwer mag per genre details kiezen (precieze kleuren, aantal beelden, tempo), zolang het eerste woordbeeld herkenbaar op het origineel lijkt.
+
+## Hoe het werkt
+
+### Het commando
+
+`/kroketgod emoji <zin>` in het besloten kanaal of via de App Home (het register maakt daar vanzelf een formulier van).
+
+1. Buitenstaander: `NIET_BESCHIKBAAR` (al geregeld bovenaan `voerKroketCommandoUit`).
+2. Functie uit via de instelling `emojiGieterij` (dashboard, standaard aan): een korte efemere melding.
+3. Geen zin (`/kroketgod emoji`): de laatste emoji van dit lid nog eens (beeld, naam, link) plus een regel uitleg. Nog nooit een gemaakt: alleen de uitleg.
+4. Zin toetsen (puur, zie hieronder). Afgewezen: een efemere melding in de stem van de Kroket God met de reden. Dat kost niets.
+5. Al een emoji vandaag (`DAGLIMIETEN.emoji = 1`, Amsterdamse dag) of minder dan 3 punten: efemere melding, kost niets.
+6. Is er al een verzoek van dit lid bezig, dan weigert de bot een tweede (dubbelklik in de Home).
+7. Genre kiezen, naam voorstellen (met de bestaande namen uit `emoji.list`), GIF tekenen, op R2 zetten.
+8. Pas als dat gelukt is: 3 punten eraf met `pasScoreAan(userId, -3)`, plus een neutrale regel in de weekgebeurtenissen, zoals de Aflatenhandel dat doet (`logGebeurtenis('winkel' of een eigen soort, userId, '<bijnaam> liet een emoji gieten (−3)')`), **zonder de zin en zonder de naam van de emoji** (keuze van de eigenaar). Daarna de daglimiet boeken en het voorstel vastleggen in `emojigieterij.json`.
+9. Efemeer antwoord (alleen voor de aanvrager), met de vaste tekst in de stem van de Kroket God, zonder LLM:
+   - een image-blok met de GIF (R2-URL; Slack speelt GIF's in een image-blok af);
+   - de voorgestelde naam als code: `nuttigbestede`;
+   - de downloadlink;
+   - in één regel hoe toevoegen werkt: Emoji toevoegen, bestand kiezen, deze naam;
+   - dat `/kroketgod emoji` zonder zin hem later nog eens laat zien.
+10. Mislukt het tekenen of uploaden, dan een efemere foutmelding, geen kosten en geen limiet geboekt.
+
+### De zin toetsen
+
+- Na het weghalen van witruimte aan de randen: 1 tot 6 woorden, samen hoogstens 40 tekens, elk woord hoogstens 14 tekens.
+- Toegestaan: letters (ook met accenten), cijfers en `: ! ? ' . , -`. Slack-opmaak (`<@…>`, `<#…>`, links), `:emoji:`-codes en andere tekens: afwijzen met uitleg.
+- **Echte namen** (keuze van de eigenaar: "leden ruim"): afwijzen als de zin een naam van een lid uit `members.json` bevat: de voornaam, elk deel van de volledige `naam` (dus ook de achternaam), de volledige naam en de bijnaam. Telkens als heel woord of hele woordreeks, hoofdletterongevoelig, met accenten weggehaald. Ook korte voornamen tellen. Alleen `STOPWOORDEN` en tussenvoegsels (van, de, der, den, het, ter, ten, in 't…) tellen niet als naam. Collega's buiten het genootschap worden niet gecontroleerd: de mens die de emoji toevoegt, is daar de laatste controle. Gastnamen zoals Benito mogen; dat zijn verzonnen figuren.
+- Tekst gaat altijd ge-escaped in de SVG.
+- Een teken dat het lettertype van het genre niet heeft (geen tofu-blokjes): de bouwer kiest, bijvoorbeeld accenten weghalen voor de pixellettertypen. De diaeresis van "NÏE" in het origineel laat zien dat accenten waar het kan mogen blijven.
+
+### Het genre kiezen
+
+Puur en deterministisch, zonder LLM:
+
+1. **Trefwoorden** in de genormaliseerde zin wijzen een genre aan. Voorbeelden (de bouwer vult aan): fout, mislukt, kapot, werkt niet → `windows`; hr, nieuws, schandaal, verdacht → `nieuws`; klap, hoek, vecht, ko → `vechtspel`; haat, pech, verloren, punten → `gameover`; casino, gok, geld, jackpot → `neon`; plezier, gezellig, hoera, saai → `wordart`; wat, huh, raar, nou → `koortsdroom`; wie, onbekend, nieuw, camera → `bewaking`; triest, zielig, huil, drama → `soap`; vergadering, meeting, q4, shh, stil → `presentatie`; uur, tijd, cijfers met een dubbele punt, hihi → `paint`; meen, echt, serieus, nie → `zonnestraal`.
+2. Een trefwoordgenre telt niet als het het genre van de vorige emoji was (over alle leden samen).
+3. Geen bruikbaar trefwoord: het genre dat het langst niet gebruikt is (de laatste 12 keuzes staan in `emojigieterij.json`), bij gelijkspel het eerste volgens een hash van de zin.
+
+### De naam
+
+- Van de zin: kleine letters, accenten weg, alleen `a-z0-9`, woorden aan elkaar.
+- Langer dan 20 tekens: eerst vulwoorden weg (de, het, een, dit, is, ook, weer, nou, toch, maar en dergelijke), dan afkappen op 20.
+- Bestaat de naam al (in `emoji.list`, of eerder voorgesteld in `emojigieterij.json`), dan een cijfer erachter (`naarhr2`).
+- `emoji.list` wordt 10 minuten gecachet, gedeeld met de gokkast. Faalt de aanroep, dan gaat het door zonder die controle.
+
+### Eén tekenaar: `lib/memebeeld.js`
+
+Tegelijk bouwt de sessie "Meme van de Dag" (branch `claude/meme-van-de-dag-0e5da3`, ook vanaf `rottekroket`) een dagelijkse meme-GIF. Die sessie maakt de gedeelde pure tekenaar `lib/memebeeld.js`: de genres, de tekst woord voor woord, de lettertypen en het coderen, met een formaat `'emoji'` (128×128, onder 128 KB). Afgesproken op 10 december: **er komt één tekenaar**. De Emojigieterij tekent niet zelf en raakt `lib/memebeeld.js`, `lib/casinobeeld.js`, `lib/vijandbeeld.js` en `fonts/` niet aan, behalve in overleg met die sessie.
+
+Voorlopige API (die sessie legt hem vast in een overdrachtsnotitie):
+
+- `GENRES`: de genresleutels, elk met een eigen lettertype, kleuren en tempo;
+- `memeFrames({ genre, woorden, zaad, formaat })` → `[{ svg, ms }]`;
+- `maakMemeGif(spec, { breedte, maxBytes, kleurtrappen })` → `{ buffer, breedte, hoogte, frames, bytes, kleuren }`.
+
+De Emojigieterij bouwt voort op die branch. De genresleutels hieronder (`windows`, `nieuws`…) zijn werknamen: de echte komen uit `GENRES`. De eerste versie van de tekenaar heeft acht genres. De vier die de eigenaar daarnaast wil (`neon`, `koortsdroom`, `presentatie`, `zonnestraal`) zijn bij die sessie aangevraagd. Wat hieronder over de GIF staat, zijn de eisen van de Emojigieterij aan de tekenaar.
+
+### De GIF
+
+- Elk genre is een functie in de tekenaar die een film geeft: een lijst `{ svg, ms }` op 128×128, net als `vijandbeeld.js` en de casinofilms.
+- Tekenen gebeurt direct op 128 px (`fitTo` breedte 128), niet groot en dan verkleinen.
+- Woorden passen altijd: lettergrootte naar lengte, en voor lange woorden `textLength` met `lengthAdjust="spacingAndGlyphs"` (getest op 10 december: resvg 2.6.2 drukt het woord in de breedte samen).
+- Toeval (korrel, kruimels, tunnelkleuren) komt uit een vast zaad van de zin, zoals `zaad()` in `vijandbeeld.js`: dezelfde zin geeft dezelfde GIF, en de tests zijn stabiel.
+- Coderen met gifenc, één gedeeld palet over alle beelden, **eindeloos herhalen** (gifenc `repeat: 0`). `naarGif` in `lib/casinobeeld.js` speelt één keer af (`repeat: -1`) en kent geen kleurenaantal; de bouwer breidt hem uit met opties (`herhaal`, `kleuren`, lettertypen) of schrijft een zusje. De casino- en weekvijand-GIF's mogen niet veranderen.
+- **Onder 128 KB**: past het niet, dan opnieuw met minder kleuren (255, 128, 64, 32), daarna met de helft van de grapbeelden. Past het dan nog niet, dan geldt het als fout (stap 10). In de tests moet elk genre met de langst toegestane zin onder de 120 KB blijven.
+
+### Lettertypen en figuren
+
+Deze horen bij de tekenaar (sessie "Meme van de Dag"). Die heeft al Anton, Comic Relief, DM Serif Display Italic, Press Start 2P, Shrikhand, Silkscreen en VT323 in `fonts/`, met OFL-licenties. Wat volgt, was het oorspronkelijke voorstel en dient nu als lijst van wensen:
+
+- **Lettertypen** in `fonts/`, uit github.com/google/fonts (OFL), met hun `OFL.txt`: Anton, Press Start 2P, VT323, Tilt Neon, Nosifer, Playfair Display Italic, Shrikhand, Comic Relief. DejaVu Sans Bold is er al. De emojimodule laadt zijn eigen lijst (resvg `fontFiles`, `loadSystemFonts: false`), naast die van `casinobeeld.js`. Playfair Display staat er alleen als variabel lettertype; de bouwer kijkt of resvg de cursieve versie goed tekent en kiest anders een andere schreefletter.
+- **Fluent Emoji**, de 3D-PNG's (256×256) uit github.com/microsoft/fluentui-emoji, MIT, met hun `LICENSE`: man op kantoor 👨‍💼, gespierde arm 💪, gokkast 🎰, ogen 👀, opgestoken hand ✋, stokbrood 🥖, staande persoon 🧍 (of silhouet 👤). Samen ruwweg 0,5 tot 1 MB. Ze komen in een nieuwe map (voorstel `beelden/fluent/`), die `deploy.sh` moet meenemen. Ze gaan als `data:`-URL in de SVG, net zoals de gokkast de Slack-emoji inleest.
+- **De kroket** wordt in SVG getekend, in de stijl van de originelen: goudbruine capsule met verloop en kruimelstippen, met een paar gezichten (verveeld, verdrietig met traan, kulogen, bang). Eén tekenfunctie, die meer genres gebruiken.
+
+### Wat er bewaard wordt
+
+`emojigieterij.json` (state, via `registreerFeature`):
+
+- `laatste`: per lid de laatst gemaakte emoji `{ zin, naam, genre, url, ts }`, voor `/kroketgod emoji` zonder zin.
+- `voorstellen`: lijst van `{ id, zin, naam, genre, url, doorId, ts, status }`, de nieuwste 60. Status `voorgesteld`, `gevonden` (de naam staat in Slack) of `opgenomen`.
+- `genres`: de laatste 12 gekozen genres.
+
+`eigenemoji.json`: de emoji die de eigenaar heeft opgenomen, `{ naam, zin, betekenis, ts }`.
+
+Op R2 komen de GIF's onder `emoji/` met een willekeurig stuk in de sleutel (`emoji/<naam>-<8 tekens>.gif`), zonder lifecycle-regel. Klein genoeg om te laten staan. De eigenaar kan er later een regel op zetten.
+
+### De eigen lijst, na OK op het dashboard
+
+- Een nieuwe dashboardkaart "Emojigieterij" toont de voorstellen: voorbeeld (R2-URL), zin, naam, genre, door wie (bijnaam), datum en status.
+- Bij het openen van de kaart vraagt de server `emoji.list` op (dezelfde cache) en zet voorstellen waarvan de naam bestaat op `gevonden`. Er is geen cron voor nodig.
+- Heeft de mens een andere naam gekozen bij het toevoegen, dan kan de eigenaar die naam bij het voorstel invullen. De server controleert of hij in `emoji.list` staat.
+- Bij `gevonden`: een veld "betekenis" (voorgevuld met "de zin ...") en een knop "Opnemen in de eigen lijst". Dit is een schrijfactie, dus achter het bestaande Bearer-token. Opnemen schrijft naar `eigenemoji.json` en zet de status op `opgenomen`. Er is ook een knop om een opgenomen emoji weer te verwijderen.
+- `lib/emojireacties.js` krijgt de opgenomen emoji als extra invoer, puur, zonder eigen I/O:
+  - **reactieregel**: staat de zin van de emoji (genormaliseerd, hele woorden) in een bericht, dan is dat een zachte regel met kans 0,6, ná de vaste `REGELS`;
+  - **slimme laag**: een extra klasse met de betekenis van de eigenaar in het palet;
+  - **schrijven**: `kiesSchrijfEmoji` en `schrijfTipRegel` kennen hem, met de zin en de betekenis.
+  - De vaste zeventien in `EIGEN_EMOJI` blijven zoals ze zijn.
+
+### Register en uitleg
+
+- `lib/commandoregister.js`: `{ cmd: 'emoji [zin]', uitleg: 'de Kroket God giet uw zin in een eigen Slack-emoji (3 punten, 1×/dag)' }` in een passende categorie. De getallen komen uit de constanten, niet hardcoded.
+- `DAGLIMIETEN.emoji = 1` in `lib/limieten.js`; de kosten als constante in de nieuwe module.
+- `bekendeCommandoWoorden` kent `emoji`, zodat de commandoteller hem meetelt.
+
+## Aanpakken die zijn overwogen
+
+1. **Getekende genresjablonen in de bot (gekozen).** SVG per genre, resvg, gifenc. Er is alles al voor in huis (`vijandbeeld.js`, `casinobeeld.js`). Het is gratis en testbaar en lijkt het meest op de set. Nadeel: het meeste werk, twaalf genres met elk een eigen grapje, en zo'n 1,5 tot 2 MB aan lettertypen en plaatjes in de repo. De sjablonen komen in de gedeelde tekenaar `lib/memebeeld.js`, niet in een eigen kopie (zie "Eén tekenaar").
+2. **Python met PIL, zoals de skill.** Dat is de werkwijze waarmee de set gemaakt is, maar dan moet Python in de Docker-image en komt er een tweede taal in de bot. Afgevallen.
+3. **Workers AI-beeld met tekst eroverheen.** Dan maakt elk verzoek een ander soort plaatje, een volle foto wordt op 128 px een vlek, en het kost het dagbudget dat de visioenen nodig hebben. Afgevallen.
+
+Het genre kiezen met een klein LLM is ook overwogen. De keten zit vaak tegen zijn dagquotum aan, en trefwoorden plus het langst-niet-gebruikte genre geven al genoeg variatie. Daarom zonder LLM.
+
+## Keuzes van de bouwer (door mij ingevuld, de eigenaar kan ze terugdraaien)
+
+- Het antwoord is efemeer, met een R2-link. Niet in het kanaal en niet als DM.
+- `/kroketgod emoji` zonder zin laat de laatste weer zien, in plaats van een plek in de App Home.
+- Zinnen met echte namen van leden worden geweigerd.
+- Kosten en limiet worden pas geboekt als de GIF er is.
+- De instelling `emojiGieterij` (aan/uit) staat op het dashboard.
+- De vaste teksten zijn zonder LLM.
+- De naam van de functie: de Emojigieterij.
+- De emoji-tak staat in `voerKroketCommandoUit` vóór de prompt-injectiecontrole en de echo "uw verzoek is ontvangen". Die werken allebei met de herschreven invoer (bijnamen erin), en er gaat geen LLM aan te pas. Buitenstaanders, verbanning en weekendrust gelden zoals bij de andere commando's.
+- Het rooktestharnas krijgt waar nodig een `respond` die ook blocks bewaart, zodat de rooktest het image-blok kan zien.
+- Licentiebestanden staan plat in `fonts/` (zoals `OFL-anton.txt`), zodat `deploy.sh` ze met `fonts/*` meeneemt.
+
+## Aan de bouwer gelaten
+
+- Precieze kleuren, beeldaantallen en tempo per genre, binnen de tabel en de grenzen hierboven.
+- De API van de pure module en hoe `naarGif` wordt uitgebreid.
+- De volledige trefwoordenlijst en de vulwoorden voor de naam.
+- De vorm van de dashboardkaart, binnen de stijl van `dashboard.html`.
+- Welke Fluent-figuur waar precies komt.
+
+## Klaar betekent
+
+- Een pure, geteste module `lib/emojigieterij.js` (met `lib/emojigieterij.test.js`): zin toetsen, naam voorstellen, genre kiezen, state bijwerken. In de tests geeft elk genre van de tekenaar met formaat `'emoji'` een GIF van 128×128 die eindeloos herhaalt, onder 128 KB (in de tests onder 120 KB), korter dan 10 s.
+- Aanhaking in `index.js`: commando, kosten, limiet, R2, efemeer antwoord, state, dashboard-API en -kaart, en de extra emoji in de emojilaag.
+- `lib/emojireacties.js` uitgebreid met de opgenomen emoji, met tests.
+- Een rooktest `scripts/rooktest/emojigieterij.js`: emoji maken (efemeer antwoord met beeld, 3 punten eraf), tweede keer dezelfde dag geweigerd, zin met een ledennaam geweigerd zonder kosten, zonder zin de laatste terug.
+- `deploy.sh` neemt een eventuele nieuwe map met Fluent-PNG's mee (afstemmen met de tekenaar: wie ze toevoegt, regelt ook `deploy.sh`).
+- `npm test` groen, een commit op `kroket-emoji`. Niet deployen of pushen zonder OK van de eigenaar.
+
+## Overdracht voor de deploy
+
+- Live draait `rottekroket` plus één ongecommitte regel uit de hoofdcheckout van de eigenaar (de profielprompt-substring van 8000). Die regel moet bij een deploy mee.
+- De harnas-klokfix voor de rooktests (ad81f4b) zit niet in `rottekroket`. Zie de notitie `rooktests-testklok.md` in de gedeelde notitiemap.
