@@ -11172,7 +11172,8 @@ async function maakEnPlaatsMeme(client, { nu, dag, modus, staat, drempel = meme.
       return { ok: false, status: 'overgeslagen', reden: 'keurmeester gaf geen cijfer', drempel, berichten: entries.length, klaar: Date.now(), modus };
     }
     if (streng && cijfer.cijfer < drempel) {
-      afgekeurd.push(`te flauw (cijfer ${cijfer.cijfer}, drempel ${drempel})${cijfer.waarom ? `: ${cijfer.waarom}` : ''}`);
+      // Alleen het cijfer: de uitleg van de keurmeester is modeltekst en komt niet ongefenced in de keuzeprompt.
+      afgekeurd.push(`te flauw (cijfer ${cijfer.cijfer}, drempel ${drempel})`);
       uitgesloten.add(k.sleutel);
       beste = Math.max(beste ?? 0, cijfer.cijfer);
       continue;
@@ -11182,7 +11183,10 @@ async function maakEnPlaatsMeme(client, { nu, dag, modus, staat, drempel = meme.
     break;
   }
   if (!keuze && beste !== null) {
-    return { ok: false, status: 'overgeslagen', reden: `te flauw (beste cijfer ${beste}, drempel ${drempel})`, cijfer: beste, drempel,
+    // Ging de herkansing om een andere reden mis, dan staat die er ook bij.
+    const anders = afgekeurd.filter((r) => !r.startsWith('te flauw'));
+    const reden = `te flauw (beste cijfer ${beste}, drempel ${drempel})${anders.length ? `; daarna: ${anders.join('; ')}` : ''}`;
+    return { ok: false, status: 'overgeslagen', reden, cijfer: beste, drempel,
       berichten: entries.length, klaar: Date.now(), modus };
   }
   if (!keuze) throw new Error(`geen bruikbare keuze: ${afgekeurd.join('; ')}`);
