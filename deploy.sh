@@ -96,6 +96,9 @@ scp -q "${LOKAAL_PAD}/lib/"*.js "${SERVER}:${SERVER_PAD}/lib/"
 info "  lib/ ($(ls -1 "${LOKAAL_PAD}/lib/"*.js | wc -l | tr -d ' ') modules)"
 scp -q "${LOKAAL_PAD}/fonts/"* "${SERVER}:${SERVER_PAD}/fonts/"
 info "  fonts/"
+# De Fluent-figuren voor de Emojigieterij: ruim 1.500 kleine SVG's, dus in één keer als tar over ssh.
+tar czf - -C "${LOKAAL_PAD}" assets/fluent | ssh "$SERVER" "mkdir -p '${SERVER_PAD}' && tar xzf - -C '${SERVER_PAD}'"
+info "  assets/fluent/ ($(ls -1 "${LOKAAL_PAD}/assets/fluent/"*.svg | wc -l | tr -d ' ') figuren)"
 
 for bestand in "${SERVER_EIGEN[@]}"; do
   lokaal="${LOKAAL_PAD}/${bestand}"
