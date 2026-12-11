@@ -372,3 +372,43 @@ De eigenaar probeerde de proefversie in het testkanaal. Zijn oordeel: "het werkt
   - niet twee keer achter elkaar hetzelfde doelwit;
   - de uit-schakelaar;
   - tijdens de proef komt hij in het testkanaal.
+
+## Herziening 4: de AI tekent elke keer zelf (11 december 2026)
+
+### Waarom
+De eigenaar probeerde de scènes. Zijn oordeel: "het blijft hangen in vaste formats, het zou elke keer iets toepasselijks bij het thema moeten zijn". Zijn drie emoji van die ochtend volgden alle drie hetzelfde ritme:
+- een groot woord na woord;
+- een klein figuurtje;
+- een stempel aan het eind.
+
+Het thema zelf was nauwelijks te zien. Hij koos: **de AI tekent elke keer zelf**.
+
+### Hoe het werkt
+1. **Elke emoji krijgt een poging tot een eigen tekening.** De kans van één op vier (Herziening 2) vervalt.
+2. **Twee modelvragen lopen tegelijk:**
+   - de regie (Task 9): scène, idee en verhaal;
+   - de tekening: een SVG van 480×480 die precies over de zin gaat.
+   
+   Zo duurt het niet langer dan de traagste van de twee. Deadlines: regie 20 s, tekening 25 s.
+3. **De tekening is de hoofdrol, geen decor meer.**
+   - Ze vult het hele beeld.
+   - Het model markeert 1 tot 4 bewegende delen als `<g id="beweeg-<soort>-<n>">`. Er zijn zes soorten: `schud`, `stuiter`, `draai`, `puls`, `zweef` en `wiebel`.
+   - Onze code animeert die delen in elk frame rond hun eigen, geschatte middelpunt.
+4. **De tekst is een ondertitel** in een band boven of onder, zoals de regie kiest.
+   - De woorden komen één voor één op. Daarna blijft de hele zin staan.
+   - Aan het eind speelt de grap van de regie op de tekening.
+   - De tekst komt uit onze code, dus hij is altijd leesbaar. De tekening zelf bevat geen tekst.
+5. **Stijl van de tekening:**
+   - een cartoon met dikke donkere contouren en warme kleuren, zoals de set;
+   - de kroket of een frituurwereld mag erin;
+   - geen merken, logo's of echte personen.
+6. **Strenge controle,** zoals in Herziening 2: de whitelist-tokenizer en de keuring op 128 px, met minstens 6 kleuren en spreiding in helderheid. Valt de tekening af of komt ze te laat, dan wordt het de scène van de regie. Is die er ook niet, dan de lokale regie. Er komt altijd een emoji.
+7. **De spot-emoji** (Herziening 3) gebruikt dezelfde tekenroute.
+
+### Wat er verandert
+- **Task 12** wordt de hoofdroute:
+  - `TEKENING_KANS` vervalt;
+  - de tekening-tak in `scenebeeld` maakt de tekening de held, met bewegende delen en een ondertitel;
+  - index.js stelt de twee vragen tegelijk.
+- **Stijlen, formats en scènes** blijven alleen als terugval.
+- Het wachtritueel (Herziening 3) vult de wachttijd.

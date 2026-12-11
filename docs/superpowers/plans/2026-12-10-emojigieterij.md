@@ -771,6 +771,26 @@ git commit -m "Memebeeld: vier genres erbij voor de Emojigieterij (neon, koortsd
 - [ ] **Step 3: Fuzz.** `scripts/fuzz-scenes.js` maakt voortaan ook tekening-scènes van een paar vaste test-SVG's. Draai hem op 300 en zet de uitkomst in het verslag.
 - [ ] **Step 4: Commit** `Emojigieterij: de AI tekent zelf, met strenge controle`.
 
+**Herziening 4 (11 dec, eigenaar: "de AI tekent elke keer zelf"). This overrides the above where they differ:**
+- `TEKENING_KANS` vervalt. Every emoji tries a tekening.
+- `tekenVraag(zin, { idee? })` asks for a 480×480 cartoon SVG without text. It must mark 1–4 moving parts as `<g id="beweeg-<soort>-<n>">`, with soort ∈ `schud stuiter draai puls zweef wiebel`.
+- `schoonTekening` keeps those ids. They are matched exactly against `^beweeg-(schud|stuiter|draai|puls|zweef|wiebel)-[1-4]$`, and the prefix rule for other ids stays.
+- **`tekeningFilm(svg, woorden, { tekstplek, grap, zaad, toeval })`**, in `lib/tekening.js` or in the scenebeeld tekening branch:
+  - the drawing is the hero and fills the frame;
+  - the moving groups are animated per frame around their estimated centre, using the mean of their numeric coordinates;
+  - the words appear one by one as a caption band (boven or onder, from the scene's `plek`), then the whole phrase stays;
+  - the scene's grap plays at the end;
+  - limits as for every film.
+- **index.js** (after Task 15 lands) starts `regie` and `tekening` in parallel with `Promise.allSettled`:
+  - tekening: `_draaiModellen(…, 3500, 'slim', { deadlineMs: 25000, keurKarakter: false, fallback: null })` → `schoonTekening` → `keurTekening`;
+  - success → `soort: 'tekening'`;
+  - otherwise the regie scene, else `lokaleRegie`.
+- **Tests, in addition to the above:**
+  - a hand-made SVG with two `beweeg-` groups gives frames in which those groups move and the rest stays still;
+  - an id `beweeg-ontplof-1` is removed;
+  - the rooktest drawing path, with the model mocked for both calls, has `soort: 'tekening'` on the dashboard;
+  - the drawing call failing or being too late falls back to the scene with exactly 3 points (or free in the test channel).
+
 ### Task 13: De regisseur aan het werk in `index.js`
 
 **Files:**
