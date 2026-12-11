@@ -2,18 +2,20 @@
 // het resultaat publiek in het kanaal (Herziening 6: door de Kroket God zelf gepost, de maker krijgt een efemere
 // bevestiging), 3 punten en één per uur (u), en pas betaald als de GIF op R2 staat. Daarna de dashboardkaart (8d-8g):
 // gevonden in Slack, een andere naam koppelen, opnemen in de eigen lijst en weer schrappen. Herziening 3:
-// het wachtritueel (r, r3, r4), het verhaal met de maker (v), een zin van alleen leestekens (z) en `emoji`
-// als stille bijnaam van `paneer`. Herziening 4 (k): regie en tekening tegelijk, de tekening als soort
-// 'tekening', elke mislukte tekening valt terug op de scène, en de schakelaar emojiTekening. Herziening 5
-// (k5): het concept en de zelfkritiek op een nep-Gemini, de schakelaar emojiZelfkritiek, het ritueel over
-// de langere wachttijd, en een Gemini met een 429 laat de keten tekenen. De spot-emoji
+// het verhaal met de maker (v), een zin van alleen leestekens (z) en `emoji` als stille bijnaam van `paneer`.
+// Herziening 4 (k): regie en tekening tegelijk, de tekening als soort 'tekening', elke mislukte tekening valt
+// terug op de scène, en de schakelaar emojiTekening. Herziening 5 (k5): het concept en de zelfkritiek op een
+// nep-Gemini, de schakelaar emojiZelfkritiek, en een Gemini met een 429 laat de keten tekenen. Herziening 7
+// (t1-t7, en r, r2, r3, r4 herschreven): het ritueel is weg; het commando antwoordt meteen met één wachtbericht,
+// het gieten (op Gemini 3.8 Flash, hoogstens twee tegelijk) loopt los door, en het resultaat komt na afloop.
+// Elk geval wacht daarom de giet-taken af (emojiHaken.wacht) voordat het kijkt. De spot-emoji
 // (s1-s8): na een zondebok, een kaart of een casinoverlies op de hoogste inzet giet de Kroket God er zelf een.
 // Zie docs/superpowers/specs/2026-12-10-emojigieterij-design.md. Draaien: node scripts/rooktest/emojigieterij.js
 'use strict';
 const fs = require('fs');
 const path = require('path');
 const { gifInfo } = require('../../lib/memebeeld.js');
-const { RITUEEL } = require('../../lib/emojigieterij.js');
+const { WACHTBERICHT } = require('../../lib/emojigieterij.js');
 
 // Het taalmodel is nep: groq-sdk neemt bij het laden van index.js deze global fetch over. `model` bepaalt
 // wat de regisseur te horen krijgt (mag ook een belofte zijn: een traag model); 'hang' antwoordt nooit
@@ -66,11 +68,27 @@ require('./harnas.js')(async (h) => {
   // Het publieke bericht van het laatste commando (null als dat commando niets publiek postte).
   let nieuwPubliek = null;
   const laatstePubliek = () => nieuwPubliek;
+  // Herziening 7: het commando antwoordt meteen met het wachtbericht en het gieten loopt los door. Dit commando
+  // wacht daarna de giet-taken af (haken.wacht), zodat het resultaat er is als het geval kijkt.
+  const haken = h.index.emojiHaken;
   const commando = async (...args) => {
     const n = gietPosts().length;
     const r = await h.commando(...args);
+    await haken.wacht();
     nieuwPubliek = gietPosts().length > n ? gietPosts().at(-1) : null;
     return r;
+  };
+  // Een respond die elk antwoord bewaart zoals het verstuurd werd (h.antwoorden legt replace_original niet vast).
+  const recorder = (lijst) => async (r) => { lijst.push(typeof r === 'string' ? { text: r } : r); };
+  // `/kroketgod <text>` als dit lid met een eigen respond, in het kanaal (extra: bv. bron 'home'); wacht daarna de
+  // giet-taken af. Geeft terug hoe lang het commando zelf duurde.
+  const paneerMet = async (u, text, respond, extra = {}) => {
+    const t0 = Date.now();
+    await h.handlers.command['/kroketgod']({ command: { user_id: u, text, channel_id: 'CKANAAL', channel_name: 'kroket-illuminati', trigger_id: 't', ...extra },
+      ack: async () => {}, respond, client: h.client });
+    const terug = Date.now() - t0;
+    await haken.wacht();
+    return terug;
   };
   const metBeeld = (p) => (p?.blocks || []).some((b) => b.type === 'image');
   const isBevestiging = (a) => /Uw emoji staat in het kanaal/.test(a?.text || '');
@@ -248,7 +266,7 @@ require('./harnas.js')(async (h) => {
   const t0H = Date.now();
   const gietVoorH = gietPosts().length;
   const klaarH = h.handlers.command['/kroketgod']({ command: { user_id: 'UF', text: 'paneer slack zwijgt', channel_id: 'CKANAAL', channel_name: 'kroket-illuminati', trigger_id: 't' },
-    ack: async () => {}, respond: async (r) => { hangAntwoorden.push(r); }, client: hangClient }).then(() => true);
+    ack: async () => {}, respond: async (r) => { hangAntwoorden.push(r); }, client: hangClient }).then(() => haken.wacht()).then(() => true);
   const opTijdH = await Promise.race([klaarH, h.wacht(9000).then(() => false)]);
   h.ok(opTijdH && gietPosts().length === gietVoorH + 1 && isBevestiging(hangAntwoorden.at(-1)) && h.lees('scores.json').UF === 7,
     `(8h) hangende emoji.list bij het paneren: na ${Date.now() - t0H} ms toch gegoten, 3 punten`);
@@ -264,10 +282,11 @@ require('./harnas.js')(async (h) => {
   try {
     await h.handlers.command['/kroketgod']({ command: { user_id: 'UE', text: 'paneer blokken breken', channel_id: 'CKANAAL', channel_name: 'kroket-illuminati', trigger_id: 't' },
       ack: async () => {}, respond: async (r) => { m2.push(r); }, client: h.client });
+    await haken.wacht(); // het publieke bericht komt na afloop: tot dan blijft postMessage met blokken falen
   } catch (err) { gegooid = err; } finally { h.schakel.faalPost = false; }
   const tekstPost = h.posts.slice(postsVoorM2);
   h.ok(!gegooid && tekstPost.length === 1 && !tekstPost[0].blocks && tekstPost[0].kanaal === 'CKANAAL' && /https:\/\/beeld\.voorbeeld\.nl\/emoji\//.test(tekstPost[0].text || '')
-    && m2.length === 2 && isBevestiging(m2.at(-1)) && m2.at(-1).replace_original === true && h.lees('scores.json').UE === 7,
+    && m2.length === 2 && m2[0].text === WACHTBERICHT && isBevestiging(m2.at(-1)) && m2.at(-1).replace_original === true && h.lees('scores.json').UE === 7,
     `(8i) publiek bericht met blokken mislukt: opnieuw met alleen tekst en de link, de bevestiging volgt, één keer betaald (${m2.length} antwoorden: ${tekstPost[0]?.text})`);
 
   // 8j. Twee leden paneren tegelijk dezelfde zin (M5): twee verschillende namen.
@@ -276,6 +295,7 @@ require('./harnas.js')(async (h) => {
   const paneerAls = (u) => h.handlers.command['/kroketgod']({ command: { user_id: u, text: 'paneer tweeling in het vet', channel_id: 'CKANAAL', channel_name: 'kroket-illuminati', trigger_id: 't' },
     ack: async () => {}, respond: async () => {}, client: h.client });
   await Promise.all([paneerAls('UA'), paneerAls('UB')]);
+  await haken.wacht();
   const tweeling = gietPosts().slice(voorTweeling);
   const namen = tweeling.map((r) => (/`([a-z0-9]+)`/.exec(JSON.stringify(r.blocks)) || [])[1]);
   h.ok(namen.length === 2 && namen[0] !== namen[1] && namen.includes('tweelinginhetvet'), `(8j) tegelijk dezelfde zin: twee verschillende namen (${namen.join(', ')})`);
@@ -283,7 +303,6 @@ require('./harnas.js')(async (h) => {
   // 10. De regisseur. Elk geval krijgt een vers lid met 20 punten; het uur wordt per geval gewist.
   const vers = (u) => { vrij(u); h.schrijf('scores.json', { ...h.lees('scores.json'), [u]: 20 }); return u; };
   const voorstelVan = (u) => h.lees('emojigieterij.json').voorstellen.filter((x) => x.userId === u).at(-1);
-  const haken = h.index.emojiHaken;
   h.schakel.emoji = {}; h.index.vergeetEmojiLijst();
   const heeftScenebeeld = fs.existsSync(path.join(__dirname, '../../lib/scenebeeld.js'));
 
@@ -330,14 +349,14 @@ require('./harnas.js')(async (h) => {
   h.ok(metBeeld(laatstePubliek()) && h.lees('scores.json').UE === 17 && v10 && v10.genre !== 'scene' && v10.genre !== 'tekening' && v10.idee === `tweede poging: stijl ${v10.genre}`,
     `(d) tekenen gooit: tweede poging met stijl ${v10 && v10.genre}, idee zegt eerlijk wat getekend is`);
 
-  // (h1) de App Home krijgt geen wachtbericht: die publiceert pas aan het eind, het bericht bleef dan staan
+  // (h1) de App Home (Herziening 7): de Home publiceert pas als de handler terugkeert, dus daar is het wachtbericht
+  //      het antwoord; na afloop alleen het publieke bericht, geen respond meer (zie ook t6)
   u = vers('UF'); model.antwoord = () => stijlScene();
   const homeAntwoorden = [];
   const gietVoorHome = gietPosts().length;
-  await h.handlers.command['/kroketgod']({ command: { user_id: u, text: 'paneer vanuit huis', channel_id: 'CKANAAL', channel_name: 'kroket-illuminati', trigger_id: 't', bron: 'home' },
-    ack: async () => {}, respond: async (r) => { homeAntwoorden.push(typeof r === 'string' ? { text: r } : r); }, client: h.client });
-  h.ok(homeAntwoorden.length === 1 && isBevestiging(homeAntwoorden[0]) && !homeAntwoorden.some((r) => /borrelt|ragout|paneermeel|Sssss/.test(r.text || ''))
-    && !homeAntwoorden[0].replace_original, '(h1) App Home: alleen de bevestiging, geen ritueel en niets te vervangen');
+  await paneerMet(u, 'paneer vanuit huis', recorder(homeAntwoorden), { bron: 'home' });
+  h.ok(homeAntwoorden.length === 1 && homeAntwoorden[0].text === WACHTBERICHT && !homeAntwoorden[0].replace_original,
+    '(h1) App Home: alleen het wachtbericht als antwoord, na afloop geen respond meer');
   // (p3) de App Home post het resultaat in het hoofdkanaal (voerHomeCommandoUit geeft KANAAL() als channel_id mee)
   const homePost = gietPosts().slice(gietVoorHome);
   h.ok(homePost.length === 1 && homePost[0].kanaal === 'CKANAAL' && metBeeld(homePost[0]) && !/kroketpunten/.test(JSON.stringify(homePost[0])),
@@ -358,15 +377,13 @@ require('./harnas.js')(async (h) => {
   h.ok(/ONVERTROUWDE_DATA/.test(vraag) && /een heel nieuwe zin/.test(vraag), '(f) de zin staat omheind in de vraag');
   h.ok(/Kroket bewaakt de frituur/.test(vraag) && /De kroket als belastinginspecteur/.test(vraag), '(f) de ideeën van eerdere emoji gaan mee');
 
-  // (g) eerst een efemeer wachtbericht, dan het antwoord; bij een weigering geen wachtbericht. De stappen
-  //     van het ritueel staan hier stil (een minuut per stap), zodat er precies twee berichten zijn.
-  u = vers('UB'); model.antwoord = () => stijlScene('Wachten op de frituur'); haken.ritueelMs = 60_000;
+  // (g) eerst het efemere wachtbericht, dan het antwoord; bij een weigering geen wachtbericht.
+  u = vers('UB'); model.antwoord = () => stijlScene('Wachten op de frituur');
   const aantalVoor = h.antwoorden.length;
   await commando(u, 'paneer wachtbericht eerst');
-  haken.ritueelMs = 2500;
   const nieuw = h.antwoorden.slice(aantalVoor);
-  h.ok(nieuw.length === 2 && nieuw[0].text === RITUEEL[0] && nieuw[0].response_type === 'ephemeral' && isBevestiging(nieuw[1]) && nieuw[1].response_type === 'ephemeral'
-    && metBeeld(laatstePubliek()), // dat de bevestiging het wachtbericht vervangt (replace_original): (r), want h.antwoorden legt dat niet vast
+  h.ok(nieuw.length === 2 && nieuw[0].text === WACHTBERICHT && nieuw[0].response_type === 'ephemeral' && isBevestiging(nieuw[1]) && nieuw[1].response_type === 'ephemeral'
+    && metBeeld(laatstePubliek()), // dat de bevestiging het wachtbericht vervangt (replace_original): (t2), want h.antwoorden legt dat niet vast
     `(g)/(p2) efemeer wachtbericht, daarna de efemere bevestiging, en het resultaat publiek (${nieuw.length} berichten)`);
   const aantalNa = h.antwoorden.length;
   await commando(u, 'paneer tweede keer vandaag');
@@ -377,70 +394,47 @@ require('./harnas.js')(async (h) => {
   h.ok(alle.length > 0 && alle.every((x) => ['stijl', 'scène', 'tekening'].includes(x.soort)), '(j) elk voorstel toont zijn soort');
   model.antwoord = () => stijlScene();
 
-  // (r) het ritueel: het wachtbericht, hoogstens twee stappen die het vervangen en het eindantwoord dat het
-  //     laatste vervangt. Samen vier antwoorden (Slack: vijf per response_url, dus één over voor de herhaling
-  //     van M2); na afloop niets meer. Een traag model (120 ms) en stappen van 15 ms (testhaak): beide stappen
-  //     komen aan de beurt.
-  const ritueelVan = async (u, text) => {
-    const antwoorden = [];
-    await h.handlers.command['/kroketgod']({ command: { user_id: u, text, channel_id: 'CKANAAL', channel_name: 'kroket-illuminati', trigger_id: 't' },
-      ack: async () => {}, respond: async (r) => { antwoorden.push(typeof r === 'string' ? { text: r } : r); }, client: h.client });
-    const klaar = antwoorden.length;
-    await h.wacht(120); // staat de klok echt stil?
-    return { antwoorden, naAfloop: antwoorden.length - klaar };
-  };
-  u = vers('UC'); haken.ritueelMs = 15;
-  model.antwoord = async () => { await h.wacht(120); return stijlScene('Het ritueel van het vet'); };
-  let rit = await ritueelVan(u, 'paneer het ritueel');
-  let [eerste, ...vervangers] = rit.antwoorden;
-  h.ok(rit.antwoorden.length === 4 && rit.naAfloop === 0, `(r) ritueel: ${rit.antwoorden.length} antwoorden (vier: er blijft er één over voor de herhaling), daarna stil (${rit.naAfloop} na afloop)`);
-  h.ok(eerste?.text === RITUEEL[0] && !eerste.replace_original && vervangers.map((r) => r.text).slice(0, 2).join('|') === RITUEEL.slice(1).join('|'),
-    '(r) eerst het wachtbericht, dan de twee stappen in volgorde');
-  h.ok(rit.antwoorden.every((r) => r.response_type === 'ephemeral') && vervangers.every((r) => r.replace_original === true),
-    '(r) alles efemeer, en elk volgend antwoord vervangt het vorige');
-  h.ok(isBevestiging(rit.antwoorden.at(-1)) && !rit.antwoorden.at(-1).blocks && rit.antwoorden.at(-1).replace_original === true,
-    '(r)/(p2) het eindantwoord (met replace_original) is de efemere bevestiging; de emoji staat publiek');
-  // Ook een foutmelding na het wachtbericht vervangt het, en het ritueel stopt.
+  // (r) Herziening 7: het ritueel van Herziening 3 is weg. Er is één wachtbericht, en de bevestiging of de
+  //     foutmelding vervangt het. De oude ritueelchecks gaan nu over dat ene bericht: (r) de foutmelding, (r2) en
+  //     (p4) het mislukte publieke bericht, (r3) en (r4) een trage en een hangende Slack. Het verloop met een trage
+  //     Gemini staat in (t1)-(t7).
+  // (r) een mislukte emoji: de foutmelding vervangt het wachtbericht; twee antwoorden en daarna stil.
   u = vers('UC'); haken.tekenFout = 2;
-  rit = await ritueelVan(u, 'paneer het ritueel faalt');
+  const rit = [];
+  await paneerMet(u, 'paneer het ritueel faalt', recorder(rit));
   haken.tekenFout = 0;
-  h.ok(rit.antwoorden.length <= 5 && rit.naAfloop === 0 && /niets afgeschreven/.test(rit.antwoorden.at(-1).text) && rit.antwoorden.at(-1).replace_original === true,
-    `(r) een mislukte emoji: de foutmelding vervangt het wachtbericht (${rit.antwoorden.length} antwoorden)`);
-  // (r2) Het ritueel én het eindantwoord met blokken mislukt (M2): de tekst-alleen-herhaling moet er ook nog
-  //      bij, dus samen hoogstens vijf antwoorden op de response_url.
-  u = vers('UC'); haken.ritueelMs = 15;
+  const ritKlaar = rit.length;
+  await h.wacht(120); // komt er na afloop nog iets?
+  h.ok(rit.length === 2 && ritKlaar === 2 && rit[0].text === WACHTBERICHT && !rit[0].replace_original && /niets afgeschreven/.test(rit[1].text) && rit[1].replace_original === true
+    && h.lees('scores.json').UC === 20 && !geboektUur('UC'), `(r) een mislukte emoji: de foutmelding vervangt het wachtbericht (${rit.length} antwoorden), niets betaald`);
+  // (r2) Geen publiek bericht én een eindantwoord met blokken dat Slack weigert (M2): de tekst-alleen-herhaling moet er
+  //      ook nog bij. Wachtbericht, eindantwoord en herhaling: drie antwoorden, binnen de vier van Herziening 7.
+  u = vers('UC');
   model.antwoord = async () => { await h.wacht(120); return stijlScene('Het ritueel met herhaling'); };
   const herhaald = [];
   h.schakel.faalPost = true; // het publieke bericht kan niet: dan het oude pad, met de M2-herhaling
   try {
-    await h.handlers.command['/kroketgod']({ command: { user_id: u, text: 'paneer het ritueel met herhaling', channel_id: 'CKANAAL', channel_name: 'kroket-illuminati', trigger_id: 't' },
-      ack: async () => {}, respond: async (r) => { herhaald.push(typeof r === 'string' ? { text: r } : r); if (r.blocks) throw new Error('invalid_blocks'); }, client: h.client });
+    await paneerMet(u, 'paneer het ritueel met herhaling', async (r) => { herhaald.push(typeof r === 'string' ? { text: r } : r); if (r.blocks) throw new Error('invalid_blocks'); });
   } finally { h.schakel.faalPost = false; }
-  h.ok(herhaald.length === 5 && herhaald.filter((r) => r.blocks).length === 1 && !herhaald.at(-1).blocks && /https:\/\/beeld\.voorbeeld\.nl\/emoji\//.test(herhaald.at(-1).text || ''),
-    `(r2) volledig ritueel, geen publiek bericht en een weigerend eindantwoord: ${herhaald.length} antwoorden (precies vijf: wacht, twee stappen, eind, herhaling als tekst)`);
+  h.ok(herhaald.length === 3 && herhaald.length <= 4 && herhaald[0].text === WACHTBERICHT && herhaald.filter((r) => r.blocks).length === 1 && !herhaald.at(-1).blocks
+    && herhaald.slice(1).every((r) => r.replace_original === true) && /https:\/\/beeld\.voorbeeld\.nl\/emoji\//.test(herhaald.at(-1).text || ''),
+    `(r2) geen publiek bericht en een weigerend eindantwoord: ${herhaald.length} antwoorden (wachtbericht, eindantwoord, herhaling als tekst)`);
   // (p4) postMessage mislukt steeds: de maker krijgt het volledige efemere antwoord (GIF, naam, link), niets publiek,
-  //      hoogstens vijf antwoorden, één keer betaald.
-  u = vers('UC'); haken.ritueelMs = 15;
+  //      hoogstens vier antwoorden, één keer betaald.
+  u = vers('UC');
   const p4 = [];
   const gietVoorP4 = gietPosts().length;
   h.schakel.faalPost = true;
-  try {
-    await h.handlers.command['/kroketgod']({ command: { user_id: u, text: 'paneer niemand ziet dit', channel_id: 'CKANAAL', channel_name: 'kroket-illuminati', trigger_id: 't' },
-      ack: async () => {}, respond: async (r) => { p4.push(typeof r === 'string' ? { text: r } : r); }, client: h.client });
-  } finally { h.schakel.faalPost = false; }
+  try { await paneerMet(u, 'paneer niemand ziet dit', recorder(p4)); } finally { h.schakel.faalPost = false; }
   const p4Eind = p4.at(-1) || {};
-  h.ok(p4.length <= 5 && gietPosts().length === gietVoorP4 && metBeeld(p4Eind) && p4Eind.response_type === 'ephemeral' && p4Eind.replace_original === true
+  h.ok(p4.length === 2 && p4[0].text === WACHTBERICHT && gietPosts().length === gietVoorP4 && metBeeld(p4Eind) && p4Eind.response_type === 'ephemeral' && p4Eind.replace_original === true
     && /`niemandziet[a-z0-9]*`/.test(JSON.stringify(p4Eind.blocks)) && !p4.some(isBevestiging) && h.lees('scores.json').UC === 17,
     `(p4) postMessage mislukt steeds: het volledige efemere antwoord voor de maker, niets publiek, ${p4.length} antwoorden, één keer betaald`);
-  haken.ritueelMs = 2500;
 
-  // (r3) stop() is hard. Een snel model (20 ms) en een Slack die elke stap pas na 300 ms aanneemt: bij het
-  //      eindantwoord is er een stap onderweg en staan er stappen in de rij. Verwacht: de stap onderweg wordt
-  //      afgewacht, de rij niet meer gestart, en het eindantwoord (met replace_original) komt als laatste aan.
-  //      Geteld wordt wat Slack aannam, in die volgorde: zo ziet de test wat Slack ziet.
-  const isStap = (a) => a.replace_original === true && RITUEEL.includes(a.text);
-  const isEind = (a) => isBevestiging(a); // het eindantwoord op de response_url is de efemere bevestiging
-  const slackRitueel = async (u, text, vertraag) => {
+  // (r3) Een trage Slack (het wachtbericht wordt pas na 1,5 s aangenomen) en een snel model: wat het wachtbericht
+  //      vervangt, komt er nooit vóór aan (anders bleef het wachtbericht staan). Geteld wordt wat Slack aannam, in die
+  //      volgorde: zo ziet de test wat Slack ziet.
+  const slackPaneer = async (u, text, vertraag) => {
     const verzonden = [], aangekomen = [];
     const t0 = Date.now();
     const klaar = h.handlers.command['/kroketgod']({ command: { user_id: u, text, channel_id: 'CKANAAL', channel_name: 'kroket-illuminati', trigger_id: 't' },
@@ -452,27 +446,28 @@ require('./harnas.js')(async (h) => {
       }, client: h.client }).then(() => true);
     const opTijd = await Promise.race([klaar, h.wacht(5000).then(() => false)]); // een hangende gieterij houdt de test niet op
     const duur = Date.now() - t0;
-    const bijEinde = aangekomen.length;
-    await h.wacht(700); // komt er na het eindantwoord nog iets aan?
-    return { verzonden, aangekomen, duur, opTijd, naAfloop: aangekomen.length - bijEinde };
+    await Promise.race([haken.wacht(), h.wacht(8000)]);
+    await h.wacht(200); // komt er na afloop nog iets aan?
+    return { verzonden, aangekomen, duur, opTijd };
   };
-  u = vers('UA'); haken.ritueelMs = 15; haken.ritueelStopMs = 500;
+  u = vers('UA');
   model.antwoord = async () => { await h.wacht(20); return stijlScene('Het vet stopt hard'); };
-  const hard = await slackRitueel(u, 'paneer het vet stopt hard', (a) => (isStap(a) ? h.wacht(300) : null));
-  h.ok(hard.opTijd && hard.verzonden.length <= 5 && hard.naAfloop === 0, `(r3) trage Slack: ${hard.verzonden.length} antwoorden (hoogstens 5), ${hard.naAfloop} na afloop`);
-  h.ok(isEind(hard.aangekomen.at(-1)) && hard.aangekomen.at(-1).replace_original === true,
-    `(r3) het eindantwoord komt als laatste aan, met replace_original (${hard.verzonden.filter(isStap).length} stappen verzonden, volgorde: ${hard.aangekomen.map((a) => (isEind(a) ? 'eind' : isStap(a) ? 'stap' : 'wacht')).join(' ')})`);
+  const traagSlack = await slackPaneer(u, 'paneer het vet stopt hard', (a) => (a.text === WACHTBERICHT ? h.wacht(1500) : null));
+  h.ok(traagSlack.opTijd && traagSlack.aangekomen.length === 2 && traagSlack.aangekomen[0].text === WACHTBERICHT
+    && isBevestiging(traagSlack.aangekomen[1]) && traagSlack.aangekomen[1].replace_original === true,
+    `(r3) trage Slack: eerst het wachtbericht, dan de bevestiging die het vervangt (${traagSlack.aangekomen.map((a) => (isBevestiging(a) ? 'eind' : 'wacht')).join(' ')})`);
 
-  // (r4) Slack hangt: het wachtbericht en de stappen komen nooit terug. De gieterij wacht hoogstens
-  //      ritueelStopMs (testhaak, 300 ms) en gaat dan door: het eindantwoord wordt verstuurd, het slot gaat eraf.
-  u = vers('UB'); haken.ritueelStopMs = 300;
-  const hangSlack = await slackRitueel(u, 'paneer slack hangt', (a) => (RITUEEL.includes(a.text) ? new Promise(() => {}) : null));
-  h.ok(hangSlack.opTijd && hangSlack.duur < 2500, `(r4) hangende Slack: de gieterij is na ${hangSlack.duur} ms klaar`);
-  h.ok(isEind(hangSlack.verzonden.at(-1)) && hangSlack.verzonden.at(-1).replace_original === true && hangSlack.aangekomen.some(isEind),
-    '(r4) het eindantwoord wordt toch verstuurd');
+  // (r4) Slack hangt: het wachtbericht komt nooit terug. Het commando en de afloop wachten er hoogstens wachtStopMs
+  //      (testhaak, 300 ms) op: het publieke bericht en de bevestiging komen toch, en het slot gaat eraf.
+  u = vers('UB'); haken.wachtStopMs = 300;
+  const gietVoorR4 = gietPosts().length;
+  const hangSlack = await slackPaneer(u, 'paneer slack hangt', (a) => (a.text === WACHTBERICHT ? new Promise(() => {}) : null));
+  h.ok(hangSlack.opTijd && hangSlack.duur < 2500, `(r4) hangende Slack: het commando is na ${hangSlack.duur} ms klaar`);
+  h.ok(isBevestiging(hangSlack.verzonden.at(-1)) && hangSlack.verzonden.at(-1).replace_original === true && hangSlack.aangekomen.some(isBevestiging)
+    && gietPosts().length === gietVoorR4 + 1 && h.lees('scores.json').UB === 17, '(r4) het publieke bericht en de bevestiging komen toch, één keer betaald');
   await commando(u, 'paneer nog eentje');
   h.ok(/koelt af/.test(laatsteAntwoord().text), `(r4) het slot is eraf: een tweede verzoek hoort de uurlimiet, niet "bezig" (${laatsteAntwoord().text})`);
-  haken.ritueelMs = 2500; haken.ritueelStopMs = 3000;
+  haken.wachtStopMs = 3000;
   model.antwoord = () => stijlScene();
 
   // (v) het verhaal: de maker is de hoofdpersoon, bij zijn bijnaam. Van het model als het hem noemt, anders
@@ -569,8 +564,7 @@ require('./harnas.js')(async (h) => {
   const voorTestK = (h.lees('emojigieterij.json').voorstellen || []).length;
   const testAntwoorden = [];
   const gietVoorTestK = gietPosts().length;
-  await h.handlers.command['/kroketgod']({ command: { user_id: 'UE', text: 'paneer terugval in de test', channel_id: 'CTEST', channel_name: 'bruin-schaap', trigger_id: 't' },
-    ack: async () => {}, respond: async (r) => { testAntwoorden.push(typeof r === 'string' ? { text: r } : r); }, client: h.client });
+  await paneerMet('UE', 'paneer terugval in de test', recorder(testAntwoorden), { channel_id: 'CTEST', channel_name: 'bruin-schaap' });
   const nieuwsteK = (h.lees('emojigieterij.json').voorstellen || []).at(-1);
   h.ok(gietPosts().length === gietVoorTestK + 1 && gietPosts().at(-1).kanaal === 'CTEST' && /testkanaal: gratis/.test(testAntwoorden.at(-1)?.text || '') && h.lees('scores.json').UE === 20 && (h.lees('emojigieterij.json').voorstellen || []).length === voorTestK + 1
     && nieuwsteK.genre === 'scene', '(k2) afgekeurde tekening in het testkanaal: de scène, niets afgeschreven');
@@ -616,7 +610,7 @@ require('./harnas.js')(async (h) => {
     const wie = Array.isArray(vraag) ? 'kritiek' : /CONCEPT:/.test(systeem) && /tekstvak/.test(systeem) ? 'concept'
       : /SVG-code/.test(systeem) ? 'tekenaar' : /regisseur van de Emojigieterij/.test(systeem) ? 'regie' : null;
     if (!wie) return { ok: false, status: 500, text: async () => 'onverwachte vraag', json: async () => ({}) };
-    gemini.verzoeken.push({ wie, body });
+    gemini.verzoeken.push({ wie, body }); // body.model: het Gemini-model van de vraag (Herziening 7)
     if (wie === 'tekenaar') tekenaar.verzoeken.push({ systeem, vraag });
     const inhoud = await (wie === 'regie' ? model.antwoord() : wie === 'tekenaar' ? tekenaar.antwoord() : gemini[wie]());
     if (inhoud === '429') return { ok: false, status: 429, text: async () => 'Too Many Requests', json: async () => ({}) };
@@ -628,7 +622,7 @@ require('./harnas.js')(async (h) => {
   // (k5a) concept en zelfkritiek: de verbeterde tekening, met het tekstvak en de letter van het concept
   u = vers('UA'); haken.getekend = [];
   model.antwoord = () => bouwMetVerhaal('Kroket in het nieuws', 'Alfa haalde het journaal.');
-  await h.commando(u, 'paneer de studio brandt');
+  await commando(u, 'paneer de studio brandt');
   v10 = voorstelVan(u);
   const conceptK = haken.getekend.find((x) => x.soort === 'tekening');
   haken.getekend = null;
@@ -643,28 +637,16 @@ require('./harnas.js')(async (h) => {
     `(k5a) de getekende scène: de verbeterde versie met tekstvak, letter van het concept (${conceptK && conceptK.letter})`);
   const gifC = laatsteGif();
   h.ok(gifC && gifC.breedte === 128 && gifC.lus === 0 && gifC.bytes < 125000 && gifC.duurMs < 10000, `(k5a) de GIF op R2: 128×128, eindeloos, < 125 KB, < 10 s (${gifC && gifC.bytes} bytes)`);
-  h.ok((await h.index.emojiGieterijDashboard(h.client)).zelfkritiek === true && h.index.ritueelStapMs() === 2500,
-    '(k5a) het dashboard ziet de zelfkritiek aan; de testhaak houdt het ritueel op 2,5 s');
+  h.ok(vanGemini('concept')[0].body.model === 'gemini-3.8-flash' && vanGemini('kritiek')[0].body.model === 'gemini-3.8-flash',
+    '(k5a) concept en zelfkritiek op het tekenmodel van het dashboard, standaard Gemini 3.8 Flash (Herziening 7)');
+  h.ok((await h.index.emojiGieterijDashboard(h.client)).zelfkritiek === true, '(k5a) het dashboard ziet de zelfkritiek aan');
 
-  // (k5b) het ritueel spreidt zich over de langere wachttijd (zonder haak): een kwart van 45 s, met de
-  //       zelfkritiek uit een kwart van 30 s, en zonder tekening of zonder Gemini 2,5 s
-  haken.ritueelMs = null;
-  const stapAan = h.index.ritueelStapMs();
-  h.schrijf('instellingen.json', { ...h.lees('instellingen.json'), emojiZelfkritiek: false });
-  const stapZonderKritiek = h.index.ritueelStapMs();
-  h.schrijf('instellingen.json', { ...h.lees('instellingen.json'), emojiTekening: false });
-  const stapZonderTekening = h.index.ritueelStapMs();
-  h.schrijf('instellingen.json', { ...h.lees('instellingen.json'), emojiTekening: true });
-  process.env.GEMINI_API_KEYS = '';
-  const stapZonderGemini = h.index.ritueelStapMs();
-  process.env.GEMINI_API_KEYS = 'nep-gemini-sleutel';
-  haken.ritueelMs = 2500;
-  h.ok(stapAan === 11250 && stapZonderKritiek === 7500 && stapZonderTekening === 2500 && stapZonderGemini === 2500,
-    `(k5b) ritueelstap: ${stapAan}, zonder zelfkritiek ${stapZonderKritiek}, zonder tekening ${stapZonderTekening}, zonder Gemini ${stapZonderGemini} ms`);
+  // (k5b) vervallen (Herziening 7): er is geen ritueel meer dat zich over de wachttijd spreidt (ritueelStapMs is weg).
 
   // (k5c) zelfkritiek uit (dashboard): één Gemini-aanroep, de eerste versie
+  h.schrijf('instellingen.json', { ...h.lees('instellingen.json'), emojiZelfkritiek: false });
   u = vers('UB'); geminiStandaard(); haken.getekend = [];
-  await h.commando(u, 'paneer zonder kritiek');
+  await commando(u, 'paneer zonder kritiek');
   const eersteK = haken.getekend.find((x) => x.soort === 'tekening');
   haken.getekend = null;
   h.ok(vanGemini('concept').length === 1 && vanGemini('kritiek').length === 0 && voorstelVan(u)?.idee === 'Concept: Een nieuwsuitzending met de kroket als verdachte.'
@@ -672,28 +654,128 @@ require('./harnas.js')(async (h) => {
     `(k5c) zelfkritiek uit: alleen het concept, de eerste versie (${gemini.verzoeken.map((x) => x.wie).join(',')})`);
   h.schrijf('instellingen.json', { ...h.lees('instellingen.json'), emojiZelfkritiek: true });
 
-  // (k5d) het ritueel met het concept: een trage Gemini (120 ms) en stappen van 15 ms (testhaak): hoogstens
-  //       vijf antwoorden, het laatste de emoji, daarna stil
-  u = vers('UC'); geminiStandaard(); haken.ritueelMs = 15;
-  const snelConcept = gemini.concept;
-  gemini.concept = async () => { await h.wacht(120); return snelConcept(); };
-  const gietVoorK5d = gietPosts().length;
-  rit = await ritueelVan(u, 'paneer het concept wacht');
-  haken.ritueelMs = 2500;
-  // Herziening 6: de emoji komt publiek in het kanaal; het laatste efemere antwoord is de bevestiging.
-  h.ok(rit.antwoorden.length <= 5 && rit.naAfloop === 0 && isBevestiging(rit.antwoorden.at(-1)) && gietPosts().length === gietVoorK5d + 1
-    && metBeeld(gietPosts().at(-1)) && voorstelVan(u)?.genre === 'tekening',
-    `(k5d) ritueel met het concept: ${rit.antwoorden.length} antwoorden (hoogstens 5), daarna stil, de bevestiging als laatste en de emoji publiek`);
+  // (k5d) vervallen (Herziening 7): het ritueel met het concept is nu het verloop van (t1)-(t2) hieronder.
 
-  // (k5e) Gemini geeft een 429 op het concept: de keten tekent zoals in Herziening 4 (Gemini koelt dan af)
+  // (t) Herziening 7: tekenen op Gemini 3.8 Flash (de standaard op het dashboard) en later posten. De nep-Gemini
+  //     doet hier lang over een concept: het commando wacht daar niet op.
+  const DRIE = 'gemini-3.8-flash', TWEE = 'gemini-2.5-flash';
+  const conceptModellen = () => vanGemini('concept').map((x) => x.body.model);
+  const traagConcept = (ms) => { const snel = gemini.concept; gemini.concept = async () => { await h.wacht(ms); return snel(); }; };
+
+  // (t1) het commando antwoordt meteen met het wachtbericht (efemeer, niets te vervangen) en wacht niet op het tekenen:
+  //      nog niets publiek, niets betaald, geen uur, en de giet-taak loopt nog.
+  u = vers('UC'); geminiStandaard(); traagConcept(800);
+  const t1 = [];
+  const gietVoorT1 = gietPosts().length;
+  const t0T1 = Date.now();
+  await h.handlers.command['/kroketgod']({ command: { user_id: u, text: 'paneer het vet stookt', channel_id: 'CKANAAL', channel_name: 'kroket-illuminati', trigger_id: 't' },
+    ack: async () => {}, respond: recorder(t1), client: h.client });
+  const terugT1 = Date.now() - t0T1;
+  h.ok(terugT1 < 500 && t1.length === 1 && t1[0].text === WACHTBERICHT && t1[0].response_type === 'ephemeral' && !t1[0].replace_original
+    && gietPosts().length === gietVoorT1 && h.lees('scores.json').UC === 20 && !geboektUur('UC') && haken.lopend.size > 0,
+    `(t1) het commando antwoordt na ${terugT1} ms met het wachtbericht en wacht niet op het tekenen`);
+  // (t2) na afloop: het publieke bericht, en de bevestiging vervangt het wachtbericht; één keer betaald, het uur geboekt.
+  await haken.wacht();
+  h.ok(gietPosts().length === gietVoorT1 + 1 && metBeeld(gietPosts().at(-1)) && t1.length === 2 && isBevestiging(t1[1]) && t1[1].replace_original === true
+    && t1[1].response_type === 'ephemeral' && h.lees('scores.json').UC === 17 && Number.isFinite(geboektUur('UC')) && voorstelVan(u)?.genre === 'tekening',
+    `(t2) na afloop: publiek bericht en bevestiging (replace_original), één keer betaald (${t1.length} antwoorden)`);
+  h.ok(conceptModellen().join(',') === DRIE && vanGemini('kritiek').length === 1 && vanGemini('kritiek').every((x) => x.body.model === DRIE),
+    `(t2) concept en zelfkritiek op ${DRIE} (${conceptModellen().join(',')})`);
+
+  // (t3) mislukt alles (de tekening, de scène van de regie en de stijl): de foutmelding vervangt het wachtbericht,
+  //      niets betaald, geen uur, geen voorstel, niets publiek.
+  u = vers('UD'); geminiStandaard(); haken.tekenFout = 3;
+  const t3 = [];
+  const gietVoorT3 = gietPosts().length;
+  const voorstellenVoorT3 = h.lees('emojigieterij.json').voorstellen.length;
+  await paneerMet(u, 'paneer alles mislukt', recorder(t3));
+  haken.tekenFout = 0;
+  h.ok(t3.length === 2 && t3[0].text === WACHTBERICHT && /niets afgeschreven/.test(t3[1].text) && t3[1].replace_original === true && h.lees('scores.json').UD === 20
+    && !geboektUur('UD') && h.lees('emojigieterij.json').voorstellen.length === voorstellenVoorT3 && gietPosts().length === gietVoorT3,
+    `(t3) mislukt alles: de foutmelding vervangt het wachtbericht, niets betaald, geen uur (${t3.map((a) => a.text).join(' | ')})`);
+
+  // (t4) een tweede paneer van hetzelfde lid terwijl de eerste nog in het vet ligt: "bezig", zonder wachtbericht.
+  u = vers('UE'); geminiStandaard(); traagConcept(600);
+  const t4 = [];
+  const gietVoorT4 = gietPosts().length;
+  const paneerT4 = (text) => h.handlers.command['/kroketgod']({ command: { user_id: u, text, channel_id: 'CKANAAL', channel_name: 'kroket-illuminati', trigger_id: 't' },
+    ack: async () => {}, respond: recorder(t4), client: h.client });
+  await paneerT4('paneer eerst deze');
+  await paneerT4('paneer dan deze');
+  const bezigT4 = t4.slice();
+  await haken.wacht();
+  h.ok(bezigT4.length === 2 && bezigT4[0].text === WACHTBERICHT && /staat nog in het vet/.test(bezigT4[1].text) && t4.length === 3 && isBevestiging(t4[2])
+    && gietPosts().length === gietVoorT4 + 1 && h.lees('scores.json').UE === 17,
+    `(t4) een tweede paneer tijdens het gieten: bezig, één emoji, één keer betaald (${bezigT4.map((a) => a.text).join(' | ')})`);
+
+  // (t5) drie leden tegelijk: hoogstens twee op het trage tekenmodel, de derde meteen op het model van de keten.
+  geminiStandaard(); traagConcept(400); haken.traagPiek = 0;
+  const drie = ['UA', 'UB', 'UF'].map(vers);
+  const gietVoorT5 = gietPosts().length;
+  await Promise.all(drie.map((wie, i) => h.handlers.command['/kroketgod']({ command: { user_id: wie, text: `paneer drie tegelijk ${['een', 'twee', 'drie'][i]}`,
+    channel_id: 'CKANAAL', channel_name: 'kroket-illuminati', trigger_id: 't' }, ack: async () => {}, respond: async () => {}, client: h.client })));
+  await haken.wacht();
+  const modellenT5 = conceptModellen();
+  h.ok(modellenT5.filter((m) => m === DRIE).length === 2 && modellenT5.filter((m) => m === TWEE).length === 1 && haken.traagPiek === 2
+    && gietPosts().length === gietVoorT5 + 3 && drie.every((wie) => h.lees('scores.json')[wie] === 17),
+    `(t5) drie tegelijk: twee op ${DRIE}, de derde op ${TWEE} (${modellenT5.join(',')}; piek ${haken.traagPiek}), alle drie gegoten`);
+  // Daarna is de teller weer leeg: een volgende emoji tekent weer op het trage model (t6).
+
+  // (t6) de App Home: de Home publiceert pas als de handler terugkeert, dus het wachtbericht is het antwoord; na afloop
+  //      alleen het publieke bericht in het hoofdkanaal, geen respond meer.
+  u = vers('UD'); geminiStandaard(); traagConcept(400);
+  const t6 = [];
+  const gietVoorT6 = gietPosts().length;
+  await h.handlers.command['/kroketgod']({ command: { user_id: u, text: 'paneer vanuit de home', channel_id: 'CKANAAL', channel_name: 'kroket-illuminati', trigger_id: 't', bron: 'home' },
+    ack: async () => {}, respond: recorder(t6), client: h.client });
+  const t6BijTerugkeer = t6.map((a) => a.text);
+  const postsBijTerugkeerT6 = gietPosts().length;
+  await haken.wacht();
+  h.ok(t6BijTerugkeer.length === 1 && t6BijTerugkeer[0] === WACHTBERICHT && postsBijTerugkeerT6 === gietVoorT6 && t6.length === 1
+    && gietPosts().length === gietVoorT6 + 1 && gietPosts().at(-1).kanaal === 'CKANAAL' && conceptModellen()[0] === DRIE && h.lees('scores.json').UD === 17,
+    '(t6) App Home: het wachtbericht als antwoord, na afloop alleen het publieke bericht in het hoofdkanaal');
+
+  // (t7) het dashboard zet het tekenmodel op 2.5 Flash: het snelle pad, alleen het model van de keten, en hetzelfde
+  //      verloop (wachtbericht, dan de bevestiging). Daarna weer 3.8.
+  u = vers('UC'); geminiStandaard();
+  h.index.saveInstellingen({ emojiTekenModel: TWEE });
+  const dashT7 = await h.index.emojiGieterijDashboard(h.client);
+  const t7 = [];
+  await paneerMet(u, 'paneer snel gegoten', recorder(t7));
+  h.ok(dashT7.tekenModel === TWEE && conceptModellen().join(',') === TWEE && vanGemini('kritiek').every((x) => x.body.model === TWEE)
+    && t7.length === 2 && t7[0].text === WACHTBERICHT && isBevestiging(t7[1]) && t7[1].replace_original === true && h.lees('scores.json').UC === 17,
+    `(t7) tekenmodel 2.5 op het dashboard: het snelle pad, hetzelfde verloop (${conceptModellen().join(',')})`);
+  h.index.saveInstellingen({ emojiTekenModel: DRIE });
+  h.ok((await h.index.emojiGieterijDashboard(h.client)).tekenModel === DRIE, '(t7) en weer terug op 3.8 Flash');
+
+  // (t8) het hele gieten duurt hoogstens gietMaxMs (5 minuten; testhaak 300 ms). Een concept dat binnen zijn eigen
+  //      deadline blijft maar te laat is voor het geheel: de foutmelding vervangt het wachtbericht, niets betaald,
+  //      geen uur. Wat daarna nog binnenkomt, reserveert en uploadt niets meer.
+  u = vers('UE'); geminiStandaard(); traagConcept(1500); haken.gietMaxMs = 300;
+  const r2VoorT8 = h.r2.length, gietVoorT8 = gietPosts().length;
+  const t8 = [];
+  const terugT8 = await paneerMet(u, 'paneer te lang in het vet', recorder(t8));
+  haken.gietMaxMs = 300_000;
+  h.ok(terugT8 < 500 && t8.length === 2 && t8[0].text === WACHTBERICHT && /niets afgeschreven/.test(t8[1].text) && t8[1].replace_original === true
+    && h.lees('scores.json').UE === 20 && !geboektUur('UE'), `(t8) te lang in het vet: de foutmelding na de grens, niets betaald (${t8.map((a) => a.text).join(' | ')})`);
+  const totT8 = Date.now() + 8000; // het concept komt na 1,5 s alsnog binnen; daarna de zelfkritiek en de GIF
+  while (!vanGemini('kritiek').length && Date.now() < totT8) await h.wacht(100);
+  await h.wacht(2000);
+  h.ok(vanGemini('kritiek').length === 1 && h.r2.length === r2VoorT8 && gietPosts().length === gietVoorT8 && h.lees('scores.json').UE === 20,
+    '(t8) wat na de grens nog getekend wordt, gaat niet meer naar R2 of het kanaal');
+
+  // (k5e) Gemini geeft een 429 op het concept: eerst op 3.8 Flash, dan (de terugval, Herziening 7) op 2.5 Flash, en dan
+  //       tekent de keten zoals in Herziening 4 (Gemini koelt dan af)
   u = vers('UD'); geminiStandaard(); gemini.concept = () => '429'; tekenaar.antwoord = () => TEKENING;
-  await h.commando(u, 'paneer gemini is op');
+  await commando(u, 'paneer gemini is op');
   v10 = voorstelVan(u);
   h.ok(vanGemini('kritiek').length === 0 && tekenaar.verzoeken.length === 1 && v10 && v10.genre === 'tekening' && v10.idee === 'Tekening: Een kroket zwaait onder een draaiende zon.'
     && h.lees('scores.json').UD === 17, `(k5e) Gemini 429: de tekening van de keten (${v10 && v10.idee}), precies 3 punten`);
+  h.ok(conceptModellen().join(',') === `${DRIE},${TWEE}`, `(k5e) eerst het concept op ${DRIE}, dan de terugval op ${TWEE} (${conceptModellen().join(',')})`);
 
   h.schakel.fetch = null; process.env.GEMINI_API_KEYS = '';
   require('../../lib/llm.js').providerCooldownTot.clear();
+  require('../../lib/llm.js').geminiKeyCooldownTot.clear();
   tekenaar.antwoord = () => 'Vandaag teken ik niet.';
   model.antwoord = () => stijlScene();
 
@@ -703,8 +785,11 @@ require('./harnas.js')(async (h) => {
   vrij('UD'); // UD mag weer: de proef begint met een schoon uur
   const proefAntwoorden = [];
   const magNogVandaagUD = () => !geboektUur('UD');
-  const proef = (kanaal, extra = {}) => h.handlers.command['/kroketgod']({ command: { user_id: 'UD', text: 'paneer proef in het vet', channel_id: kanaal.id, channel_name: kanaal.naam, trigger_id: 't', ...extra },
-    ack: async () => {}, respond: async (r) => { proefAntwoorden.push(typeof r === 'string' ? r : JSON.stringify(r)); }, client: h.client });
+  const proef = async (kanaal, extra = {}) => {
+    await h.handlers.command['/kroketgod']({ command: { user_id: 'UD', text: 'paneer proef in het vet', channel_id: kanaal.id, channel_name: kanaal.naam, trigger_id: 't', ...extra },
+      ack: async () => {}, respond: async (r) => { proefAntwoorden.push(typeof r === 'string' ? r : JSON.stringify(r)); }, client: h.client });
+    await haken.wacht();
+  };
   const gietVoorProef = gietPosts().length;
   await proef({ id: 'CKANAAL', naam: 'kroket-illuminati' });
   await proef({ id: 'CKANAAL', naam: 'kroket-illuminati' }, { bron: 'home' });
@@ -720,6 +805,7 @@ require('./harnas.js')(async (h) => {
   const voorAlias = (h.lees('emojigieterij.json').voorstellen || []).length;
   await h.handlers.command['/kroketgod']({ command: { user_id: 'UD', text: 'emoji het vet spat', channel_id: 'CTEST', channel_name: 'bruin-schaap', trigger_id: 't' },
     ack: async () => {}, respond: async (r) => { proefAntwoorden.push(typeof r === 'string' ? r : JSON.stringify(r)); }, client: h.client });
+  await haken.wacht();
   const nieuwste = (h.lees('emojigieterij.json').voorstellen || []).at(-1);
   h.ok((h.lees('emojigieterij.json').voorstellen || []).length === voorAlias + 1 && nieuwste?.zin === 'het vet spat' && metBeeld(gietPosts().at(-1)) && gietPosts().at(-1).kanaal === 'CTEST'
     && /het vet spat/.test(JSON.stringify(gietPosts().at(-1).blocks)),
@@ -923,6 +1009,7 @@ require('./harnas.js')(async (h) => {
   for (const zin of ['paneer test een', 'paneer test twee']) {
     await h.handlers.command['/kroketgod']({ command: { user_id: 'UA', text: zin, channel_id: 'CTEST', channel_name: 'bruin-schaap', trigger_id: 't' },
       ack: async () => {}, respond: async (r) => { testU.push(r); }, client: h.client });
+    await haken.wacht();
   }
   h.ok(gietPosts().slice(gietVoorTestU).filter((p) => p.kanaal === 'CTEST').length === 2 && testU.filter((r) => /testkanaal: gratis/.test(r.text || '')).length === 2 && h.lees('scores.json').UA === 17 && geboektUur('UA') === eersteUur,
     '(u) in het testkanaal onbeperkt en gratis, het uur blijft staan');
