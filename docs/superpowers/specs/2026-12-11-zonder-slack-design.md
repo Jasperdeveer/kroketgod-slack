@@ -309,9 +309,11 @@ Een eigen gezicht, geen Slack-kloon:
 - leden met hun profielfoto (of een paneerbal met initialen)
 - de tone of voice van de Kroket God in alle teksten ("U", plechtig)
 
+**De app heet "De Tempel"** (besluit van de eigenaar, 11 december 2026), op het beginscherm en in het manifest. **De sfeer volgt de telefoon** (besluit van de eigenaar): licht is perkament, donker is "frituurvet bij nacht".
+
 Vier tabs:
 - **Het Kanaal**
-- **De Tempel** (de Home)
+- **Het Heiligdom** (de Home; niet "De Tempel", want zo heet de app al)
 - **Voor uw ogen alleen** (het postvak, met teller)
 - **Ik** (passkeys, meldingen, uitloggen, installatiehulp voor iPhone en Android)
 
