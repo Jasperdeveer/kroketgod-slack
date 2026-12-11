@@ -5,7 +5,9 @@
 // (leesRegie) zoals een antwoord van het model, en tekent ze met maakSceneGif. Figuren komen willekeurig
 // uit alle Fluent-figuren (ALLE_SLEUTELS), soms met een teken dat niet bestaat. Elke GIF moet 128×128
 // zijn, eindeloos lopen, kleiner zijn dan EMOJI_MAX_BYTES en korter dan 10 s, net als in de dekkingstest.
-// Aan het eind een samenvatting; bij een fout is de exitcode 1.
+// Daarna krijgt elk format van lib/emojiformats.js nog een eigen reeks willekeurige zinnen, zodat ook
+// een format dat de dobbelsteen hierboven overslaat getekend wordt (en het tekent via maakSceneGif,
+// zoals index.js). Aan het eind een samenvatting; bij een fout is de exitcode 1.
 
 'use strict';
 
@@ -14,8 +16,10 @@ const { gifInfo, zaad } = require('../lib/memebeeld.js');
 const { BOUWDOOS, leesRegie } = require('../lib/regisseur.js');
 const { heeftFiguur, ALLE_SLEUTELS } = require('../lib/fluent.js');
 const { EMOJI_MAX_BYTES } = require('../lib/emojigieterij.js');
+const { FORMATS } = require('../lib/emojiformats.js');
 
 const AANTAL = Math.max(1, parseInt(process.argv[2], 10) || 300);
+const PER_FORMAT = Math.max(3, Math.round(AANTAL / 50)); // de extra reeks per format
 const rng = zaad('fuzz-scenes');
 const kies = (lijst) => lijst[Math.floor(rng() * lijst.length)];
 const sleutel = (lijst) => kies(Object.keys(lijst));
@@ -62,13 +66,9 @@ function scene(i) {
 (async () => {
   const fouten = [];
   const max = { bytes: [0], duur: [0], render: [0] };
-  let stijlen = 0;
-  for (let i = 0; i < AANTAL; i++) {
-    const s = scene(i), z = zin();
-    const toeval = Math.floor(rng() * 0xffffffff).toString(16).padStart(8, '0');
-    const wat = s ? `#${i} ${s.soort === 'stijl' ? `stijl ${s.stijl}` : `${s.achtergrond.soort}/${s.effect}/${s.letter}/${s.grap.soort}`} "${z}"` : `#${i}`;
-    if (!s) { fouten.push(`${wat}: leesRegie gaf null`); continue; }
-    if (s.soort === 'stijl') stijlen++;
+  let stijlen = 0, formats = 0;
+  const toevalNu = () => Math.floor(rng() * 0xffffffff).toString(16).padStart(8, '0');
+  const proef = async (s, z, toeval, wat) => {
     try {
       const t0 = process.hrtime.bigint();
       const g = await maakSceneGif(s, z, { zaad: z, toeval });
@@ -86,9 +86,28 @@ function scene(i) {
     } catch (e) {
       fouten.push(`${wat}: ${e.message}`);
     }
+  };
+  for (let i = 0; i < AANTAL; i++) {
+    const s = scene(i), z = zin();
+    const toeval = toevalNu();
+    const wat = s ? `#${i} ${s.soort === 'stijl' ? `stijl ${s.stijl}` : `${s.achtergrond.soort}/${s.effect}/${s.letter}/${s.grap.soort}`} "${z}"` : `#${i}`;
+    if (!s) { fouten.push(`${wat}: leesRegie gaf null`); continue; }
+    if (s.soort === 'stijl') stijlen++;
+    if (s.soort === 'stijl' && Object.hasOwn(FORMATS, s.stijl)) formats++;
+    await proef(s, z, toeval, wat);
+  }
+  // De extra reeks: elk format met PER_FORMAT willekeurige zinnen, door de regisseur heen.
+  for (const format of Object.keys(FORMATS)) {
+    for (let j = 0; j < PER_FORMAT; j++) {
+      const s = leesRegie(JSON.stringify({ soort: 'stijl', stijl: format, idee: `fuzz ${format} ${j}` }), { heeftFiguur });
+      const z = zin(), toeval = toevalNu(), wat = `format ${format} #${j} "${z}"`;
+      if (!s || s.stijl !== format) { fouten.push(`${wat}: leesRegie kent het format niet`); continue; }
+      await proef(s, z, toeval, wat);
+    }
   }
   for (const f of fouten) console.error(`FOUT ${f}`);
-  console.log(`fuzz: ${AANTAL} scènes (${stijlen} stijl, ${AANTAL - stijlen} vrij), ${fouten.length} fouten; ` +
+  console.log(`fuzz: ${AANTAL} scènes (${stijlen} stijl waarvan ${formats} format, ${AANTAL - stijlen} vrij) ` +
+    `+ ${Object.keys(FORMATS).length} formats × ${PER_FORMAT} zinnen, ${fouten.length} fouten; ` +
     `grootste GIF ${max.bytes[0]} bytes (${max.bytes[1]}), langste duur ${max.duur[0]} ms (${max.duur[1]}), ` +
     `langzaamste render ${max.render[0]} ms (${max.render[1]})`);
   process.exit(fouten.length ? 1 : 0);
