@@ -3,7 +3,8 @@
 // gevonden in Slack, een andere naam koppelen, opnemen in de eigen lijst en weer schrappen. Herziening 3:
 // het wachtritueel (r, r3, r4), het verhaal met de maker (v), een zin van alleen leestekens (z) en `emoji`
 // als stille bijnaam van `paneer`. Herziening 4 (k): regie en tekening tegelijk, de tekening als soort
-// 'tekening', elke mislukte tekening valt terug op de scène, en de schakelaar emojiTekening.
+// 'tekening', elke mislukte tekening valt terug op de scène, en de schakelaar emojiTekening. De spot-emoji
+// (s1-s8): na een zondebok, een kaart of een casinoverlies op de hoogste inzet giet de Kroket God er zelf een.
 // Zie docs/superpowers/specs/2026-12-10-emojigieterij-design.md. Draaien: node scripts/rooktest/emojigieterij.js
 'use strict';
 const fs = require('fs');
@@ -18,6 +19,11 @@ const { RITUEEL } = require('../../lib/emojigieterij.js');
 // die tegelijk lopen.
 const model = { antwoord: null, verzoeken: [] };
 const tekenaar = { antwoord: () => 'Vandaag teken ik niet.', verzoeken: [] };
+// De spot-emoji (lib/spotemoji.js): één vraag voor scène, zin en sneer, herkend aan de aanvulling SPOT-EMOJI.
+const spotter = { antwoord: () => 'geen json', verzoeken: [] };
+// Andere modelvragen (het vonnis van de zondebok, de uitspraak over een kaart): pas in de spot-gevallen
+// een vast antwoord, daarvoor een fout, zodat paneer geen onverwachte aanroepen doet.
+const overig = { antwoord: null, verzoeken: [] };
 const gelijk = { open: 0, piek: 0 };
 const stijlScene = (idee = 'De kroket als beveiliger van het vetbad') => JSON.stringify({ soort: 'stijl', stijl: 'neon', idee });
 const bouwScene = (idee = 'De kroket als belastinginspecteur die bonnetjes afkeurt') => JSON.stringify({
@@ -30,7 +36,7 @@ globalThis.fetch = async (url, opts = {}) => {
   const body = JSON.parse(opts.body || '{}');
   const systeem = body.messages?.find((m) => m.role === 'system')?.content || '';
   const vraag = body.messages?.filter((m) => m.role === 'user').map((m) => m.content).join('\n') || '';
-  const wie = /SVG-code/.test(systeem) ? tekenaar : /regisseur van de Emojigieterij/.test(systeem) ? model : null;
+  const wie = /SVG-code/.test(systeem) ? tekenaar : /SPOT-EMOJI/.test(systeem) ? spotter : /regisseur van de Emojigieterij/.test(systeem) ? model : overig.antwoord ? overig : null;
   if (!wie) throw new Error('onverwachte modelvraag in de emoji-rooktest');
   wie.verzoeken.push({ systeem, vraag });
   gelijk.open++;
@@ -503,4 +509,148 @@ require('./harnas.js')(async (h) => {
   h.schrijf('instellingen.json', { ...h.lees('instellingen.json'), emojiGieterij: false });
   await h.commando('UB', 'paneer hallo daar');
   h.ok(/gesloten/.test(laatsteAntwoord().text), 'schakelaar uit');
+
+  // (s) De spot-emoji (Herziening 3). De kans staat op 1 (testhaak); tussen de gevallen wordt de stand
+  //     gewist, behalve waar het plafond of het doelwit getest wordt. Elke haak is fire-and-forget:
+  //     spotHaken.wacht() wacht de spot-emoji af die nog in het vet liggen.
+  const sh = h.index.spotHaken;
+  const zet = (extra) => h.schrijf('instellingen.json', { ...h.lees('instellingen.json'), ...extra });
+  zet({ emojiGieterij: true, emojiVoorIedereen: true, emojiSpot: true, emojiTekening: true, stilModus: false, alleenTestkanaal: false });
+  sh.kans = 1; sh.rng = () => 0.3;
+  overig.antwoord = () => 'De Kroket God heeft gesproken. Het vonnis is geveld en de frituur zwijgt.';
+  const wisSpot = () => { const st = h.lees('emojigieterij.json'); delete st.spot; h.schrijf('emojigieterij.json', st); };
+  const spotStaat = () => h.lees('emojigieterij.json').spot || {};
+  const isSpot = (p) => (p.blocks || []).some((b) => b.type === 'image' && /\/emoji\/spot-/.test(b.image_url || ''));
+  const spotPosts = () => h.posts.filter(isSpot);
+  const zinVan = (p) => (p.blocks.find((b) => b.type === 'image').alt_text || '').replace(/^Spot-emoji: /, '');
+  const sneerVan = (p) => p.blocks[0]?.text?.text || '';
+  const LEDEN = /alfa|bravo|charlie|delta|echo|foxtrot/i;
+  const bijnaamIn = (vraag) => (/Bijnaam van het doelwit[^\n]*\n([^\n]+)\n/.exec(vraag) || [])[1] || '';
+  // Een goed antwoord: een bouwscène met zin en sneer; de sneer noemt de bijnaam uit de vraag.
+  const spotGoed = (zin, sneer = (naam) => `${naam} is gewogen en te licht bevonden. De frituur rouwt niet.`) => (vraag) =>
+    JSON.stringify({ ...JSON.parse(bouwScene('Spot: de kroket fluit af')), zin, sneer: sneer(bijnaamIn(vraag)) });
+  const tel = () => { spotter.verzoeken.length = 0; tekenaar.verzoeken.length = 0; model.verzoeken.length = 0; };
+  const casino = h.index.casinoMax();
+  const verlies = async (u, inzet = casino) => { h.index.boekCasinoUitslag(u, 'roulette', inzet, 0, 'rood, viel 0'); await sh.wacht(); };
+  const voorstellenVoorS = h.lees('emojigieterij.json').voorstellen.length;
+  const scoresVoorS = JSON.stringify(h.lees('scores.json'));
+
+  // (s1) zondebok: Alfa wijst aan, het lot valt op Bravo (Math.random 0.2 → het tweede lid). De spotter is
+  //      traag (300 ms): het commando is eerder klaar dan de spot-emoji. Twee modelaanroepen: spot en tekening.
+  wisSpot(); tel(); h.schrijf('daglimieten.json', {});
+  spotter.antwoord = async (vraag) => { await h.wacht(300); return spotGoed('Offer van de week')(vraag); };
+  tekenaar.antwoord = () => TEKENING;
+  const echtRandom = Math.random;
+  Math.random = () => 0.2;
+  const voorS1 = spotPosts().length;
+  try { await h.commando('UA', 'zondebok'); } finally { Math.random = echtRandom; }
+  const nogNiet = spotPosts().length === voorS1;
+  await sh.wacht();
+  const s1 = spotPosts().at(-1);
+  h.ok(nogNiet && spotPosts().length === voorS1 + 1, '(s1) zondebok: het commando wacht niet op de spot-emoji, die komt erna');
+  h.ok(s1 && s1.kanaal === 'CKANAAL' && sneerVan(s1).includes('Bravo') && s1.blocks[0].text.verbatim === true
+    && /^https:\/\/beeld\.voorbeeld\.nl\/emoji\/spot-[0-9a-f]{8}\.gif$/.test(s1.blocks[1].image_url) && /Gepaneerd door de Kroket God/.test(JSON.stringify(s1.blocks.at(-1))),
+    `(s1) in het kanaal: de sneer met de bijnaam (verbatim), de GIF op R2 en de ondertekening (${s1 && sneerVan(s1)})`);
+  h.ok(s1 && zinVan(s1) === 'Offer van de week' && !LEDEN.test(zinVan(s1)), `(s1) de zin van het model, zonder ledennaam (${s1 && zinVan(s1)})`);
+  h.ok(spotter.verzoeken.length === 1 && tekenaar.verzoeken.length === 1 && model.verzoeken.length === 0,
+    `(s1) twee modelaanroepen: spot ${spotter.verzoeken.length}, tekening ${tekenaar.verzoeken.length}, regie ${model.verzoeken.length}`);
+  h.ok(/ONVERTROUWDE_DATA[^\n]*Bijnaam van het doelwit[^\n]*\nBravo\n/.test(spotter.verzoeken[0]?.vraag || '') && /zondebok/.test(spotter.verzoeken[0]?.vraag || ''),
+    '(s1) de vraag: de bijnaam omheind en de aanleiding');
+  const gifS1 = laatsteGif();
+  h.ok(gifS1 && gifS1.breedte === 128 && gifS1.hoogte === 128 && gifS1.lus === 0 && gifS1.bytes < 125000 && /\/emoji\/spot-/.test(h.r2.at(-1).url) && !LEDEN.test(h.r2.at(-1).url),
+    `(s1) de GIF op R2: 128×128, eindeloos, < 125 KB, zonder naam in de sleutel (${gifS1 && gifS1.bytes} bytes)`);
+  h.ok(spotStaat().aantal === 1 && spotStaat().laatsteDoel === 'UB', `(s1) geboekt: ${JSON.stringify(spotStaat())}`);
+  h.ok(h.posts.indexOf(s1) > 0 && !isSpot(h.posts[h.posts.indexOf(s1) - 1]), '(s1) eerst het vonnis, dan de spot-emoji');
+
+  // (s2) kaart: de Raad kent Charlie een gele kaart toe. Het model zet een ledennaam in de zin (vaste zin),
+  //      en een vermelding, een link en @here in de sneer (geschoond). Met emojiTekening uit: één aanroep.
+  wisSpot(); tel(); zet({ emojiTekening: false });
+  spotter.antwoord = spotGoed('Charlie eruit!', (naam) => `${naam} <@UA> kijk @here naar https://kroket.nl/x en ga zitten.`);
+  const kaartPoll = (doelwitId, hadAlKaart) => h.schrijf('gelekaartpoll.json', {
+    actief: true, doelwitId, aanklagerId: 'UA', reden: 'ketchup op de kroket', hadAlKaart, godStem: 'terecht', bondgenootIds: [],
+    gestart: Date.now() - 60_000, sluitTs: Date.now() - 1, kanaal: 'CKANAAL', berichtTs: '999' });
+  kaartPoll('UC', false);
+  h.schakel.reacties = [{ name: 'large_yellow_square', users: ['UD', 'UE'] }];
+  await h.index.sluitGeleKaartPoll(h.client, { rng: () => 0.99 });
+  await sh.wacht();
+  const s2 = spotPosts().at(-1);
+  h.ok(h.lees('gelekaartpoll.json').uitkomst === 'terecht' && s2 && s2 !== s1 && sneerVan(s2).startsWith('Charlie'), `(s2) gele kaart: een spot-emoji over Charlie (${s2 && sneerVan(s2)})`);
+  h.ok(s2 && zinVan(s2) === 'GEEL!', `(s2) een ledennaam in de zin: de vaste zin (${s2 && zinVan(s2)})`);
+  h.ok(s2 && !/<|@|http|kroket\.nl/.test(sneerVan(s2)), `(s2) de sneer zonder vermelding, @here of link: ${s2 && sneerVan(s2)}`);
+  h.ok(spotter.verzoeken.length === 1 && tekenaar.verzoeken.length === 0 && model.verzoeken.length === 0, '(s2) tekening uit: alleen de spotvraag');
+  // (s2b) een rode kaart (de tweede gele deze week): ook een spot-emoji.
+  wisSpot(); zet({ emojiTekening: true }); tekenaar.antwoord = () => 'Vandaag teken ik niet.';
+  spotter.antwoord = spotGoed('Rood is rood');
+  kaartPoll('UE', true);
+  const voorS2b = spotPosts().length;
+  await h.index.sluitGeleKaartPoll(h.client, { rng: () => 0.99 });
+  await sh.wacht();
+  h.ok(spotPosts().length === voorS2b + 1 && sneerVan(spotPosts().at(-1)).includes('Echo') && h.lees('verbanning.json').UE?.kaart === 'rood',
+    `(s2b) rode kaart: een spot-emoji over Echo (${sneerVan(spotPosts().at(-1))})`);
+  h.schakel.reacties = [];
+
+  // (s3) casino: verloren op de hoogste inzet. Verlies onder het maximum of winst op het maximum: niets.
+  wisSpot(); tel(); spotter.antwoord = spotGoed('Alles weg');
+  const voorS3 = spotPosts().length;
+  await verlies('UD', casino - 1);
+  h.index.boekCasinoUitslag('UD', 'roulette', casino, casino * 2, 'zwart, viel 2'); await sh.wacht();
+  h.ok(spotPosts().length === voorS3 && spotter.verzoeken.length === 0, `(s3) verlies onder het maximum (${casino - 1}) of winst: geen spot-emoji`);
+  await verlies('UD');
+  const s3 = spotPosts().at(-1);
+  h.ok(spotPosts().length === voorS3 + 1 && sneerVan(s3).includes('Delta') && zinVan(s3) === 'Alles weg', `(s3) verloren op de hoogste inzet (${casino}): een spot-emoji over Delta`);
+
+  // (s4) het plafond: hooguit 2 per ISO-week. De derde deze week komt niet.
+  wisSpot();
+  const voorS4 = spotPosts().length;
+  await verlies('UA'); await verlies('UB'); await verlies('UC');
+  h.ok(spotPosts().length === voorS4 + 2 && spotStaat().aantal === 2 && spotStaat().laatsteDoel === 'UB', `(s4) plafond: 2 van de 3 (${JSON.stringify(spotStaat())})`);
+
+  // (s5) niet twee keer achter elkaar hetzelfde doelwit
+  wisSpot();
+  const voorS5 = spotPosts().length;
+  await verlies('UF'); await verlies('UF');
+  h.ok(spotPosts().length === voorS5 + 1 && spotStaat().aantal === 1, '(s5) hetzelfde doelwit twee keer: één spot-emoji');
+  await verlies('UA');
+  h.ok(spotPosts().length === voorS5 + 2, '(s5) daarna een ander doelwit: wel');
+
+  // (s6) emojiSpot uit (en de hele gieterij uit): niets, en geen modelaanroep
+  wisSpot(); tel();
+  const voorS6 = spotPosts().length;
+  zet({ emojiSpot: false }); await verlies('UB');
+  zet({ emojiSpot: true, emojiGieterij: false }); await verlies('UB');
+  zet({ emojiGieterij: true, stilModus: true }); await verlies('UB');
+  zet({ stilModus: false });
+  h.ok(spotPosts().length === voorS6 && spotter.verzoeken.length === 0 && !spotStaat().aantal, '(s6) emojiSpot uit, gieterij uit of stilmodus: geen spot-emoji, geen aanroep');
+  h.ok((await h.index.emojiGieterijDashboard(h.client)).spot === true, '(s6) het dashboard ziet de schakelaar');
+
+  // (s7) de proef (emojiVoorIedereen uit): de spot-emoji komt in het testkanaal, niet in het hoofdkanaal.
+  //      Voor iedereen, maar alleen-testkanaal aan: niets in het hoofdkanaal.
+  wisSpot(); zet({ emojiVoorIedereen: false });
+  const voorS7 = spotPosts().length;
+  await verlies('UB');
+  h.ok(spotPosts().length === voorS7 + 1 && spotPosts().at(-1).kanaal === 'CTEST', `(s7) proefstand: in het testkanaal (${spotPosts().at(-1).kanaal})`);
+  wisSpot(); zet({ emojiVoorIedereen: true, alleenTestkanaal: true });
+  await verlies('UB');
+  zet({ alleenTestkanaal: false });
+  h.ok(spotPosts().length === voorS7 + 1, '(s7) alleen-testkanaal: niets in het hoofdkanaal');
+
+  // (s8) het model geeft rommel: toch een spot-emoji, met de vaste zin, de vaste sneer en de lokale regie
+  //      (geen regie-aanroep van maakEmoji).
+  wisSpot(); tel();
+  spotter.antwoord = () => 'Dit is geen JSON. Ik weiger te spotten.';
+  const voorS8 = spotPosts().length;
+  await verlies('UC');
+  const s8 = spotPosts().at(-1);
+  const { vasteSneer } = require('../../lib/spotemoji.js');
+  h.ok(spotPosts().length === voorS8 + 1 && zinVan(s8) === 'HET HUIS WINT' && sneerVan(s8) === vasteSneer('casino', 'Charlie'),
+    `(s8) rommel: de vaste zin en de vaste sneer (${zinVan(s8)} | ${sneerVan(s8)})`);
+  h.ok(spotter.verzoeken.length >= 1 && model.verzoeken.length === 0, `(s8) geen regie-aanroep: de lokale regie (spot ${spotter.verzoeken.length}, regie ${model.verzoeken.length})`);
+
+  // Over alle gevallen: nooit een ledennaam in de zin, geen voorstel, geen kosten.
+  h.ok(spotPosts().length >= 8 && spotPosts().every((p) => !LEDEN.test(zinVan(p))), `(s) geen ledennaam in een GIF-zin (${spotPosts().map(zinVan).join(' | ')})`);
+  h.ok(h.lees('emojigieterij.json').voorstellen.length === voorstellenVoorS, '(s) een spot-emoji is geen voorstel op het dashboard');
+  // De zondebok (UB) verloor een punt en UD won in (s3) aan roulette; verder verandert er niets.
+  const zonder = (sc) => JSON.stringify(Object.fromEntries(Object.entries(sc).filter(([u]) => !['UB', 'UD'].includes(u))));
+  h.ok(zonder(h.lees('scores.json')) === zonder(JSON.parse(scoresVoorS)), '(s) de spot-emoji kost niemand punten');
+  sh.kans = null; sh.rng = null;
 });

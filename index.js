@@ -7225,6 +7225,7 @@ async function voerKroketCommandoUit({ command, respond, client }) {
         (straf ? '' : `${zondebok.bijnaam} bezit geen kroketpunt meer, dus er valt niets af te nemen: alleen de schande blijft. Vermeld GEEN puntenaantal. `) +
         'Begin DIRECT met het vonnis, geen inleidingszin, geen verwijzing naar wie dit aanvroeg of waarom.', 400, false);
       await postToChannel(client, command.channel_id, tekst);
+      spotEmoji(client, zondeId, 'zondebok'); // soms giet de Kroket God er een emoji over; hier wacht niets op
       return;
     }
 
@@ -11433,6 +11434,7 @@ async function emojiGieterijDashboard(client) {
       aan: instelling('emojiGieterij') !== false,
       voorIedereen: !!instelling('emojiVoorIedereen'),
       tekening: instelling('emojiTekening') !== false,
+      spot: instelling('emojiSpot') !== false,
       slackBereikbaar,
       voorstellen: [...(emojiGieterijStaat().voorstellen || [])].reverse().map((v) => ({
         id: v.id, zin: v.zin, naam: v.naam, genre: v.genre, soort: emojigieterij.soortVan(v.genre), idee: v.idee || '', url: v.url, ts: v.ts, status: v.status,
@@ -11442,7 +11444,8 @@ async function emojiGieterijDashboard(client) {
     };
   } catch (err) {
     console.warn('⚠️ Emojigieterij: dashboard mislukt:', err.message);
-    return { aan: instelling('emojiGieterij') !== false, voorIedereen: !!instelling('emojiVoorIedereen'), tekening: instelling('emojiTekening') !== false, slackBereikbaar, voorstellen: [], eigen: [] };
+    return { aan: instelling('emojiGieterij') !== false, voorIedereen: !!instelling('emojiVoorIedereen'), tekening: instelling('emojiTekening') !== false,
+      spot: instelling('emojiSpot') !== false, slackBereikbaar, voorstellen: [], eigen: [] };
   }
 }
 
@@ -11587,6 +11590,99 @@ async function gietEmoji(client, userId, ruweTekst, { wacht, gratis = false } = 
     return { ok: true, ...emojigieterij.antwoordBericht({ zin: toets.zin, naam, url, verhaal }, { gratis }) };
   } finally {
     _emojiInHetVet.delete(userId);
+  }
+}
+
+// ── De spot-emoji (Herziening 3): de Kroket God paneert zelf ─────────────────
+// Na een zondebok-aanwijzing, een toegekende gele of rode kaart of een casinoverlies op de hoogste inzet
+// giet de Kroket God soms zelf een emoji over het doelwit en zet hem met een sneer in het kanaal: 40 %
+// kans, hooguit 2 per ISO-week en nooit twee keer achter elkaar hetzelfde doelwit. Het pure deel staat in
+// lib/spotemoji.js. Eén modelaanroep levert scène, zin en sneer; daarna tekent maakEmoji met die regie
+// klaar (met emojiTekening aan komt de AI-tekening erbij): samen hooguit twee aanroepen. Valt het model
+// uit, dan de vaste zin, de vaste sneer en de lokale regie. Geen kosten, geen daglimiet en geen voorstel
+// op het dashboard. De naam staat alleen in de sneer, als bijnaam; de zin in de GIF noemt nooit een lid.
+// Tijdens de proef (emojiVoorIedereen uit) gaat hij naar het testkanaal, zonder bekend testkanaal nergens heen.
+const spotemoji = require('./lib/spotemoji.js');
+// Testhaken (alleen de rooktest zet ze): de kans en het toeval. lopend: de spot-emoji die nog in het vet
+// liggen; wacht() wacht ze allemaal af.
+const _spotHaken = { kans: null, rng: null, lopend: new Set(), wacht: () => Promise.all([..._spotHaken.lopend]) };
+let _spotInHetVet = false; // één tegelijk: twee aanleidingen vlak na elkaar geven er niet twee
+
+// Waar de spot-emoji heen mag: { kanaal } of { reden } waarom niet. Stilmodus geldt overal, weekendrust en
+// alleen-testkanaal alleen voor het hoofdkanaal.
+function spotKanaal() {
+  if (instelling('emojiGieterij') === false || instelling('emojiSpot') === false) return { reden: 'uit' };
+  if (instelling('stilModus')) return { reden: 'stil' };
+  if (!instelling('emojiVoorIedereen')) {
+    const test = [...TEST_KANAAL_IDS][0];
+    return test ? { kanaal: test } : { reden: 'geen testkanaal' };
+  }
+  if (!mogAutonoomPosten()) return { reden: 'rust' };
+  return KANAAL() ? { kanaal: KANAAL() } : { reden: 'geen kanaal' };
+}
+
+// De haak bij een aanleiding: 'zondebok', 'kaart' of 'casino'. Fire-and-forget: de aanleiding wacht nergens
+// op. Geeft een belofte die nooit verwerpt (de rooktest wacht erop); een fout komt alleen in de log.
+function spotEmoji(client, doelId, aanleiding) {
+  const klus = spotEmojiGieten(client, doelId, aanleiding).catch((err) => {
+    // De fout, niet de URL: een netwerkfout van node-fetch noemt de hele URL.
+    const melding = String(err?.data?.error || err?.message || err).replace(/https?:\/\/\S+/g, '<url>').slice(0, 200);
+    console.warn('⚠️ Spot-emoji mislukt:', melding);
+    return { ok: false, reden: 'fout' };
+  });
+  _spotHaken.lopend.add(klus);
+  klus.finally(() => _spotHaken.lopend.delete(klus));
+  return klus;
+}
+
+async function spotEmojiGieten(client, doelId, aanleiding) {
+  await new Promise((ja) => setImmediate(ja)); // de aanleiding gaat voor: tot hier liep alles in haar beurt
+  if (!Object.hasOwn(spotemoji.AANLEIDINGEN, aanleiding)) return { ok: false, reden: 'onbekend' };
+  const lid = loadMembers()[doelId];
+  if (!lid) return { ok: false, reden: 'geen lid' };
+  const { kanaal, reden } = spotKanaal();
+  if (!kanaal) return { ok: false, reden };
+  if (_spotInHetVet) return { ok: false, reden: 'bezig' };
+  const nu = Date.now();
+  const rng = _spotHaken.rng || Math.random;
+  const staat = emojiGieterijStaat();
+  const kans = _spotHaken.kans ?? spotemoji.KANS;
+  if (!spotemoji.magSpotten(staat.spot, { doel: doelId, nu, rng, kans })) return { ok: false, reden: 'niet nu' };
+  _spotInHetVet = true;
+  try {
+    const bijnaam = lid.bijnaam || 'Ongepaneerde vreemdeling';
+    const lees = { heeftFiguur: fluent.heeftFiguur, leden: loadMembers(), negeer: STOPWOORDEN };
+    const leesOpties = { ...lees, bijnaam };
+    // Eén modelaanroep (niveau slim, deadline 20 s): scène, zin en sneer.
+    const { systeem, vraag } = spotemoji.spotVraag(aanleiding, { bijnaam, recent: emojigieterij.recenteIdeeen(staat) });
+    let gelezen = null;
+    try {
+      const deadlineMs = _emojiHaken.regieDeadlineMs;
+      const rauw = await emojimaker.metDeadline(() => _draaiModellen([{ role: 'system', content: systeem }, { role: 'user', content: vraag }], 600, 'slim', {
+        keurKarakter: false, fallback: null, temperatuur: 1, deadlineMs, valideer: (t) => !!spotemoji.leesSpot(t, leesOpties)?.scene,
+      }), deadlineMs, 'spot');
+      gelezen = spotemoji.leesSpot(rauw, leesOpties);
+    } catch (err) {
+      console.warn('⚠️ Spot-emoji: het model viel uit, de vaste tekst en de lokale regie:', String(err?.message || err).slice(0, 120));
+    }
+    const plan = spotemoji.kiesSpot(aanleiding, { gelezen, bijnaam, rng, lees });
+    const id = randomBytes(4).toString('hex');
+    // De regie is er al: maakEmoji vraagt alleen nog de tekening (als emojiTekening aan staat).
+    const gegoten = await emojimaker.maakEmoji({
+      zin: plan.zin, maker: bijnaam, draaiModellen: _draaiModellen, toeval: rng, recent: [],
+      opties: {
+        regie: plan.regie, tekening: instelling('emojiTekening') !== false, lees,
+        tekenDeadlineMs: _emojiHaken.tekenDeadlineMs, id, genres: staat.genres || [], tekenGif: tekenEmojiGif,
+      },
+    });
+    const url = await zetOpR2(gegoten.buf, `emoji/spot-${id}.gif`, 'image/gif', { fetch, timeout: 30000 });
+    await slackLimiter.schedule(() => client.chat.postMessage({ channel: kanaal, ...spotemoji.spotBericht({ sneer: plan.sneer, url, zin: plan.zin }) }));
+    // Pas nu telt hij mee: een mislukte spot-emoji kost geen plek in de week.
+    writeJSON(EMOJIGIETERIJ_BESTAND, { ...emojiGieterijStaat(), spot: spotemoji.boekSpot(emojiGieterijStaat().spot, { doel: doelId, nu }) });
+    console.log(`🫕 Spot-emoji geplaatst (${aanleiding}, ${gegoten.soort}, ${gegoten.buf.length} bytes).`);
+    return { ok: true, kanaal, zin: plan.zin, sneer: plan.sneer, url, soort: gegoten.soort };
+  } finally {
+    _spotInHetVet = false;
   }
 }
 
@@ -14550,6 +14646,8 @@ function boekCasinoUitslag(userId, spel, inzet, uitbetaling, wat, extra) {
   if (uitbetaling > 0) pasScoreAan(userId, uitbetaling);
   writeJSON('casinostats.json', boekCasinoStat(readJSON('casinostats.json', {}), dagSleutel(), userId, spel, inzet, uitbetaling, extra));
   const netto = uitbetaling - inzet;
+  // Verloren op de hoogste inzet: soms giet de Kroket God er een emoji over (spotEmoji, Herziening 3). Hier wacht niets op.
+  if (netto < 0 && inzet >= casinoMax()) spotEmoji(app.client, userId, 'casino');
   // Alleen grote winsten: de weekrede stuurt elke gebeurtenis naar de keten, en tien spellen per
   // lid per dag blazen die prompt op.
   if (netto >= CASINO_VERKONDIG_VANAF) logGebeurtenis('casino', userId, `${loadMembers()[userId]?.bijnaam || userId} won ${netto} aan ${CASINO_SPELLEN[spel].plek} (${wat})`);
@@ -15951,7 +16049,7 @@ async function voerRitueelUit(client, { userId, ritueel, rest, channelId, respon
 
 // De rooktests (scripts/rooktest/) komen zo bij de regisseur.
 if (process.env.KROKET_ROOKTEST) module.exports = { maakBeeldBytes, herstelKaartbeelden, startStilleMissie, dagSleutel, stadKeuzes, voegToeAanArchief, regieKlok, voerOffer, voerBamischijfAanval, bouwDashboardData, voerDashboardActie, saveInstellingen, casinoOpen, regieTik, bouwRegieStand, voerIngreepUit, UITVOERDERS, regieStaat, bewaarRegie, stemZaak, sluitZaak, mogAutonoomPosten, werkdagenStil, casinoToegangReden, casinoMax, casinoPlafond, boekCasinoUitslag, sluitGeleKaartPoll, startGeleKaartPoll, voerDuel, voerEer, winkelPrijs, prijsRedenen, prijsToelichting, CRON_LABELS, geplandeCronMeta, BINGO_POOL, bouwDossierBlok, voerRitueelUit, raadpleegStaat, bewaarRaadpleeg, bouwAppHomeBlocks, bouwNaslagVenster, kapHomeBlocks, stemTribunaal, vollooiMissie, telActie, getMondayOfWeek, kiesOpdrachten, opdrachtHaalbaar, opdrachtTekst, opdrachtPool, alleOpdrachten, kenAlliantiePuntenBonus, draagBijAanSeizoen, bedelUitkomst, legDagstandVast, OPPERKROKET_ID, bouwAppHome2Blocks, publiceerHome, homeKrijgt2, homeKaart, homeBeelden, zorgVoorKaartbeelden, voerTrekkingUit, rotteKroketTik, rkStaat, rkBewaar, rkSaboteer, rotteKroketDashboard, rotteKroketAfblazen, memeVanDeDag, memeStaat, memeBewaar, memeDashboard, laadNederlandseFeestdagen, isFeestdagOp,
-  emojiLijst, vergeetEmojiLijst: () => { _werkruimteEmoji = null; _emojiOnderweg = null; }, emojiGieterijDashboard, slimmeEmoji, emojiHaken: _emojiHaken }; // vergeet: een nieuwe schakel.emoji geldt meteen
+  emojiLijst, vergeetEmojiLijst: () => { _werkruimteEmoji = null; _emojiOnderweg = null; }, emojiGieterijDashboard, slimmeEmoji, emojiHaken: _emojiHaken, spotEmoji, spotHaken: _spotHaken }; // vergeet: een nieuwe schakel.emoji geldt meteen
 
 // Wat het dashboard over het casino laat zien (bouwDashboardData) en kan (/api/casino).
 function casinoDashboardData(naam) {
@@ -18678,7 +18776,7 @@ async function sluitGeleKaartPoll(client, { rng = Math.random } = {}) {
     if (!einde) {
       await postToChannel(client, poll.kanaal,
         `👑 *DE KAART GLIJDT AF* 👑\n\n> De voordracht tegen *${naam}* is toegekend, en twee keer geel is rood. Maar *${naam}* draagt de *Gouden Korst*: de kaart glijdt eraf. Geen schorsing — en de Korst is nu op.${stemBlok}`);
-    }
+    } else spotEmoji(client, poll.doelwitId, 'kaart'); // de spot-emoji; hier wacht niets op
     return poll;
   }
 
@@ -18702,6 +18800,7 @@ async function sluitGeleKaartPoll(client, { rng = Math.random } = {}) {
     `🟨 *GELE KAART TOEGEKEND* 🟨\n\n> De Raad kent *${naam}* een gele kaart toe: een uur geschorst. Een tweede gele kaart deze week is rood: een dag.`
   );
   await postToChannel(client, poll.kanaal, `<@${poll.doelwitId}>\n\n${tekst}\n\n_🟨 Geschorst tot ${terugTijd}._${stemBlok}`);
+  spotEmoji(client, poll.doelwitId, 'kaart'); // de spot-emoji; hier wacht niets op
   return poll;
 }
 
