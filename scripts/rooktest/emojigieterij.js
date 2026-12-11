@@ -56,6 +56,14 @@ globalThis.fetch = async (url, opts = {}) => {
 
 require('./harnas.js')(async (h) => {
   const laatsteAntwoord = () => h.antwoorden.at(-1);
+  // Dit lid mag weer paneren: de limiet van een vorig geval weg.
+  const vrij = (u) => {
+    let st = {};
+    try { st = h.lees('emojigieterij.json'); } catch (_) { /* nog geen staat */ }
+    if (st.gegoten) delete st.gegoten[u];
+    h.schrijf('emojigieterij.json', st);
+    h.schrijf('daglimieten.json', {});
+  };
   h.schrijf('instellingen.json', { weekendRust: false, emojiVoorIedereen: true }); // ook op zaterdag en zondag; niet de proefstand
   h.schrijf('scores.json', { UA: 10, UB: 10, UC: 2, UD: 3 });
 
@@ -205,8 +213,43 @@ require('./harnas.js')(async (h) => {
   h.ok(d3.slackBereikbaar === false && d3.voorstellen.length > 0 && duur < 6000 && hangt === 1, `hangende emoji.list: na ${duur} ms klaar, één aanroep`);
   h.index.vergeetEmojiLijst();
 
+  // 8h. emoji.list hangt tijdens het paneren (M1): hoogstens vier seconden, dan toch gieten zonder botsingscontrole.
+  vrij('UF'); h.schrijf('scores.json', { ...h.lees('scores.json'), UF: 10 });
+  const hangClient = new Proxy(h.client, { get: (doel, ns) => (ns === 'emoji' ? { list: () => new Promise(() => {}) } : doel[ns]) });
+  const hangAntwoorden = [];
+  const t0H = Date.now();
+  const klaarH = h.handlers.command['/kroketgod']({ command: { user_id: 'UF', text: 'paneer slack zwijgt', channel_id: 'CKANAAL', channel_name: 'kroket-illuminati', trigger_id: 't' },
+    ack: async () => {}, respond: async (r) => { hangAntwoorden.push(r); }, client: hangClient }).then(() => true);
+  const opTijdH = await Promise.race([klaarH, h.wacht(9000).then(() => false)]);
+  h.ok(opTijdH && (hangAntwoorden.at(-1)?.blocks || []).some((b) => b.type === 'image') && h.lees('scores.json').UF === 7,
+    `(8h) hangende emoji.list bij het paneren: na ${Date.now() - t0H} ms toch gegoten, 3 punten`);
+  h.index.vergeetEmojiLijst();
+
+  // 8i. Het eindantwoord met blokken mislukt (M2, bv. invalid_blocks). De punten zijn dan al betaald: nog één
+  //     keer, met alleen de tekst (en daarin de link).
+  vrij('UE'); h.schrijf('scores.json', { ...h.lees('scores.json'), UE: 10 });
+  const m2 = [];
+  let gegooid = null;
+  try {
+    await h.handlers.command['/kroketgod']({ command: { user_id: 'UE', text: 'paneer blokken breken', channel_id: 'CKANAAL', channel_name: 'kroket-illuminati', trigger_id: 't' },
+      ack: async () => {}, respond: async (r) => { m2.push(r); if (r.blocks) throw new Error('invalid_blocks'); }, client: h.client });
+  } catch (err) { gegooid = err; }
+  const alleenTekst = m2.at(-1) || {};
+  h.ok(!gegooid && m2.filter((r) => r.blocks).length === 1 && !alleenTekst.blocks && /https:\/\/beeld\.voorbeeld\.nl\/emoji\//.test(alleenTekst.text || '')
+    && alleenTekst.replace_original === true && h.lees('scores.json').UE === 7,
+    `(8i) eindantwoord met blokken mislukt: opnieuw met alleen tekst en de link, één keer betaald (${m2.length} antwoorden: ${alleenTekst.text})`);
+
+  // 8j. Twee leden paneren tegelijk dezelfde zin (M5): twee verschillende namen.
+  vrij('UA'); vrij('UB'); h.schrijf('scores.json', { ...h.lees('scores.json'), UA: 10, UB: 10 });
+  const tweeling = [];
+  const paneerAls = (u) => h.handlers.command['/kroketgod']({ command: { user_id: u, text: 'paneer tweeling in het vet', channel_id: 'CKANAAL', channel_name: 'kroket-illuminati', trigger_id: 't' },
+    ack: async () => {}, respond: async (r) => { if (r.blocks) tweeling.push(r); }, client: h.client });
+  await Promise.all([paneerAls('UA'), paneerAls('UB')]);
+  const namen = tweeling.map((r) => (/`([a-z0-9]+)`/.exec(JSON.stringify(r.blocks)) || [])[1]);
+  h.ok(namen.length === 2 && namen[0] !== namen[1] && namen.includes('tweelinginhetvet'), `(8j) tegelijk dezelfde zin: twee verschillende namen (${namen.join(', ')})`);
+
   // 10. De regisseur. Elk geval krijgt een vers lid met 20 punten; de limiet wordt per geval gewist.
-  const vers = (u) => { h.schrijf('daglimieten.json', {}); h.schrijf('scores.json', { ...h.lees('scores.json'), [u]: 20 }); return u; };
+  const vers = (u) => { vrij(u); h.schrijf('scores.json', { ...h.lees('scores.json'), [u]: 20 }); return u; };
   const voorstelVan = (u) => h.lees('emojigieterij.json').voorstellen.filter((x) => x.userId === u).at(-1);
   const haken = h.index.emojiHaken;
   h.schakel.emoji = {}; h.index.vergeetEmojiLijst();

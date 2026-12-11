@@ -6798,7 +6798,16 @@ async function voerKroketCommandoUit({ command, respond, client }) {
       // In het testkanaal test de eigenaar onbeperkt: gratis en zonder daglimiet.
       const gratis = command.bron !== 'home' && isTestKanaalCmd;
       const uit = await gietEmoji(client, command.user_id, ruw, { wacht, gratis });
-      await respond({ text: uit.text, ...(uit.blocks ? { blocks: uit.blocks } : {}), response_type: 'ephemeral', ...(gewacht ? { replace_original: true } : {}) });
+      const vervang = gewacht ? { replace_original: true } : {};
+      try {
+        await respond({ text: uit.text, ...(uit.blocks ? { blocks: uit.blocks } : {}), response_type: 'ephemeral', ...vervang });
+      } catch (err) {
+        // Slack weigerde het antwoord (bv. invalid_blocks), maar de punten zijn al betaald: nog één keer,
+        // alleen de tekst (daar staat de link naar de GIF in). De fout zonder URL in de log.
+        console.warn('⚠️ Emojigieterij: eindantwoord geweigerd, nog eens als tekst:', String(err?.data?.error || err?.message || err).replace(/https?:\/\/\S+/g, '<url>').slice(0, 200));
+        try { await respond({ text: uit.text, response_type: 'ephemeral', ...vervang }); }
+        catch (err2) { console.warn('⚠️ Emojigieterij: ook het eindantwoord als tekst mislukte:', String(err2?.data?.error || err2?.message || err2).replace(/https?:\/\/\S+/g, '<url>').slice(0, 200)); }
+      }
       return;
     }
 
@@ -11371,6 +11380,7 @@ const EMOJIGIETERIJ_BESTAND = 'emojigieterij.json';
 registreerFeature({ naam: 'emojigieterij', state: [EMOJIGIETERIJ_BESTAND, 'eigenemoji.json'] });
 const emojiGieterijStaat = () => readJSON(EMOJIGIETERIJ_BESTAND, {});
 const _emojiInHetVet = new Set(); // leden met een emoji in de maak: een dubbelklik in de Home giet er geen twee
+const _emojiNamenInHetVet = new Set(); // voorgestelde namen die nog niet in emojigieterij.json staan (M5)
 
 // De eigen emoji van de werkruimte (emoji.list: naam → URL), tien minuten in het geheugen. De gokkast
 // en de Emojigieterij delen hem: samen één aanroep per tien minuten. Een mislukte aanroep wordt niet
@@ -11385,10 +11395,11 @@ async function werkruimteEmoji(client) {
   return emoji;
 }
 
-// De namen daarvan, voor de botsingscontrole. Faalt emoji.list (scope, rate limit), dan een lege lijst:
-// de emoji wordt toch gegoten, alleen zonder die controle.
+// De namen daarvan, voor de botsingscontrole. Hoogstens EMOJI_WACHT_MS (emojiLijstBinnen, hieronder): faalt
+// emoji.list (scope, rate limit) of duurt het langer, dan een lege lijst. De emoji wordt toch gegoten,
+// alleen zonder die controle, en een hangende Slack houdt het paneren niet op.
 async function emojiLijst(client) {
-  try { return new Set(Object.keys(await werkruimteEmoji(client))); }
+  try { return await emojiLijstBinnen(client); }
   catch (err) {
     console.warn('⚠️ Emojilijst ophalen mislukt:', err.data?.error || err.message);
     return new Set();
@@ -11400,7 +11411,7 @@ async function emojiLijst(client) {
 // kaart wacht er hoogstens EMOJI_WACHT_MS op. Er loopt hoogstens één aanroep tegelijk (een die na tien
 // minuten nog hangt, wordt losgelaten): de Slack-client wacht bij een rate limit of storing en probeert
 // opnieuw, en anders zette elke poll er een hangende bij, in dezelfde wachtrij als de rest van de bot.
-// Gooit bij een fout of time-out (emojiLijst slikt die in, en dan wist de kaart niet dat Slack zweeg).
+// Gooit bij een fout of time-out (emojiLijst slikt die in voor het paneren; de kaart wil weten dat Slack zweeg).
 const EMOJI_WACHT_MS = 4000;
 let _emojiOnderweg = null, _emojiOnderwegSinds = 0;
 async function emojiLijstBinnen(client) {
@@ -11540,6 +11551,7 @@ async function gietEmoji(client, userId, ruweTekst, { wacht, gratis = false } = 
   if (!toets.ok) return weiger(toets.reden);
   if (_emojiInHetVet.has(userId)) return weiger('bezig');
   _emojiInHetVet.add(userId); // vóór de eerste await, anders glipt een dubbelklik erdoor
+  let gereserveerd = null; // de naam van deze emoji, tot hij in emojigieterij.json staat
   try {
     const dag = dagSleutel();
     if (!gratis && !magNogVandaag(loadDaglimieten(), 'emoji', userId, dag)) return weiger('limiet');
@@ -11562,7 +11574,13 @@ async function gietEmoji(client, userId, ruweTekst, { wacht, gratis = false } = 
         },
       });
       ({ genre, idee, verhaal } = gegoten);
-      naam = emojigieterij.stelNaamVoor(toets.woorden, [...await emojiLijst(client), ...emojigieterij.bezetteNamen(staat)]);
+      // Twee emoji tegelijk krijgen nooit dezelfde naam: de staat opnieuw gelezen (staat is van vóór het
+      // tekenen; wat intussen gegoten werd, staat er nu in) en de namen die nog in het vet liggen erbij.
+      // Synchroon, van lezen tot reserveren.
+      const inSlack = await emojiLijst(client);
+      naam = emojigieterij.stelNaamVoor(toets.woorden, [...inSlack, ...emojigieterij.bezetteNamen(emojiGieterijStaat()), ..._emojiNamenInHetVet]);
+      gereserveerd = naam;
+      _emojiNamenInHetVet.add(naam);
       url = await zetOpR2(gegoten.buf, `emoji/${naam}-${id}.gif`, 'image/gif', { fetch, timeout: 30000 });
     } catch (err) {
       // De fout, niet de zin: een netwerkfout van node-fetch noemt de hele URL, en daarin staat de naam.
@@ -11590,6 +11608,7 @@ async function gietEmoji(client, userId, ruweTekst, { wacht, gratis = false } = 
     return { ok: true, ...emojigieterij.antwoordBericht({ zin: toets.zin, naam, url, verhaal }, { gratis }) };
   } finally {
     _emojiInHetVet.delete(userId);
+    if (gereserveerd) _emojiNamenInHetVet.delete(gereserveerd);
   }
 }
 
