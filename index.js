@@ -6795,7 +6795,7 @@ async function voerKroketCommandoUit({ command, respond, client }) {
         gewacht = true;
         return respond({ text, response_type: 'ephemeral', ...(vervang ? { replace_original: true } : {}) });
       };
-      // In het testkanaal test de eigenaar onbeperkt: gratis en zonder daglimiet.
+      // In het testkanaal test de eigenaar onbeperkt: gratis en zonder uurlimiet.
       const gratis = command.bron !== 'home' && isTestKanaalCmd;
       const uit = await gietEmoji(client, command.user_id, ruw, { wacht, gratis });
       const vervang = gewacht ? { replace_original: true } : {};
@@ -11370,7 +11370,8 @@ planCron('30 15 * * 1-5', () => memeVanDeDag(app.client, { modus: 'cron' })
 // tegelijk, en het tekenen in lib/scenebeeld.js (op de tekenaar van de Meme van de Dag,
 // lib/memebeeld.js). Hier staan het wachtritueel, de kosten en de volgorde: de
 // GIF gaat op R2 (emoji/, zonder lifecycle-regel), en pas als hij daar staat gaan er punten af en telt
-// de daglimiet. Het antwoord is efemeer; een mens voegt de emoji daarna zelf toe in Slack.
+// het uur (één betaalde emoji per lid per uur, in emojigieterij.json). Het antwoord is efemeer; een mens
+// voegt de emoji daarna zelf toe in Slack.
 // Zie docs/superpowers/specs/2026-12-10-emojigieterij-design.md.
 
 const emojigieterij = require('./lib/emojigieterij.js');
@@ -11538,7 +11539,7 @@ function startEmojiRitueel(wacht) {
 // opties.wacht(tekst, { vervang }): stuurt een efemeer wachtbericht, nadat de goedkope controles geslaagd
 // zijn, en daarna de stappen van het ritueel (vervang: true). Het eindantwoord vervangt het dan ook. Op
 // wacht wordt hoogstens ritueelStopMs gewacht (zie startEmojiRitueel).
-// gratis: het testkanaal. Geen kosten, geen daglimiet en geen weekregel; laatste emoji en voorstel wel.
+// gratis: het testkanaal. Geen kosten, geen uurlimiet en geen weekregel; laatste emoji en voorstel wel.
 async function gietEmoji(client, userId, ruweTekst, { wacht, gratis = false } = {}) {
   const { KOSTEN } = emojigieterij;
   const weiger = (reden, extra) => ({ ok: false, text: emojigieterij.weigerTekst(reden, extra) });
@@ -11553,8 +11554,11 @@ async function gietEmoji(client, userId, ruweTekst, { wacht, gratis = false } = 
   _emojiInHetVet.add(userId); // vóór de eerste await, anders glipt een dubbelklik erdoor
   let gereserveerd = null; // de naam van deze emoji, tot hij in emojigieterij.json staat
   try {
-    const dag = dagSleutel();
-    if (!gratis && !magNogVandaag(loadDaglimieten(), 'emoji', userId, dag)) return weiger('limiet');
+    // Eén per uur, vóór het ritueel en de modelaanroepen. Het testkanaal is gratis en onbeperkt.
+    if (!gratis) {
+      const mag = emojigieterij.magGieten(emojiGieterijStaat(), userId, Date.now());
+      if (!mag.ok) return weiger('limiet', { wachtMs: mag.wachtMs });
+    }
     const saldo = loadScores()[userId] || 0;
     if (!gratis && saldo < KOSTEN) return weiger('saldo', { saldo });
 
@@ -11596,15 +11600,17 @@ async function gietEmoji(client, userId, ruweTekst, { wacht, gratis = false } = 
     const saldoNu = loadScores()[userId] || 0;
     if (!gratis && saldoNu < KOSTEN) return weiger('saldo', { saldo: saldoNu });
 
-    // De GIF staat op R2. Nu pas betalen, de week een neutrale regel geven (zonder zin, emojinaam of
-    // verhaal), de dag boeken en het voorstel vastleggen (zonder verhaal).
+    // De GIF staat op R2. Nu pas betalen en de week een neutrale regel geven (zonder zin, emojinaam of
+    // verhaal). Dan in één schrijfbeurt het voorstel vastleggen (zonder verhaal) en het uur boeken: één keer
+    // lezen, beide wijzigingen, één keer schrijven. Van het tellen hierboven tot hier synchroon: niets
+    // glipt ertussen.
+    const ts = Date.now();
     if (!gratis) {
       pasScoreAan(userId, -KOSTEN);
       logGebeurtenis('winkel', userId, `${loadMembers()[userId]?.bijnaam || 'Ongepaneerde vreemdeling'} liet een emoji gieten (−${KOSTEN})`);
-      saveDaglimieten(boekDaglimiet(loadDaglimieten(), 'emoji', userId, dag));
     }
-    writeJSON(EMOJIGIETERIJ_BESTAND, emojigieterij.legVoorstelVast(emojiGieterijStaat(),
-      { id, userId, zin: toets.zin, naam, genre, idee, url, ts: Date.now() }));
+    const vastgelegd = emojigieterij.legVoorstelVast(emojiGieterijStaat(), { id, userId, zin: toets.zin, naam, genre, idee, url, ts });
+    writeJSON(EMOJIGIETERIJ_BESTAND, gratis ? vastgelegd : emojigieterij.boekGiet(vastgelegd, userId, ts));
     return { ok: true, ...emojigieterij.antwoordBericht({ zin: toets.zin, naam, url, verhaal }, { gratis }) };
   } finally {
     _emojiInHetVet.delete(userId);
@@ -11618,8 +11624,8 @@ async function gietEmoji(client, userId, ruweTekst, { wacht, gratis = false } = 
 // kans, hooguit 2 per ISO-week en nooit twee keer achter elkaar hetzelfde doelwit. Het pure deel staat in
 // lib/spotemoji.js. Eén modelaanroep levert scène, zin en sneer; daarna tekent maakEmoji met die regie
 // klaar (met emojiTekening aan komt de AI-tekening erbij): samen hooguit twee aanroepen. Valt het model
-// uit, dan de vaste zin, de vaste sneer en de lokale regie. Geen kosten, geen daglimiet en geen voorstel
-// op het dashboard. De naam staat alleen in de sneer, als bijnaam; de zin in de GIF noemt nooit een lid.
+// uit, dan de vaste zin, de vaste sneer en de lokale regie. Geen kosten, het uur van het doelwit telt niet
+// mee (dat is voor /kroketgod paneer), en geen voorstel op het dashboard. De naam staat alleen in de sneer, als bijnaam; de zin in de GIF noemt nooit een lid.
 // Gebeurde de aanleiding in een testkanaal, dan komt hij daar. Anders tijdens de proef (emojiVoorIedereen
 // uit) in het testkanaal, zonder bekend testkanaal nergens heen; voor iedereen in het hoofdkanaal.
 const spotemoji = require('./lib/spotemoji.js');

@@ -1,5 +1,5 @@
 // Rooktest Emojigieterij: `/kroketgod paneer <zin>` giet een zin in een Slack-emoji (128×128 GIF op R2),
-// efemeer, 3 punten en één per dag, en pas betaald als de GIF op R2 staat. Daarna de dashboardkaart (8d-8g):
+// efemeer, 3 punten en één per uur (u), en pas betaald als de GIF op R2 staat. Daarna de dashboardkaart (8d-8g):
 // gevonden in Slack, een andere naam koppelen, opnemen in de eigen lijst en weer schrappen. Herziening 3:
 // het wachtritueel (r, r3, r4), het verhaal met de maker (v), een zin van alleen leestekens (z) en `emoji`
 // als stille bijnaam van `paneer`. Herziening 4 (k): regie en tekening tegelijk, de tekening als soort
@@ -56,14 +56,14 @@ globalThis.fetch = async (url, opts = {}) => {
 
 require('./harnas.js')(async (h) => {
   const laatsteAntwoord = () => h.antwoorden.at(-1);
-  // Dit lid mag weer paneren: de limiet van een vorig geval weg.
+  // Dit lid mag weer paneren: het uur van een vorig geval weg.
   const vrij = (u) => {
     let st = {};
     try { st = h.lees('emojigieterij.json'); } catch (_) { /* nog geen staat */ }
     if (st.gegoten) delete st.gegoten[u];
     h.schrijf('emojigieterij.json', st);
-    h.schrijf('daglimieten.json', {});
   };
+  const geboektUur = (u) => (h.lees('emojigieterij.json').gegoten || {})[u];
   h.schrijf('instellingen.json', { weekendRust: false, emojiVoorIedereen: true }); // ook op zaterdag en zondag; niet de proefstand
   h.schrijf('scores.json', { UA: 10, UB: 10, UC: 2, UD: 3 });
 
@@ -78,14 +78,16 @@ require('./harnas.js')(async (h) => {
   h.ok(info && info.breedte === 128 && info.hoogte === 128 && info.lus === 0 && info.bytes < 125000 && info.duurMs < 10000, 'GIF 128×128, eindeloos, < 125 KB, < 10 s');
   h.ok(h.lees('scores.json').UA === 7, '3 punten eraf');
   h.ok(h.lees('emojigieterij.json').voorstellen.length === 1, 'voorstel vastgelegd');
+  h.ok(Number.isFinite(geboektUur('UA')) && Date.now() - geboektUur('UA') < 60_000, 'het uur is geboekt in emojigieterij.json');
   const log = JSON.stringify(h.lees('weekgebeurtenissen.json'));
   h.ok(/liet een emoji gieten/.test(log) && !/naar HR/i.test(log) && !/ditgaatnaarhr/.test(log), 'neutrale weekgebeurtenis zonder zin of naam');
   h.ok(h.posts.length === 0 || !h.posts.some(p => /ditgaatnaarhr/.test(p.text || '')), 'niets in het kanaal');
   h.ok(Object.values(h.lees('statistiekhistorie.json').dagen || {}).some(d => d.commandos?.paneer > 0), 'de commandoteller telt paneer mee');
 
-  // 2. Tweede keer vandaag
+  // 2. Tweede keer binnen het uur
   await h.commando('UA', 'paneer nog eentje');
-  h.ok(/koelt af/.test(laatsteAntwoord().text) && h.lees('scores.json').UA === 7 && h.r2.length === 1, 'daglimiet, geen kosten');
+  h.ok(/koelt af/.test(laatsteAntwoord().text) && /Over (59|60) minuten/.test(laatsteAntwoord().text) && h.lees('scores.json').UA === 7 && h.r2.length === 1,
+    `binnen het uur: geweigerd met de minuten, geen kosten (${laatsteAntwoord().text})`);
   h.ok(laatsteAntwoord().response_type === 'ephemeral', 'ook een weigering is efemeer');
 
   // 3. Naam van een lid
@@ -118,9 +120,9 @@ require('./harnas.js')(async (h) => {
   const lijst = await h.index.emojiLijst(h.client);
   h.ok(lijst.has('watnouweer') && lijstAanroepen === 1, 'emoji.list tien minuten onthouden');
 
-  // 8. R2 faalt (en emoji.list ook): niets afgeschreven, geen limiet, geen voorstel. De fout is een
+  // 8. R2 faalt (en emoji.list ook): niets afgeschreven, geen uur geboekt, geen voorstel. De fout is een
   //    time-out van node-fetch, met de hele URL (en dus de emojinaam) in de melding: die mag de log niet in.
-  h.schrijf('daglimieten.json', {});
+  vrij('UB');
   h.schakel.emoji = () => { throw new Error('missing_scope'); };
   h.index.vergeetEmojiLijst();
   h.schakel.fetch = async (url, opts) => {
@@ -136,7 +138,7 @@ require('./harnas.js')(async (h) => {
   const gietfout = waarschuwingen.find(w => /gieten mislukt/.test(w)) || '';
   h.ok(/request-timeout/.test(gietfout) && !waarschuwingen.some(w => /hetvetspat|emoji\/|cloudflarestorage/.test(w)), `R2-fout in de log, zonder naam of URL: ${gietfout}`);
   h.ok(/niets afgeschreven/.test(laatsteAntwoord().text) && h.lees('scores.json').UB === voor, 'R2-fout: geen kosten');
-  h.ok(!h.lees('daglimieten.json').emoji?.UB && h.lees('emojigieterij.json').voorstellen.length === voorstellenVoor, 'R2-fout: geen limiet, geen voorstel');
+  h.ok(!geboektUur('UB') && h.lees('emojigieterij.json').voorstellen.length === voorstellenVoor, 'R2-fout: geen uur geboekt, geen voorstel');
   h.schakel.fetch = null;
 
   // 8b. emoji.list blijft kapot, R2 werkt weer: de emoji komt er toch, alleen zonder botsingscontrole
@@ -144,8 +146,8 @@ require('./harnas.js')(async (h) => {
   h.ok((laatsteAntwoord().blocks || []).some(b => b.type === 'image') && h.lees('scores.json').UB === voor - 3, 'kapotte emoji.list: toch gegoten');
 
   // 8c. Saldo-race: tijdens het uploaden geeft het lid zijn punten uit (bv. in het casino). Dan geen
-  //     afschrijving van minder dan 3, geen limiet, geen voorstel en geen weekregel; het R2-bestand blijft wees.
-  h.schrijf('daglimieten.json', {});
+  //     afschrijving van minder dan 3, geen uur geboekt, geen voorstel en geen weekregel; het R2-bestand blijft wees.
+  vrij('UC');
   h.schrijf('scores.json', { ...h.lees('scores.json'), UC: 10 });
   h.schakel.fetch = async (url, opts) => {
     if (/r2\.cloudflarestorage/.test(url) && opts.method === 'PUT') h.schrijf('scores.json', { ...h.lees('scores.json'), UC: 1 });
@@ -156,8 +158,8 @@ require('./harnas.js')(async (h) => {
   await h.commando('UC', 'paneer te laat betaald');
   h.schakel.fetch = null;
   h.ok(h.r2.length === r2Voor + 1 && /U heeft er 1/.test(laatsteAntwoord().text) && h.lees('scores.json').UC === 1, 'saldo-race: opnieuw geteld vóór het boeken, niets afgeschreven');
-  h.ok(!h.lees('daglimieten.json').emoji?.UC && h.lees('emojigieterij.json').voorstellen.length === voorstellenVoorRace
-    && !/Charlie liet een emoji gieten/.test(JSON.stringify(h.lees('weekgebeurtenissen.json'))), 'saldo-race: geen limiet, geen voorstel, geen weekregel');
+  h.ok(!geboektUur('UC') && h.lees('emojigieterij.json').voorstellen.length === voorstellenVoorRace
+    && !/Charlie liet een emoji gieten/.test(JSON.stringify(h.lees('weekgebeurtenissen.json'))), 'saldo-race: geen uur geboekt, geen voorstel, geen weekregel');
 
   // 8d. Het dashboard: een mens voegde de emoji toe in Slack, de kaart ziet hem, de eigenaar neemt hem op en
   //     schrapt hem weer. De bot onthoudt emoji.list tien minuten: na elke nieuwe schakel.emoji eerst vergeten.
@@ -248,7 +250,7 @@ require('./harnas.js')(async (h) => {
   const namen = tweeling.map((r) => (/`([a-z0-9]+)`/.exec(JSON.stringify(r.blocks)) || [])[1]);
   h.ok(namen.length === 2 && namen[0] !== namen[1] && namen.includes('tweelinginhetvet'), `(8j) tegelijk dezelfde zin: twee verschillende namen (${namen.join(', ')})`);
 
-  // 10. De regisseur. Elk geval krijgt een vers lid met 20 punten; de limiet wordt per geval gewist.
+  // 10. De regisseur. Elk geval krijgt een vers lid met 20 punten; het uur wordt per geval gewist.
   const vers = (u) => { vrij(u); h.schrijf('scores.json', { ...h.lees('scores.json'), [u]: 20 }); return u; };
   const voorstelVan = (u) => h.lees('emojigieterij.json').voorstellen.filter((x) => x.userId === u).at(-1);
   const haken = h.index.emojiHaken;
@@ -306,13 +308,13 @@ require('./harnas.js')(async (h) => {
   h.ok(homeAntwoorden.length === 1 && (homeAntwoorden[0].blocks || []).some((b) => b.type === 'image') && !homeAntwoorden.some((r) => /borrelt|ragout|paneermeel|Sssss/.test(r.text || ''))
     && !homeAntwoorden[0].replace_original, '(h1) App Home: alleen het eindantwoord, geen ritueel en niets te vervangen');
 
-  // (e) ook de tweede poging gooit: foutmelding, geen kosten, geen limiet, geen voorstel
+  // (e) ook de tweede poging gooit: foutmelding, geen kosten, geen uur geboekt, geen voorstel
   u = vers('UF'); haken.tekenFout = 2;
   const voorstellenVoorE = h.lees('emojigieterij.json').voorstellen.length;
   await h.commando(u, 'paneer alles faalt');
   haken.tekenFout = 0;
-  h.ok(/niets afgeschreven/.test(laatsteAntwoord().text) && h.lees('scores.json').UF === 20 && !h.lees('daglimieten.json').emoji?.UF
-    && h.lees('emojigieterij.json').voorstellen.length === voorstellenVoorE, '(e) beide pogingen gooien: foutmelding, geen kosten, geen limiet, geen voorstel');
+  h.ok(/niets afgeschreven/.test(laatsteAntwoord().text) && h.lees('scores.json').UF === 20 && !geboektUur('UF')
+    && h.lees('emojigieterij.json').voorstellen.length === voorstellenVoorE, '(e) beide pogingen gooien: foutmelding, geen kosten, geen uur geboekt, geen voorstel');
 
   // (f) de vraag bevat de zin omheind en de ideeën van eerdere emoji
   u = vers('UA'); model.antwoord = () => stijlScene('Nieuw idee over de zaterdag'); model.verzoeken.length = 0;
@@ -405,7 +407,7 @@ require('./harnas.js')(async (h) => {
   h.ok(isEind(hangSlack.verzonden.at(-1)) && hangSlack.verzonden.at(-1).replace_original === true && hangSlack.aangekomen.some(isEind),
     '(r4) het eindantwoord wordt toch verstuurd');
   await h.commando(u, 'paneer nog eentje');
-  h.ok(/koelt af/.test(laatsteAntwoord().text), `(r4) het slot is eraf: een tweede verzoek hoort de daglimiet, niet "bezig" (${laatsteAntwoord().text})`);
+  h.ok(/koelt af/.test(laatsteAntwoord().text), `(r4) het slot is eraf: een tweede verzoek hoort de uurlimiet, niet "bezig" (${laatsteAntwoord().text})`);
   haken.ritueelMs = 2500; haken.ritueelStopMs = 3000;
   model.antwoord = () => stijlScene();
 
@@ -426,14 +428,14 @@ require('./harnas.js')(async (h) => {
   h.ok(!/spadag|onbekende/.test(opgeslagen) && !opgeslagen.includes(lokaal), '(v) het verhaal staat niet in de staat en niet in de weekgebeurtenis');
   model.antwoord = () => stijlScene();
 
-  // (z) een zin van alleen leestekens: een nette weigering, zonder kosten, limiet, wachtbericht of GIF
+  // (z) een zin van alleen leestekens: een nette weigering, zonder kosten, uur, wachtbericht of GIF
   u = vers('UF');
   const voorZ = h.antwoorden.length, r2Z = h.r2.length;
   await h.commando(u, 'paneer !?');
   await h.commando(u, 'paneer -');
   const weigeringZ = h.antwoorden.slice(voorZ);
   h.ok(weigeringZ.length === 2 && weigeringZ.every((a) => /letter of cijfer/.test(a.text) && a.response_type === 'ephemeral') && h.lees('scores.json').UF === 20
-    && h.r2.length === r2Z && !h.lees('daglimieten.json').emoji?.UF, `(z) alleen leestekens: geweigerd zonder kosten (${weigeringZ.map((a) => a.text).join(' | ')})`);
+    && h.r2.length === r2Z && !geboektUur('UF'), `(z) alleen leestekens: geweigerd zonder kosten (${weigeringZ.map((a) => a.text).join(' | ')})`);
 
   // (k) De tekening (Herziening 4). Een handgemaakte tekening die door schoonTekening en keurTekening komt.
   const TEKENING = `BEELD: Een kroket zwaait onder een draaiende zon.
@@ -524,9 +526,9 @@ require('./harnas.js')(async (h) => {
   // 8z. De proef: niet voor iedereen → in het hoofdkanaal en de App Home een nee zonder kosten, in het testkanaal gewoon
   h.schrijf('instellingen.json', { ...h.lees('instellingen.json'), emojiVoorIedereen: false });
   h.schrijf('scores.json', { ...h.lees('scores.json'), UD: 10 });
-  h.schrijf('daglimieten.json', {}); // UD mag vandaag weer: de proef begint met een schone dag
+  vrij('UD'); // UD mag weer: de proef begint met een schoon uur
   const proefAntwoorden = [];
-  const magNogVandaagUD = () => !JSON.stringify(h.lees('daglimieten.json') || {}).includes('UD');
+  const magNogVandaagUD = () => !geboektUur('UD');
   const proef = (kanaal, extra = {}) => h.handlers.command['/kroketgod']({ command: { user_id: 'UD', text: 'paneer proef in het vet', channel_id: kanaal.id, channel_name: kanaal.naam, trigger_id: 't', ...extra },
     ack: async () => {}, respond: async (r) => { proefAntwoorden.push(typeof r === 'string' ? r : JSON.stringify(r)); }, client: h.client });
   await proef({ id: 'CKANAAL', naam: 'kroket-illuminati' });
@@ -538,7 +540,7 @@ require('./harnas.js')(async (h) => {
   await proef({ id: 'CTEST', naam: 'bruin-schaap' });
   await proef({ id: 'CTEST', naam: 'bruin-schaap' });
   h.ok(h.lees('scores.json').UD === 10 && magNogVandaagUD() && /testkanaal: gratis en onbeperkt/.test(proefAntwoorden.at(-1)) && !/koelt af/.test(proefAntwoorden.at(-1)),
-    '(t) testkanaal: onbeperkt en gratis, geen daglimiet geboekt');
+    '(t) testkanaal: onbeperkt en gratis, geen uur geboekt');
   // (alias) `emoji` werkt stil: niet in de hulp, wel gewoon gieten.
   const voorAlias = (h.lees('emojigieterij.json').voorstellen || []).length;
   await h.handlers.command['/kroketgod']({ command: { user_id: 'UD', text: 'emoji het vet spat', channel_id: 'CTEST', channel_name: 'bruin-schaap', trigger_id: 't' },
@@ -719,4 +721,39 @@ require('./harnas.js')(async (h) => {
   const zonder = (sc) => JSON.stringify(Object.fromEntries(Object.entries(sc).filter(([u]) => !['UB', 'UD'].includes(u))));
   h.ok(zonder(h.lees('scores.json')) === zonder(JSON.parse(scoresVoorS)), '(s) de spot-emoji kost niemand punten');
   sh.kans = null; sh.rng = null;
+
+  // (u) Eén per uur, voor iedereen: de eerste betaald, een tweede binnen het uur geweigerd met de minuten en
+  //     zonder kosten (ook vanuit de App Home), het testkanaal onbeperkt, en na 61 minuten mag het weer. De klok
+  //     loopt daarvoor 61 minuten voor (Date.now verzet, zoals regie-week.js); dit geval staat als laatste,
+  //     zodat geen ander geval na de verzette klok draait. Alfa, want Echo zit sinds (s2b) een dag geschorst.
+  zet({ emojiGieterij: true, emojiVoorIedereen: true, emojiTekening: true, stilModus: false, alleenTestkanaal: false });
+  model.antwoord = () => stijlScene(); tekenaar.antwoord = () => 'Vandaag teken ik niet.';
+  vrij('UA'); h.schrijf('scores.json', { ...h.lees('scores.json'), UA: 20 });
+  const r2U = h.r2.length;
+  await h.commando('UA', 'paneer het uur slaat');
+  h.ok((laatsteAntwoord().blocks || []).some((b) => b.type === 'image') && h.lees('scores.json').UA === 17 && Number.isFinite(geboektUur('UA')),
+    '(u) de eerste emoji: betaald, het uur geboekt');
+  const eersteUur = geboektUur('UA');
+  await h.commando('UA', 'paneer nog een keer');
+  const weigeringU = laatsteAntwoord().text || '';
+  h.ok(/koelt af/.test(weigeringU) && /Over (59|60) minuten/.test(weigeringU) && h.lees('scores.json').UA === 17 && h.r2.length === r2U + 1,
+    `(u) binnen het uur: geweigerd met de minuten, niets betaald, niets gegoten (${weigeringU})`);
+  const homeU = [];
+  await h.handlers.command['/kroketgod']({ command: { user_id: 'UA', text: 'paneer vanuit huis', channel_id: 'CKANAAL', channel_name: 'kroket-illuminati', trigger_id: 't', bron: 'home' },
+    ack: async () => {}, respond: async (r) => { homeU.push(r); }, client: h.client });
+  h.ok(homeU.length === 1 && /koelt af/.test(homeU[0].text) && h.lees('scores.json').UA === 17, '(u) ook vanuit de App Home geweigerd');
+  const testU = [];
+  for (const zin of ['paneer test een', 'paneer test twee']) {
+    await h.handlers.command['/kroketgod']({ command: { user_id: 'UA', text: zin, channel_id: 'CTEST', channel_name: 'bruin-schaap', trigger_id: 't' },
+      ack: async () => {}, respond: async (r) => { testU.push(r); }, client: h.client });
+  }
+  h.ok(testU.filter((r) => (r.blocks || []).some((b) => b.type === 'image')).length === 2 && h.lees('scores.json').UA === 17 && geboektUur('UA') === eersteUur,
+    '(u) in het testkanaal onbeperkt en gratis, het uur blijft staan');
+  const echteNu = Date.now;
+  Date.now = () => echteNu() + 61 * 60_000;
+  try {
+    await h.commando('UA', 'paneer een uur later');
+    h.ok((laatsteAntwoord().blocks || []).some((b) => b.type === 'image') && h.lees('scores.json').UA === 14 && geboektUur('UA') > eersteUur + 60 * 60_000,
+      `(u) na 61 minuten: weer gegoten en betaald (${laatsteAntwoord().text})`);
+  } finally { Date.now = echteNu; }
 });
