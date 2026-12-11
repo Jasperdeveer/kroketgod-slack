@@ -1,0 +1,407 @@
+# De Kroketgod zonder Slack
+
+11 december 2026. De eigenaar: "er is een serieuze dreiging dat de slack versie van kroket-god op een keer gaat verdwijnen. ik wil dat je een modus bouwt die niet afhankelijk is van slack, en beschikbaar is op iphone en android. eventueel als webapp. ik wil dat deze versie dezelfde functies heeft en dat alle data onderling gedeeld is, dus puntenwinst in de app is ook puntenwinst in slack." En later: "het mag dan wel een kroket interface hebben."
+
+Gekozen (met de eigenaar, 11 december 2026):
+- **Eén gesprek, twee ramen.** Zolang Slack bestaat, staat wat in Slack gezegd wordt ook in de app, en andersom. Valt Slack weg, dan gaat het gesprek in de app door.
+- **Inloggen met een uitnodigingslink en Face ID** (passkey). Geen e-mail, geen extra dienst.
+- **Aanpak A: een eigen nep-Slack.** De spellogica blijft ongemoeid. Er komt een eigen kanaal en een laag die doet wat Slack doet.
+
+Dit bouwt voort op de iPhone-app (fase 1, branch `iphone-app`, ontwerp `2026-12-04-iphone-app-design.md`). Die is nog niet gedeployd.
+
+## Waarom
+
+Slack kan verdwijnen: de werkruimte, het abonnement of de bot. Nu draait de hele Kroketgod op Slack. Zonder Slack is er geen kanaal, geen login, geen knoppen en geen meldingen. Op een gratis Slack-abonnement is de geschiedenis ouder dan 90 dagen bovendien onzichtbaar. Het doel is dat het genootschap op elk moment kan overstappen zonder iets te verliezen: geen punten, geen spellen, geen gesprek, geen geschiedenis.
+
+## Doelen
+
+- **Twee standen** van dezelfde bot. In stand `slack` (zoals nu) is Slack de bron en spiegelt de app alles. In stand `app` draait de bot zonder enige verbinding met Slack, met precies dezelfde spellen, crons, persona's, LLM-antwoorden, Home en dashboard.
+- **Alle data gedeeld.** Er is één proces en één set JSON-bestanden. Wat in de app gebeurt, gebeurt in de bot zelf. Punten uit de app zijn dus dezelfde punten als in Slack.
+- **Het kanaal in de app.** Meelezen, praten, reageren met emoji, draden, foto's, `/kroketgod`-commando's, en knoppen onder berichten (veiling, tribunaal, raidbord, dubbel of niks). In stand `slack` gaat een bericht uit de app als het lid zelf naar Slack.
+- **Inloggen zonder Slack.** Met een persoonlijke uitnodigingslink uit het dashboard, en daarna Face ID of vingerafdruk. Leden die nu via Slack inloggen, zetten alvast een passkey klaar.
+- **iPhone en Android** als webapp op het beginscherm (PWA). Pushmeldingen, spaarzaam.
+- **De geschiedenis veiligstellen.** De volledige kanaalgeschiedenis die Slack nog toont, de eigen werkruimte-emoji en de profielfoto's komen in de eigen opslag.
+- **Eén knop om over te stappen**, in het dashboard, en ook weer terug.
+- **Een eigen kroket-uiterlijk.** De app hoeft niet op Slack te lijken.
+
+## Niet-doelen
+
+- Een native app in de App Store of Play Store.
+- Privéberichten tussen leden, of meer kanalen dan het genootschapskanaal. Het testkanaal `bruin-schaap` bestaat alleen in Slack.
+- Zoeken door het hele kanaal. De bestaande zoekfuncties van de bot (het Grote Archief) blijven werken.
+- De zes eigen schermen uit fase 1 §4 (Kroket van de Dag, Aflatenhandel en de rest). Die blijven een volgende stap. Alles kan nu al via de Home en de vensters.
+- Automatisch overstappen bij een storing. Zie §10.
+- Spelregels veranderen.
+
+## Anti-doelen
+
+- **Twee schrijvers op de JSON-bestanden.** Alles blijft in het ene botproces.
+- **Een gesplitst gesprek.** In stand `slack` mag er niets in de app staan dat niet in Slack staat, behalve privéberichten aan het lid zelf.
+- **Iets kwijtraken bij de overstap**: punten, berichten, borden die de bot later bijwerkt, emoji of leden.
+- **Een bot die zich in stand `app` anders gedraagt.** Handlers merken niet in welke stand ze draaien.
+- **Een lid dat via de app iets kan wat in Slack niet mag** (fase 1, blijft gelden).
+- **Iets van het genootschap dat uitlekt.** De app staat op het open internet.
+- **Een stille gat in de dekking.** Een Slack-methode die de bot aanroept en die de eigen laag niet kent, moet in de tests falen en niet pas in productie.
+
+## Randvoorwaarden
+
+Uit het onderzoek van de live code (branch `emoji-live`, `index.js` 24.105 regels, 11 december 2026):
+
+- **Alle Slack-aanroepen staan in `index.js`.** `lib/` doet geen enkele Slack-aanroep. Gebruikt worden:
+  - `chat.postMessage`, `update`, `delete` en `postEphemeral`
+  - `reactions.add` en `get`
+  - `conversations.history`, `replies`, `members`, `info`, `list`, `setTopic` en `kick`
+  - `pins.add`
+  - `files.uploadV2` en `files.info`
+  - `emoji.list`
+  - `users.info`
+  - `auth.test`
+  - `views.open`, `update`, `push` en `publish`
+
+  Daarnaast is er één `fetch` naar een `response_url` (het perkament van de Verborgen Hand), en één `fetch` met de bottoken naar `url_private_download` (de avatar van een gast).
+- **Bolt maakt per verzoek een eigen Slack-client** (`pool.getOrCreate`). Handlers krijgen dus niet `app.client`. Elke Web API-aanroep van elke client loopt wel via `WebClient.prototype.apiCall`. Bij het aanmaken wordt die aan de methodes gebonden (`self.apiCall.bind(self, method)`), en `files.uploadV2` loopt via `WebClient.prototype.filesUploadV2`. Dat is het ene punt waar alle aanroepen langskomen.
+- **Gebeurtenissen:**
+  - `message`: dedup, kanaalfilter, bot- en subtype-filter, archief, persona's, missies.
+  - `app_mention`: de LLM-route.
+  - `reaction_added`: Gouden Kroket, vetpapier, missie-emoji, zegen.
+  - `app_home_opened`.
+  - `/kroketgod`: ±38 subcommando's.
+  - Verder ±52 `app.action` en 20 `app.view`.
+  - `reaction_removed`, `message_changed` en `message_deleted` worden niet afgehandeld.
+- **De bot bewaart verwijzingen naar berichten als `{kanaal, ts}`.** Dat geldt voor het wereldbord, het raidbord, veiling, poll, tribunaal, verhoor, gele kaart en hete kroket. Later werkt hij ze bij met `chat.update`, telt hij met `reactions.get`, of pint hij ze vast.
+- **Opstarten:** Slack-tokens zijn verplicht (anders `exit 1`), daarna `app.start()` (Socket Mode), `auth.test` (`BOT_USER_ID`), en de inhaalslagen via `conversations.history`. Bolt serveert ook poort 3001 (`customRoutes`: `/health`, dashboard en `/api/*`). Een waakhond doet elke minuut `auth.test` en stopt het proces na 5 fouten.
+- **Leden** staan in `members.json`, met Slack-ID's (`U…`) als sleutel. Drie ID's staan vast in de code (beheerder en twee leden). Mentions worden herkend met `/<@[A-Z0-9]+>/` en `/<@([UW][A-Z0-9]+)/`. Namen komen uit `members.json` (`bijnaam`), niet uit Slack.
+- `slackLimiter` (Bottleneck, `minTime` 1200, `maxConcurrent` 1) zet bijna alle Slack-aanroepen achter elkaar.
+- **Het rooktest-harnas** (`scripts/rooktest/harnas.js`) draait de echte `index.js` al met een nep-Slack. Het idee werkt dus.
+- **Fase 1** (branch `iphone-app`, 994 tests groen) heeft:
+  - app-server op 3002 achter Tailscale Funnel
+  - Slack-login
+  - nep-client en register voor `app.action`/`app.view`
+  - controle op getoonde acties
+  - blokkenweergave
+  - postvak (`appberichten.json`, 50 per lid, 7 dagen)
+- **Parallel werk:** andere sessies werken in `index.js` (Emojigieterij op `kroket-emoji`). De wijzigingen in `index.js` moeten dus klein blijven en op vaste plekken staan.
+- Node 20 in Docker (`node:20-bookworm-slim`), 800 MB geheugen. De repo is **publiek**.
+
+## Aanpakken
+
+1. **Gekozen: A, een eigen nep-Slack.** Er komt een eigen kanaalopslag, een client die dezelfde Web API-methodes aanbiedt, en een Bolt-vervanger die de handlers aanroept. In stand `slack` vult een spiegel de opslag vanuit Slack. Handlers blijven ongewijzigd. Wat er nu werkt, blijft werken, en elke nieuwe feature werkt in beide standen.
+2. Afgevallen: **B, de spellogica losmaken van Slack.** Dat is netter op lange termijn, maar dan moeten ±24.000 regels herschreven worden, terwijl andere sessies erin werken. Het risico op fouten is het grootst.
+3. Afgevallen: **C, Mattermost of een andere chatserver.** Daar zijn kant-en-klare apps voor, maar de Home, de vensters en de knoppen zouden opnieuw gebouwd moeten worden, met nog een server ernaast.
+
+## Ontwerp
+
+### 1. Twee standen
+
+- De instelling `kanaalModus` heeft de waarde `slack` (standaard) of `app`. Ze wordt **bij het opstarten** gelezen. Volgorde: de omgevingsvariabele `KROKET_MODUS` (voor noodgevallen) gaat voor de instelling. Ontbreken de Slack-tokens, dan is het altijd `app`.
+- **Stand `slack`:**
+  - De bot draait zoals nu.
+  - Een spiegel (§3) houdt de eigen opslag bij.
+  - Leden in de app praten via hun eigen Slack-token.
+  - Wat de app toont, komt uit de eigen opslag. Er komen dus geen extra Slack-aanroepen per lezer bij.
+- **Stand `app`:**
+  - Er wordt geen Bolt-App gemaakt. Er is geen Socket Mode, en er gaan geen tokens naar Slack.
+  - Een `LokaleApp` (§4) biedt dezelfde registratie-API (`action`, `view`, `command`, `event`, `error`, `start`, `client`) en serveert dezelfde `customRoutes` op 3001.
+  - `app.client` is de eigen client (§4).
+- In stand `app` zijn de Slack-variabelen niet verplicht. `slackLimiter` krijgt `minTime: 0` (`maxConcurrent` blijft 1, zodat de volgorde gelijk blijft). De Home-publicatie bij het opstarten en `laadTestKanaalIds` worden overgeslagen.
+- `index.js` krijgt hiervoor één blok bovenaan, plus de keuze bij `new App`. De rest zit in nieuwe modules in `lib/`.
+
+### 2. Het eigen kanaal (`lib/kanaalopslag.js`)
+
+- **Berichten** staan per dag in `kanaal/<JJJJ-MM-DD>.json`, met de UTC-datum van de `ts`. Elke wijziging schrijft het dagbestand atomair weg met `writeJSON`. Er gaat dus niets verloren bij een crash. De laatste 14 dagen blijven in het geheugen; oudere dagen worden geladen als ze nodig zijn.
+- Een bericht heeft deze velden:
+
+  ```
+  { ts, kanaal, user|null, bot: { id, naam, icoon }|null, text, blocks|null,
+    thread_ts|null, antwoorden: [ts], reacties: [{ name, users: [] }],
+    bestanden: [{ id, naam, mime, bytes }], subtype|null, bewerkt: ts|null,
+    weg: false, bron: 'slack'|'app' }
+  ```
+
+  Een persona-post bewaart haar naam en icoon in `bot`.
+- **De `ts` is gedeeld.** In stand `slack` krijgt elk bericht de `ts` die Slack gaf. In stand `app` maakt de opslag zelf een `ts` in dezelfde vorm (`seconden.microseconden`, zes cijfers). Die is altijd hoger dan elke `ts` die al bestaat. Daardoor blijft elke `{kanaal, ts}` die de bot bewaart geldig bij de overstap, in beide richtingen.
+- `kanaal/meta.json` bevat:
+  - het onderwerp
+  - de vastgepinde berichten
+  - de kanaalleden (`{ userId: { sinds, eruit|null } }`)
+  - het bot-ID uit Slack (`botUserId`)
+  - per lid `laatstGelezen`
+  - de voortgang van de import
+- **Bestanden** komen in `kanaal/bestanden/<id>`, met een begrenzing van 10 MB per bestand. Dat zijn GIF's en mp3's van de bot, foto's van leden en gespiegelde Slack-bestanden. Emoji staan in `kanaal/emoji/` (§3) en profielfoto's in `kanaal/avatars/`.
+- Elke wijziging (nieuw, bijgewerkt, weg, reactie) gaat ook als gebeurtenis naar de app-server, zodat open apps meteen bijwerken (§5).
+
+### 3. De spiegel in stand `slack` (`lib/spiegel.js`)
+
+Drie lagen die elkaar dekken. Elke laag schrijft met *upsert op ts*, dus dubbel binnenkomen kan geen kwaad.
+
+1. **Het schrijfpunt.** Vóór `new App` wordt `WebClient.prototype.apiCall` (en `filesUploadV2`) omwikkeld. Daarna gaat elke aanroep eerst naar Slack. Lukt die, dan legt de spiegel de uitkomst vast:
+   - `chat.postMessage`: het bericht met de `ts` van Slack.
+   - `chat.update` en `chat.delete`.
+   - `reactions.add`.
+   - `pins.add`, `setTopic` en `kick`.
+   - `files.uploadV2`: de bytes komen in de opslag.
+   - `chat.postEphemeral`: een kopie in het postvak van het lid. Dat vervangt de kopie in de `postEphemeral`-helper uit fase 1, zodat ook de drie directe aanroepen meegaan.
+
+   Mislukt Slack, dan wordt er niets vastgelegd en gooit de aanroep zoals nu.
+
+   **Uitzondering:** gaat een `chat.update`, `delete`, `reactions.*` of `pins.add` over een bericht dat alleen in de app bestaat (`bron: 'app'`, van een periode in stand `app`), dan gaat de aanroep niet naar Slack. Hij wordt alleen lokaal uitgevoerd, met hetzelfde antwoord.
+2. **Gebeurtenissen.** Een globale middleware (`app.use`) ziet alles wat Slack stuurt:
+   - berichten van leden, met hun bestanden
+   - `message_changed` en `message_deleted`
+   - `reaction_added` en `reaction_removed`
+   - pin, onderwerp, en leden die in- of uitstappen
+
+   De middleware legt het vast en roept daarna `next()` aan. De bestaande handlers zien precies hetzelfde als nu.
+3. **Herstel.** Bij het opstarten en elke 10 minuten haalt de spiegel `conversations.history` op over de laatste 3 uur, met de draden die daarin bewogen. Die wordt in de opslag gezet. Zo komt een gemiste gebeurtenis (bijvoorbeeld bij het herverbinden van Socket Mode) vanzelf goed. Elke dag om 04:30 haalt hij ook de kanaalleden op met `conversations.members`, en de profielfoto's.
+
+Eenmalig, op de achtergrond en te hervatten:
+- **Geschiedenis:** alle berichten die Slack nog geeft, met hun draden. Bestanden: plaatjes tot 10 MB worden gedownload als de bot `files:read` heeft. Anders komt er "📎 bestand uit Slack, niet bewaard".
+- **Emojikluis:** `emoji.list` met de plaatjes in `kanaal/emoji/`. Ook bijgewerkt bij `emoji_changed` en elke dag.
+- **Profielfoto's:** via `users.info`, als `kanaal/avatars/<id>.jpg`.
+
+Dit alles loopt via `slackLimiter`, zodat het niet botst met het gewone verkeer.
+
+### 4. De eigen Slack in stand `app`
+
+**`lib/lokaleapp.js`**
+- Een klasse met dezelfde registratie-API als Bolt, en een HTTP-server op 3001 voor de `customRoutes`: exacte paden, onbekend geeft 404.
+- De bot krijgt geen gebeurtenissen over zijn eigen berichten. Dat doet Bolt ook (`ignoreSelf`).
+- Een lid dat in de app een bericht plaatst, levert een `message`-gebeurtenis op, met dezelfde velden als Slack: `type`, `channel`, `user`, `text`, `ts`, `thread_ts`, `channel_type: 'group'`, `client_msg_id` en `event_ts`. Staat `<@botUserId>` in de tekst, dan volgt daarnaast `app_mention`. Beide starten tegelijk, zoals bij Slack. Een reactie levert `reaction_added`/`reaction_removed` op, met `user`, `reaction`, `item {type, channel, ts}`, `item_user` en `event_ts`.
+- Elke handler draait in een eigen try/catch. Fouten gaan naar de `app.error`-handler.
+
+**`lib/eigenclient.js`**
+- Dezelfde methodes, met de antwoordvelden die de bot echt leest, en de foutcodes van Slack als `err.data.error`.
+- Een methode die niet bestaat, gooit `unknown_method` en logt dat. Een test leest alle `client.x.y(`-aanroepen uit `index.js` en eist dat elke methode bestaat.
+- De client handelt als de bot: hij mag alleen zijn eigen berichten bijwerken en weghalen (`cant_update_message`, `cant_delete_message`).
+
+| Methode | Gedrag in stand `app` |
+|---|---|
+| `chat.postMessage` | In het hoofdkanaal: bericht met nieuwe `ts`, met `username`/`icon_*` als persona in `bot`. Antwoord `{ok, channel, ts, message}`. Een ander kanaal geeft `channel_not_found`. |
+| `chat.update` / `chat.delete` | Op `ts`. Fouten: `message_not_found`, `cant_update_message`. |
+| `chat.postEphemeral` | Naar het postvak van het lid, en live naar zijn app. Een niet-lid geeft `user_not_in_channel`. |
+| `reactions.add` / `get` | Namen: standaard-emoji en de emojikluis. Anders `invalid_name`. Ook `already_reacted` en `message_not_found`. `get` geeft `{message: {ts, text, reactions: [{name, count, users}]}}`. |
+| `conversations.history` | Hoofdberichten, nieuwste eerst, met `oldest`/`latest`/`inclusive`/`limit`/`cursor`. Velden: `ts`, `text`, `user`, `bot_id`, `bot_profile`, `subtype`, `thread_ts`, `reply_count`, `reactions` en `files`. Plus `has_more` en `response_metadata.next_cursor`. |
+| `conversations.replies` | Het hoofdbericht plus de antwoorden, oudste eerst. |
+| `conversations.members` / `info` / `list` | De kanaalleden uit `meta.json`, het kanaal met de naam `ALLOWED_CHANNELS[0]`, en alleen dat kanaal. |
+| `conversations.setTopic` / `kick` / `pins.add` | Naar `meta.json`. `already_pinned` werkt zoals in Slack. Na een kick is het lid buitenstaander. |
+| `files.uploadV2` | Het bestand komt in de opslag, met een bericht met `initial_comment`. Antwoord in de vorm die de bot uitpakt (`files[0].files[0]`). |
+| `files.info` | Met `url_private(_download)` naar een interne route op 127.0.0.1:3002 met een procesgeheim. |
+| `emoji.list` | De emojikluis, met openbare URL's `<APP_BASIS_URL>/app/emoji/<naam>`. |
+| `users.info` | Uit `members.json` of de uitnodiging. Anders `user_not_found`. |
+| `auth.test` | `{ok, user_id: botUserId, bot_id}`, met lege scopes. Het gastvenster biedt dan geen upload aan, en de app kan dat veld toch niet tonen. |
+| `views.publish` | Doet niets en geeft `ok`, want de app bouwt de Home zelf. `views.open`/`push`/`update` buiten een app-tik geven `expired_trigger_id`. Binnen een tik vangt de nep-client uit fase 1 ze op, zoals nu. |
+
+- **Fase 1 in stand `app`:** de nep-client wikkelt de eigen client in plaats van de Slack-client. `slackRij` en `homeNaarSlack` vallen weg, want er is geen Slack. Een `response_url` wordt een interne route die het bericht in het postvak vervangt.
+- **Het register** (`lib/appregister.js`) volgt naast `action` en `view` ook `command` en `event`. In beide standen voert de app-server daarmee `/kroketgod` uit. In stand `app` stuurt `LokaleApp` ook de gebeurtenissen erlangs.
+
+### 5. Het kanaal in de app
+
+**Lezen**
+- Per pagina 50 hoofdberichten, verder scrollen naar ouder.
+- Draden openen.
+- Reacties als knoppen met een teller.
+- Bot-blokken via de blokkenweergave van fase 1.
+- Persona's met hun eigen naam en icoon.
+- Foto's en GIF's.
+- Een streep "ongelezen" vanaf `laatstGelezen`.
+- **Live bijwerken** via Server-Sent Events (`/app/api/stroom`). Elke 25 seconden gaat er een hartslag. Na het opnieuw verbinden of het terugkomen in beeld haalt de app alles op wat sinds de laatste `ts` veranderd is. Lukt SSE niet, dan valt de app terug op elke 5 seconden vragen, zolang hij in beeld is.
+
+**Schrijven**
+- Eén invoerveld onderaan. In een draad gaat het antwoord in die draad.
+- `@` opent een lijst van leden en de Kroket God. Een keuze wordt `<@ID>`. `&`, `<` en `>` worden ontsnapt zoals Slack doet.
+- Tekst die begint met `/kroketgod` gaat als commando via het register. Het antwoord komt als privéregel "alleen voor u", en in stand `slack` ook als ephemeral in Slack (besluit van 8 december).
+- Foto plaatsen: jpeg, png, gif of webp, tot 10 MB. Het type wordt aan de eerste bytes herkend, niet aan de naam.
+- Je eigen bericht bewerken of weghalen.
+- Grenzen:
+  - 4.000 tekens per bericht
+  - 20 berichten per minuut per lid
+  - 10 foto's per uur per lid
+
+**Waar het heen gaat**
+- **Stand `slack`:**
+  - Bericht, bewerking, weghalen en reactie gaan via de Slack-token van het lid: `chat.postMessage`/`update`/`delete` en `reactions.add`/`remove`. Een foto gaat via `files.uploadV2` en vraagt de nieuwe user scope `files:write`.
+  - Slack stuurt de gebeurtenis, en de bot reageert zoals op een getypt bericht.
+  - De app zet het bericht meteen in de opslag met de `ts` van Slack. De gebeurtenis die daarna binnenkomt, valt samen.
+  - **Zonder gekoppeld Slack-account kan een lid in stand `slack` niet praten of reageren**, wel spelen. De app toont dan "Koppel Slack om mee te praten". Anders zou er een gesprek in de app staan dat niet in Slack staat (anti-doel).
+- **Stand `app`:** het gaat naar de opslag, met de gebeurtenis via `LokaleApp`.
+
+**Knoppen**
+- Knoppen onder kanaalberichten en in het postvak werken. De `body` krijgt het echte `message`, `channel` en `container` uit de opslag. In stand `slack` landt een `chat.update` dus op het echte Slack-bericht.
+- De controle op getoonde acties uit fase 1 geldt ook hier. Een knop mag alleen als hij in dat bericht in de opslag staat, of in het postvak van dat lid.
+- De lijst "Alleen in Slack" uit fase 1 §3 vervalt, op de proef van het perkament na (die heeft een testkanaal nodig).
+
+**Postvak**
+- Ephemerals komen in "Voor uw ogen alleen", zoals in fase 1. Het gaat nu om alle ephemerals en in beide standen, via het schrijfpunt (§3) of de eigen client (§4).
+- In stand `app` geldt de beperking "alleen gekoppelde leden" niet meer.
+
+### 6. Inloggen zonder Slack
+
+- **Uitnodiging:**
+  - In het dashboard maakt de eigenaar per lid een link `<APP_BASIS_URL>/app/welkom#<geheim>`. Het geheim staat achter het `#`, zodat het niet in serverlogs belandt.
+  - De link is 7 dagen geldig en werkt één keer. Alleen de sha256-hash wordt bewaard, in `appsleutels.json`.
+  - Het lid opent de link en tikt "Maak mijn sleutel". Het toestel maakt een passkey met Face ID of vingerafdruk, en daarna start de sessie (zoals in fase 1: cookie, 90 dagen).
+- **Daarna** tikt het lid "Log in met Face ID". Dat gebruikt een vindbare passkey (`userVerification: required`).
+- **Passkeys op de server:**
+  - `@simplewebauthn/server` op versie **13.3.3** precies. Versie 14 vraagt Node 22.
+  - De RP-ID is de hostnaam van `APP_BASIS_URL`.
+  - Publieke sleutels en tellers staan in `appsleutels.json`.
+  - Verandert het adres van de app, dan werken de passkeys niet meer en volgt een nieuwe uitnodiging.
+- **In stand `slack`** blijft "Log in met Slack" bestaan. Wie zo inlogt en nog geen passkey heeft, krijgt één keer per week "Zet Face ID klaar, voor als Slack verdwijnt". Een ingelogd lid kan altijd zelf een sleutel toevoegen of een link voor een tweede toestel maken.
+- **In het dashboard:**
+  - per lid: heeft hij een passkey, en sinds wanneer
+  - uitnodiging maken
+  - sleutels intrekken (dat stopt ook zijn sessies)
+- **Grenzen:** 10 pogingen per uur per IP op `welkom`/`login`, met het IPv6-/64-blok als sleutel (zoals fase 1).
+
+### 7. Leden zonder Slack
+
+- **Alleen in stand `app`** kan de eigenaar in het dashboard een nieuw lid aanmaken (naam) en uitnodigen.
+  - Het ID wordt `UKG` plus 8 tekens `[A-Z0-9]`, en wordt gecontroleerd op botsingen. Zo blijven de bestaande mention-patronen werken.
+  - Het lid komt in de kanaalleden, zodat het niet als buitenstaander telt. Bij de eerste keer openen ziet het in de Home het gewone aanmeldvenster (`intake_modal`). `users.info` geeft de naam uit de uitnodiging.
+- In stand `slack` kan dat niet. Slack zou `<@UKG…>` als onbekende gebruiker tonen.
+- Na een kick door het tribunaal kan de eigenaar iemand in het dashboard weer toelaten.
+
+### 8. Pushmeldingen
+
+Zoals fase 1 §6, met `web-push` 4.0.0 en VAPID-sleutels die bij de eerste start in `apppush.json` komen (niet in git):
+
+- **Soorten:**
+  - **persoonlijk:** een nieuw postvakbericht dat niet door je eigen tik kwam, of een kanaalbericht van een ander waarin jij genoemd wordt (`<@jou>`)
+  - **winst:** loterij, Vetbad-jackpot, zakgeld
+  - **weekvijand:** de dagbeurt, en of hij jou raakt
+- **Tekst:** bij persoonlijk en alles wat geheim is alleen "De Kroket God heeft iets voor u". Bij winst en weekvijand staat de echte tekst erin.
+- **Regels:**
+  - hoogstens 3 per lid per dag
+  - niets tussen 22:00 en 08:00 (Amsterdam), en ook niets nagestuurd
+  - per soort aan of uit te zetten
+  - een tik opent het passende scherm
+- **Aanroepen in `index.js`:** winst en weekvijand worden expliciet aangeroepen met `stuurPush(userId, soort, tekst, scherm)` op die paar plekken. Persoonlijk volgt vanzelf uit het postvak en uit mentions.
+
+### 9. Het kroket-uiterlijk
+
+Een eigen gezicht, geen Slack-kloon:
+- warme frituurkleuren (goudbruine korst, mosterd, paneermeel)
+- een nachtstand als "frituurvet bij nacht"
+- decreten en berichten van de Kroket God als perkament met zijn icoon
+- persona's met hun eigen icoon
+- leden met hun profielfoto (of een paneerbal met initialen)
+- de tone of voice van de Kroket God in alle teksten ("U", plechtig)
+
+Vier tabs:
+- **Het Kanaal**
+- **De Tempel** (de Home)
+- **Voor uw ogen alleen** (het postvak, met teller)
+- **Ik** (passkeys, meldingen, uitloggen, installatiehulp voor iPhone en Android)
+
+Lettertypen staan in de repo, er worden geen externe fonts geladen. De vensters uit fase 1 blijven vellen van onderen, in de nieuwe stijl.
+
+### 10. Overstappen
+
+- In het dashboard komt een kaart **Stand**. Daarop staan:
+  - de huidige stand
+  - de voortgang van de geschiedenisimport, de emoji en de avatars
+  - hoeveel leden kunnen inloggen zonder Slack ("9 van 12 hebben een passkey")
+  - de laatste spiegeltijd
+- **"Overstappen op de app"**: de eigenaar typt OVERSTAPPEN ter bevestiging. Is Slack bereikbaar, dan plaatst de bot eerst een afscheid in Slack met de link naar de app. Daarna komt `kanaalModus: app` in de instellingen, en stopt het proces netjes. Docker start het opnieuw, nu zonder Slack.
+- **"Terug naar Slack"** werkt hetzelfde. Wat in stand `app` gezegd is, komt niet in Slack. De bot kan die berichten wel blijven bijwerken (§3, de uitzondering).
+- **Niet automatisch.** Een korte Slack-storing zou anders het gesprek splitsen: berichten in de app die nooit in Slack komen. Slack-storingen zijn kort. Als Slack echt weg is, is één tik genoeg. Kan het dashboard zelf niet, dan werkt ook `KROKET_MODUS=app` in `.env`.
+
+### 11. Data, backups en privacy
+
+- **Nieuw:** `kanaal/` (berichten, `meta.json`, bestanden, emoji, avatars). Ook `appsleutels.json` krijgt er velden bij (passkeys, uitnodigingen) en `apppush.json` komt erbij. Alles in de statemap en in `.gitignore`.
+- **`kanaal/` gaat mee in de backups.** Na de overstap is het de enige kopie van het gesprek. Bestanden vallen onder een begrenzing, en de controle op de backupdekking kent de map. `appsleutels.json` en `apppush.json` gaan niet mee (fase 1 §7).
+- **Toegang:**
+  - Foto's en bestanden alleen met een sessie.
+  - Emoji zijn openbaar (`/app/emoji/<naam>`), want de bot gebruikt ze in openbare plaatjes.
+  - Profielfoto's alleen met een sessie.
+- **Wat buitenstaanders zien:** niets. Ze zien geen kanaal, geen ledenlijst en geen namen. Elke route controleert eerst de sessie en `magApp`.
+
+### 12. Veiligheid
+
+Alles uit fase 1 blijft:
+- aparte poort
+- `Origin`-controle
+- controle op getoonde acties
+- grenzen per sessie
+- 64 KB voor gewone verzoeken
+
+Daarbovenop:
+- **Weergave zonder HTML van buiten.** Tekst wordt eerst ontsnapt en daarna opgemaakt. Links alleen met `http(s)`/`mailto`.
+- **Foto's:**
+  - geen SVG
+  - het type wordt aan de bytes herkend
+  - geserveerd met `X-Content-Type-Options: nosniff`, `Content-Disposition: inline`, het herkende `Content-Type` en een strikte CSP
+- **De interne routes** (`/app/intern/*`) werken alleen op 127.0.0.1 en met het procesgeheim.
+- **Uitnodiging en passkey:** de uitnodiging werkt één keer, de challenge vervalt na 5 minuten, en de teller van de passkey moet oplopen.
+- **De uitgestelde punten uit fase 1** worden opgelost voordat `appToegang` op `iedereen` gaat:
+  - één IP kan alle logins blokkeren
+  - dubbele actie na de time-out van de client
+  - token bewaard vóór het afgeven
+  - emoji-lijst bij elke Home
+  - `.5` als getal
+  - slaapjes in een test
+  - ephemeral-args die laat veranderen
+  - `respond()` in actiehandlers
+
+## Bouwvolgorde
+
+1. **Basis:** de live branch `emoji-live` samenvoegen in `zonder-slack`. Conflicten in `index.js`, `dashboard.html`, `deploy.sh` en `lib/instellingen*.js` oplossen. Alle tests groen.
+2. **Kanaalopslag** (§2).
+3. **Eigen client** (§4) met de dekkingstest.
+4. **`LokaleApp`, het register voor `command`/`event`, en het opstarten in stand `app`.** Het harnas krijgt een stand `app`, met de eerste rooktests van begin tot eind.
+5. **Spiegel** (§3), getest met een echte `WebClient` tegen een nep-Slack-server op localhost (`slackApiUrl`).
+6. **Kanaal-API** in de app-server (§5) voor beide standen, met knoppen onder berichten en in het postvak.
+7. **Inloggen zonder Slack en leden zonder Slack** (§6, §7), met het dashboard.
+8. **De app:** kroket-uiterlijk, kanaalscherm, postvak, Tempel, inlogschermen en installatiehulp (§9, §5).
+9. **Pushmeldingen** (§8).
+10. **Overstappen** (§10): de kaart in het dashboard.
+11. **De uitgestelde punten van fase 1** (§12).
+12. **Eindcontrole:** brede rooktests in stand `app`, de app in stand `app` lokaal in de browser doorlopen, en schermafbeeldingen voor de eigenaar.
+
+## Controle
+
+- **Unit-tests** in de bestaande `node --test`-opzet voor elke nieuwe module.
+- **Rooktests in stand `app`** met de echte `index.js`:
+  - een mention aan de Kroket God krijgt antwoord (de vaste tekst als terugval, want de LLM is in de proef onbereikbaar)
+  - `lekker_kroketje` geeft de Gouden Kroket
+  - een `/kroketgod`-commando antwoordt
+  - een knop op het raidbord werkt het bord bij
+  - een ephemeral komt in het postvak
+  - de GIF van `files.uploadV2` komt in de opslag
+  - een kick door het tribunaal maakt iemand buitenstaander
+  - een persona-post
+  - een cron die post
+  - de overstap: borden die in stand `slack` zijn geplaatst, worden in stand `app` nog bijgewerkt
+- **Spiegeltests:** Slack-gebeurtenissen en schrijfacties komen met de juiste `ts` in de opslag. Dubbel binnenkomen geeft één bericht. Een update van een bericht dat alleen in de app bestaat, gaat niet naar Slack. Het herstel vult een gat.
+- **Proefdraaien in de browser:** `index.js` in stand `app` op de Mac, met een proefmap (de seed van het harnas), nep-sleutels voor de LLM en R2, en zonder Slack-variabelen. In die stand wordt er niet met Slack verbonden. Dit is een bewuste uitzondering op de regel "`index.js` nooit lokaal starten", die bestond omdat de bot dan met de echte Slack verbond.
+
+## Wat de eigenaar zelf doet
+
+1. **In de Slack-app-config:**
+   - user scope `files:write` (foto's uit de app)
+   - bot scope `files:read` (foto's uit Slack bewaren), als die er nog niet is
+   - de gebeurtenissen `reaction_removed` en `emoji_changed`
+   - opnieuw installeren
+   - de punten uit fase 1 die nog openstaan: redirect-URL, `chat:write` en `reactions:write`, `groups:history`, `emoji:read`, client-ID en -secret
+2. Tailscale Funnel en `.env` (`SLACK_CLIENT_ID`, `SLACK_CLIENT_SECRET`, `APP_BASIS_URL`) uit fase 1.
+3. Deployen met `bash deploy.sh` (de eerste keer in stand `slack`). De spiegel start, en de import loopt op de achtergrond.
+4. Op een echte iPhone en een Android-toestel inloggen, een passkey maken, meldingen aanzetten en praten. Daarna `appToegang: iedereen`, zodat de leden hun passkey klaarzetten.
+5. Overstappen als het moet, of als oefening op een rustige dag en weer terug.
+
+## Aan de bouwer
+
+- De indeling van de nieuwe modules en van `app/`, en de exacte vormgeving van het kroket-uiterlijk (gebruik de bestaande iconen en het dashboardpalet als vertrekpunt).
+- Hoe de spiegel bij het opstarten de opslag vult als die nog leeg is (eerst de laatste 3 uur, daarna de import).
+- De standaard-emoji. Een compacte kaart van Slack-shortcodes naar tekens, één keer gegenereerd uit `emoji-datasource` (MIT) en in de repo gezet. Geen runtime-dependency.
+- Welke `index.js`-plekken `stuurPush` voor winst en weekvijand krijgen. Neem het kleinste aantal dat de soorten dekt.
+- Het harnas niet breken. Bestaande rooktests draaien zoals nu, en stand `app` is een optie.
+- `deploy.sh`: nieuwe bestanden in `lib/` en `app/` gaan al mee. `package.json` krijgt `@simplewebauthn/server` 13.3.3 en `web-push` 4.0.0, en de container installeert die bij het starten.
+
+## Risico's
+
+- **Het omwikkelen van `WebClient.prototype`** hangt af van de interne opbouw van `@slack/web-api` 7.15.2. Een test controleert met een echte `WebClient` dat het schrijfpunt elke aanroep ziet. Een upgrade van Bolt moet die test halen.
+- **Kleine verschillen tussen echte en nagebootste gebeurtenissen** kunnen een handler anders laten lopen. Daarom de veldenlijst in §4 en de rooktests van begin tot eind.
+- **iOS en passkeys of push in een beginscherm-app** gedragen zich per versie anders. Dit moet op echte toestellen getest worden.
+- **Het adres van de app** is de RP-ID van de passkeys. Een nieuw domein betekent nieuwe uitnodigingen.
+- **Opslaggroei.** Foto's en GIF's vullen de schijf. De begrenzing per bestand en de dashboardkaart met de grootte maken dat zichtbaar.
+- **Andere sessies in `index.js`.** De wijzigingen blijven klein en staan op vaste plekken. Samenvoegen gebeurt per stap.
