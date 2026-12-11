@@ -6774,7 +6774,7 @@ async function voerKroketCommandoUit({ command, respond, client }) {
       return;
     }
 
-    // ── De Emojigieterij: één efemeer antwoord, dus vóór de ontvangstbevestiging. Getoetst op `input`,
+    // ── De Emojigieterij: de uitkomst komt publiek in het kanaal, de rest is efemeer; vóór de ontvangstbevestiging. Getoetst op `input`,
     //    maar gegoten wordt de RUWE tekst: vervangNamen() maakt van een voornaam een bijnaam, en de
     //    gietvorm hoort te krijgen wat het lid typte. De ledennaamtoets (lib/emojigieterij.js) kijkt
     //    zelf naar voornaam, naam en bijnaam.
@@ -6799,14 +6799,36 @@ async function voerKroketCommandoUit({ command, respond, client }) {
       const gratis = command.bron !== 'home' && isTestKanaalCmd;
       const uit = await gietEmoji(client, command.user_id, ruw, { wacht, gratis });
       const vervang = gewacht ? { replace_original: true } : {};
+      const zonderUrl = (err) => String(err?.data?.error || err?.message || err).replace(/https?:\/\/\S+/g, '<url>').slice(0, 200);
+      // Een nieuwe emoji komt publiek in het kanaal van het commando (de App Home: het hoofdkanaal), van de
+      // Kroket God zelf, zoals postToChannel: via de limiter, zonder username- of icon-override. Mislukt het
+      // met blokken, dan nog één keer alleen de tekst (daar staat de link in). De punten zijn dan al betaald.
+      if (uit.publiek) {
+        const plaats = (extra) => slackLimiter.schedule(() => client.chat.postMessage({
+          channel: command.channel_id, text: uit.publiek.text, ...extra, unfurl_links: false, unfurl_media: false }));
+        let geplaatst = false;
+        try { await plaats({ blocks: uit.publiek.blocks }); geplaatst = true; }
+        catch (err) {
+          console.warn('⚠️ Emojigieterij: publiek bericht geweigerd, nog eens als tekst:', zonderUrl(err));
+          try { await plaats({}); geplaatst = true; }
+          catch (err2) { console.warn('⚠️ Emojigieterij: ook het publieke bericht als tekst mislukte:', zonderUrl(err2)); }
+        }
+        if (geplaatst) {
+          // Alleen de maker ziet de bevestiging; ze vervangt het wachtbericht (en is in de App Home het antwoord).
+          try { await respond({ text: uit.bevestiging, response_type: 'ephemeral', ...vervang }); }
+          catch (err) { console.warn('⚠️ Emojigieterij: bevestiging geweigerd:', zonderUrl(err)); }
+          return;
+        }
+        // Publiek lukte niet: het oude pad, het volledige efemere antwoord met de M2-herhaling.
+      }
       try {
         await respond({ text: uit.text, ...(uit.blocks ? { blocks: uit.blocks } : {}), response_type: 'ephemeral', ...vervang });
       } catch (err) {
         // Slack weigerde het antwoord (bv. invalid_blocks), maar de punten zijn al betaald: nog één keer,
         // alleen de tekst (daar staat de link naar de GIF in). De fout zonder URL in de log.
-        console.warn('⚠️ Emojigieterij: eindantwoord geweigerd, nog eens als tekst:', String(err?.data?.error || err?.message || err).replace(/https?:\/\/\S+/g, '<url>').slice(0, 200));
+        console.warn('⚠️ Emojigieterij: eindantwoord geweigerd, nog eens als tekst:', zonderUrl(err));
         try { await respond({ text: uit.text, response_type: 'ephemeral', ...vervang }); }
-        catch (err2) { console.warn('⚠️ Emojigieterij: ook het eindantwoord als tekst mislukte:', String(err2?.data?.error || err2?.message || err2).replace(/https?:\/\/\S+/g, '<url>').slice(0, 200)); }
+        catch (err2) { console.warn('⚠️ Emojigieterij: ook het eindantwoord als tekst mislukte:', zonderUrl(err2)); }
       }
       return;
     }
@@ -11370,8 +11392,8 @@ planCron('30 15 * * 1-5', () => memeVanDeDag(app.client, { modus: 'cron' })
 // tegelijk, en het tekenen in lib/scenebeeld.js (op de tekenaar van de Meme van de Dag,
 // lib/memebeeld.js). Hier staan het wachtritueel, de kosten en de volgorde: de
 // GIF gaat op R2 (emoji/, zonder lifecycle-regel), en pas als hij daar staat gaan er punten af en telt
-// het uur (één betaalde emoji per lid per uur, in emojigieterij.json). Het antwoord is efemeer; een mens
-// voegt de emoji daarna zelf toe in Slack.
+// het uur (één betaalde emoji per lid per uur, in emojigieterij.json). Het resultaat zet de Kroket God zelf
+// in het kanaal (publiek); de maker krijgt een efemere bevestiging. Een mens voegt de emoji daarna zelf toe in Slack.
 // Zie docs/superpowers/specs/2026-12-10-emojigieterij-design.md.
 
 const emojigieterij = require('./lib/emojigieterij.js');
@@ -11535,7 +11557,8 @@ function startEmojiRitueel(wacht) {
   };
 }
 
-// Alles van `/kroketgod paneer [zin]`; geeft { ok, text, blocks? } voor een efemeer antwoord. Toetsen
+// Alles van `/kroketgod paneer [zin]`; geeft { ok, text, blocks? } voor een efemeer antwoord en, bij een
+// geslaagde nieuwe emoji, ook { publiek, bevestiging } (de commandotak post het publieke bericht). Toetsen
 // kost niets, en mislukt het tekenen of uploaden, dan is er ook niets geboekt.
 // opties.wacht(tekst, { vervang }): stuurt een efemeer wachtbericht, nadat de goedkope controles geslaagd
 // zijn, en daarna de stappen van het ritueel (vervang: true). Het eindantwoord vervangt het dan ook. Op
@@ -11612,7 +11635,13 @@ async function gietEmoji(client, userId, ruweTekst, { wacht, gratis = false } = 
     }
     const vastgelegd = emojigieterij.legVoorstelVast(emojiGieterijStaat(), { id, userId, zin: toets.zin, naam, genre, idee, url, ts });
     writeJSON(EMOJIGIETERIJ_BESTAND, gratis ? vastgelegd : emojigieterij.boekGiet(vastgelegd, userId, ts));
-    return { ok: true, ...emojigieterij.antwoordBericht({ zin: toets.zin, naam, url, verhaal }, { gratis }) };
+    // De uitkomst: het publieke bericht voor het kanaal en de efemere bevestiging voor de maker; het volledige
+    // efemere antwoord (text/blocks) blijft de terugval als het publieke bericht niet geplaatst kan worden.
+    return {
+      ok: true, ...emojigieterij.antwoordBericht({ zin: toets.zin, naam, url, verhaal }, { gratis }),
+      publiek: emojigieterij.publiekBericht({ zin: toets.zin, naam, url, verhaal, maker }),
+      bevestiging: emojigieterij.bevestigTekst({ gratis }),
+    };
   } finally {
     _emojiInHetVet.delete(userId);
     if (gereserveerd) _emojiNamenInHetVet.delete(gereserveerd);

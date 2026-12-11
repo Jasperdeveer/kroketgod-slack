@@ -444,3 +444,13 @@ De eigenaar zag de eerste AI-tekeningen live. Zijn oordeel: "de kwaliteit nog ni
    - Maak een contactvel van 12 zinnen: de 6 voorbeeldzinnen van 11 december en 6 nieuwe. Leg het naast de set van 16.
    - Minstens 9 van de 12 moeten een concept hebben dat op 128 px meteen te herkennen is.
    - De tekst bedekt nergens het gezicht van de hoofdrol.
+
+## Herziening 6 (11 dec 2026): het resultaat publiek
+
+De eigenaar: "het eindresultaat moet dus niet meer 'Only visible to you' zijn, maar gewoon door de kroketgod gestuurd worden."
+
+- Een geslaagde nieuwe emoji (niet de herhaling zonder zin, niet een weigering of fout) zet de Kroket God zelf in het kanaal van het commando, via `chat.postMessage` met het bottoken. Geen username- of icon-override. Vanuit de App Home is dat het hoofdkanaal.
+- Het bericht is voor iedereen geschreven: de maker staat bij zijn bijnaam (geen vermelding), daaronder de zin, de GIF, het verhaal, de voorgestelde naam met downloadlink en een regel hoe je hem toevoegt. Geen kostenregel en geen "Kwijt?". De pure bouwer is `publiekBericht` in `lib/emojigieterij.js`.
+- De maker krijgt een korte efemere bevestiging (`bevestigTekst`: kosten, of "gratis en onbeperkt" in het testkanaal). Die vervangt het wachtbericht; in de App Home is ze het antwoord.
+- Mislukt het posten met blokken, dan nog één keer alleen de tekst. Lukt het helemaal niet, dan krijgt de maker het volledige efemere antwoord zoals voorheen, met de M2-herhaling. Het totaal op de response_url blijft hooguit vijf.
+- Geld- en slotvolgorde in `gietEmoji` zijn ongewijzigd. De proefpoort (`emojiVoorIedereen`) ook. Commando's kijken niet naar `stilModus`; een commando is een bewuste actie van een lid, net als bij de andere publieke commando-antwoorden.
