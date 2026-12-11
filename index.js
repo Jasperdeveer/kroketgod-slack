@@ -6778,14 +6778,15 @@ async function voerKroketCommandoUit({ command, respond, client }) {
     //    maar gegoten wordt de RUWE tekst: vervangNamen() maakt van een voornaam een bijnaam, en de
     //    gietvorm hoort te krijgen wat het lid typte. De ledennaamtoets (lib/emojigieterij.js) kijkt
     //    zelf naar voornaam, naam en bijnaam.
-    if (/^emoji(\s|$)/i.test(input)) {
+    // `paneer` is het commando; `emoji` blijft stil werken.
+    if (/^(paneer|emoji)(\s|$)/i.test(input)) {
       // De proef: zolang de eigenaar hem niet voor iedereen aanzet, giet hij alleen in het testkanaal
       // (de App Home telt als hoofdkanaal). Daarbuiten een vriendelijk nee, zonder kosten of limiet.
       if (instelling('emojiGieterij') !== false && !instelling('emojiVoorIedereen') && (command.bron === 'home' || !isTestKanaalCmd)) {
         await respond({ text: '🫕 _De Emojigieterij draait nog proef in het testkanaal. Binnenkort giet zij voor iedereen._', response_type: 'ephemeral' });
         return;
       }
-      const ruw = String(command.text || '').trim().replace(/^emoji\b\s*/i, '');
+      const ruw = String(command.text || '').trim().replace(/^(paneer|emoji)\b\s*/i, '');
       // De App Home verzamelt elk respond en publiceert pas aan het eind: een wachtbericht zou daar
       // ná afloop blijven staan alsof het vet nog stookt. Daar dus geen wachtbericht.
       const wacht = command.bron === 'home' ? null : (text) => respond({ text, response_type: 'ephemeral' });

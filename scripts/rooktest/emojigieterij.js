@@ -291,6 +291,12 @@ require('./harnas.js')(async (h) => {
   await proef({ id: 'CTEST', naam: 'bruin-schaap' });
   h.ok(h.lees('scores.json').UD === 10 && magNogVandaagUD() && /testkanaal: gratis en onbeperkt/.test(proefAntwoorden.at(-1)) && !/koelt af/.test(proefAntwoorden.at(-1)),
     '(t) testkanaal: onbeperkt en gratis, geen daglimiet geboekt');
+  const voorPaneer = (h.lees('emojigieterij.json').voorstellen || []).length;
+  await h.handlers.command['/kroketgod']({ command: { user_id: 'UD', text: 'paneer het vet spat', channel_id: 'CTEST', channel_name: 'bruin-schaap', trigger_id: 't' },
+    ack: async () => {}, respond: async (r) => { proefAntwoorden.push(typeof r === 'string' ? r : JSON.stringify(r)); }, client: h.client });
+  const nieuwste = (h.lees('emojigieterij.json').voorstellen || []).at(-1);
+  h.ok((h.lees('emojigieterij.json').voorstellen || []).length === voorPaneer + 1 && nieuwste?.zin === 'het vet spat' && /"image_url"/.test(proefAntwoorden.at(-1)),
+    '(paneer) /kroketgod paneer giet net als emoji');
 
   // 9. Uitgeschakeld
   // (de schakelaar gaat vóór de proefstand: uit is voor iedereen 'gesloten')
