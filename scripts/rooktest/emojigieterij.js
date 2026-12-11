@@ -544,6 +544,7 @@ require('./harnas.js')(async (h) => {
   Math.random = () => 0.2;
   const voorS1 = spotPosts().length;
   try { await h.commando('UA', 'zondebok'); } finally { Math.random = echtRandom; }
+  const besluitS1 = Date.now(); // het besluit valt vlak hierna (setImmediate); de spotter doet er 300 ms over
   const nogNiet = spotPosts().length === voorS1;
   await sh.wacht();
   const s1 = spotPosts().at(-1);
@@ -560,6 +561,7 @@ require('./harnas.js')(async (h) => {
   h.ok(gifS1 && gifS1.breedte === 128 && gifS1.hoogte === 128 && gifS1.lus === 0 && gifS1.bytes < 125000 && /\/emoji\/spot-/.test(h.r2.at(-1).url) && !LEDEN.test(h.r2.at(-1).url),
     `(s1) de GIF op R2: 128×128, eindeloos, < 125 KB, zonder naam in de sleutel (${gifS1 && gifS1.bytes} bytes)`);
   h.ok(spotStaat().aantal === 1 && spotStaat().laatsteDoel === 'UB', `(s1) geboekt: ${JSON.stringify(spotStaat())}`);
+  h.ok(spotStaat().ts >= besluitS1 + 300, `(s1) geboekt op het moment van plaatsen, niet van het besluit (${spotStaat().ts - besluitS1} ms na het commando)`);
   h.ok(h.posts.indexOf(s1) > 0 && !isSpot(h.posts[h.posts.indexOf(s1) - 1]), '(s1) eerst het vonnis, dan de spot-emoji');
 
   // (s2) kaart: de Raad kent Charlie een gele kaart toe. Het model zet een ledennaam in de zin (vaste zin),
@@ -578,15 +580,22 @@ require('./harnas.js')(async (h) => {
   h.ok(s2 && zinVan(s2) === 'GEEL!', `(s2) een ledennaam in de zin: de vaste zin (${s2 && zinVan(s2)})`);
   h.ok(s2 && !/<|@|http|kroket\.nl/.test(sneerVan(s2)), `(s2) de sneer zonder vermelding, @here of link: ${s2 && sneerVan(s2)}`);
   h.ok(spotter.verzoeken.length === 1 && tekenaar.verzoeken.length === 0 && model.verzoeken.length === 0, '(s2) tekening uit: alleen de spotvraag');
-  // (s2b) een rode kaart (de tweede gele deze week): ook een spot-emoji.
+  h.ok(/een kaart gegeven/.test(spotter.verzoeken[0]?.vraag || '') && !/rode kaart/.test(spotter.verzoeken[0]?.vraag || '') && s2?.kanaal === 'CKANAAL',
+    '(s2) gele kaart: de vraag noemt geen rode kaart, en de spot komt in het kanaal van de stemming');
+  // (s2b) een rode kaart (de tweede gele deze week): ook een spot-emoji. Het model geeft rommel: dan de vaste
+  //       zin en sneer van ROOD, niet van GEEL (M4).
   wisSpot(); zet({ emojiTekening: true }); tekenaar.antwoord = () => 'Vandaag teken ik niet.';
-  spotter.antwoord = spotGoed('Rood is rood');
+  tel(); spotter.antwoord = () => 'Geen JSON vandaag.';
   kaartPoll('UE', true);
   const voorS2b = spotPosts().length;
   await h.index.sluitGeleKaartPoll(h.client, { rng: () => 0.99 });
   await sh.wacht();
-  h.ok(spotPosts().length === voorS2b + 1 && sneerVan(spotPosts().at(-1)).includes('Echo') && h.lees('verbanning.json').UE?.kaart === 'rood',
-    `(s2b) rode kaart: een spot-emoji over Echo (${sneerVan(spotPosts().at(-1))})`);
+  const s2b = spotPosts().at(-1);
+  h.ok(spotPosts().length === voorS2b + 1 && sneerVan(s2b).includes('Echo') && h.lees('verbanning.json').UE?.kaart === 'rood',
+    `(s2b) rode kaart: een spot-emoji over Echo (${sneerVan(s2b)})`);
+  h.ok(zinVan(s2b) === 'ROOD!' && sneerVan(s2b) === require('../../lib/spotemoji.js').vasteSneer('kaart', 'Echo', { kleur: 'rood' })
+    && /rode kaart/.test(spotter.verzoeken[0]?.vraag || '') && /een volle dag geschorst/.test(spotter.verzoeken[0]?.vraag || ''),
+    `(s2b) rode kaart: de vraag noemt de rode kaart, en de terugval is ROOD! met de sneer van rood (${zinVan(s2b)} | ${sneerVan(s2b)})`);
   h.schakel.reacties = [];
 
   // (s3) casino: verloren op de hoogste inzet. Verlies onder het maximum of winst op het maximum: niets.
@@ -633,6 +642,20 @@ require('./harnas.js')(async (h) => {
   await verlies('UB');
   zet({ alleenTestkanaal: false });
   h.ok(spotPosts().length === voorS7 + 1, '(s7) alleen-testkanaal: niets in het hoofdkanaal');
+
+  // (s9) voor iedereen, maar de zondebok viel in het testkanaal: de spot-emoji komt daar, niet in het
+  //      hoofdkanaal (I1).
+  wisSpot(); tel(); h.schrijf('daglimieten.json', {}); zet({ emojiVoorIedereen: true });
+  spotter.antwoord = spotGoed('Offer in de test');
+  const voorS9 = { test: spotPosts().filter((p) => p.kanaal === 'CTEST').length, kanaal: spotPosts().filter((p) => p.kanaal === 'CKANAAL').length };
+  Math.random = () => 0.2;
+  try {
+    await h.handlers.command['/kroketgod']({ command: { user_id: 'UA', text: 'zondebok', channel_id: 'CTEST', channel_name: 'bruin-schaap', trigger_id: 't' },
+      ack: async () => {}, respond: async () => {}, client: h.client });
+  } finally { Math.random = echtRandom; }
+  await sh.wacht();
+  h.ok(spotPosts().filter((p) => p.kanaal === 'CTEST').length === voorS9.test + 1 && spotPosts().filter((p) => p.kanaal === 'CKANAAL').length === voorS9.kanaal,
+    `(s9) zondebok in het testkanaal, voor iedereen aan: de spot-emoji in het testkanaal (${spotPosts().at(-1)?.kanaal})`);
 
   // (s8) het model geeft rommel: toch een spot-emoji, met de vaste zin, de vaste sneer en de lokale regie
   //      (geen regie-aanroep van maakEmoji).

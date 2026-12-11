@@ -7225,7 +7225,7 @@ async function voerKroketCommandoUit({ command, respond, client }) {
         (straf ? '' : `${zondebok.bijnaam} bezit geen kroketpunt meer, dus er valt niets af te nemen: alleen de schande blijft. Vermeld GEEN puntenaantal. `) +
         'Begin DIRECT met het vonnis, geen inleidingszin, geen verwijzing naar wie dit aanvroeg of waarom.', 400, false);
       await postToChannel(client, command.channel_id, tekst);
-      spotEmoji(client, zondeId, 'zondebok'); // soms giet de Kroket God er een emoji over; hier wacht niets op
+      spotEmoji(client, zondeId, 'zondebok', { kanaal: command.channel_id }); // soms giet de Kroket God er een emoji over; hier wacht niets op
       return;
     }
 
@@ -11601,18 +11601,22 @@ async function gietEmoji(client, userId, ruweTekst, { wacht, gratis = false } = 
 // klaar (met emojiTekening aan komt de AI-tekening erbij): samen hooguit twee aanroepen. Valt het model
 // uit, dan de vaste zin, de vaste sneer en de lokale regie. Geen kosten, geen daglimiet en geen voorstel
 // op het dashboard. De naam staat alleen in de sneer, als bijnaam; de zin in de GIF noemt nooit een lid.
-// Tijdens de proef (emojiVoorIedereen uit) gaat hij naar het testkanaal, zonder bekend testkanaal nergens heen.
+// Gebeurde de aanleiding in een testkanaal, dan komt hij daar. Anders tijdens de proef (emojiVoorIedereen
+// uit) in het testkanaal, zonder bekend testkanaal nergens heen; voor iedereen in het hoofdkanaal.
 const spotemoji = require('./lib/spotemoji.js');
 // Testhaken (alleen de rooktest zet ze): de kans en het toeval. lopend: de spot-emoji die nog in het vet
 // liggen; wacht() wacht ze allemaal af.
 const _spotHaken = { kans: null, rng: null, lopend: new Set(), wacht: () => Promise.all([..._spotHaken.lopend]) };
 let _spotInHetVet = false; // één tegelijk: twee aanleidingen vlak na elkaar geven er niet twee
 
-// Waar de spot-emoji heen mag: { kanaal } of { reden } waarom niet. Stilmodus geldt overal, weekendrust en
-// alleen-testkanaal alleen voor het hoofdkanaal.
-function spotKanaal() {
+// Waar de spot-emoji heen mag: { kanaal } of { reden } waarom niet. aanleidingKanaal: waar de aanleiding
+// gebeurde (zondebok, kaart; het casino heeft geen kanaal). Een testkanaal blijft een testkanaal: wat daar
+// gebeurt, komt nooit in het hoofdkanaal. Stilmodus geldt overal, weekendrust en alleen-testkanaal alleen
+// voor het hoofdkanaal.
+function spotKanaal(aanleidingKanaal) {
   if (instelling('emojiGieterij') === false || instelling('emojiSpot') === false) return { reden: 'uit' };
   if (instelling('stilModus')) return { reden: 'stil' };
+  if (aanleidingKanaal && TEST_KANAAL_IDS.has(aanleidingKanaal)) return { kanaal: aanleidingKanaal };
   if (!instelling('emojiVoorIedereen')) {
     const test = [...TEST_KANAAL_IDS][0];
     return test ? { kanaal: test } : { reden: 'geen testkanaal' };
@@ -11623,8 +11627,9 @@ function spotKanaal() {
 
 // De haak bij een aanleiding: 'zondebok', 'kaart' of 'casino'. Fire-and-forget: de aanleiding wacht nergens
 // op. Geeft een belofte die nooit verwerpt (de rooktest wacht erop); een fout komt alleen in de log.
-function spotEmoji(client, doelId, aanleiding) {
-  const klus = spotEmojiGieten(client, doelId, aanleiding).catch((err) => {
+// opties.kanaal: waar de aanleiding gebeurde (zie spotKanaal). opties.kleur: 'rood' bij een rode kaart.
+function spotEmoji(client, doelId, aanleiding, opties = {}) {
+  const klus = spotEmojiGieten(client, doelId, aanleiding, opties).catch((err) => {
     // De fout, niet de URL: een netwerkfout van node-fetch noemt de hele URL.
     const melding = String(err?.data?.error || err?.message || err).replace(/https?:\/\/\S+/g, '<url>').slice(0, 200);
     console.warn('⚠️ Spot-emoji mislukt:', melding);
@@ -11635,12 +11640,12 @@ function spotEmoji(client, doelId, aanleiding) {
   return klus;
 }
 
-async function spotEmojiGieten(client, doelId, aanleiding) {
+async function spotEmojiGieten(client, doelId, aanleiding, { kanaal: aanleidingKanaal, kleur } = {}) {
   await new Promise((ja) => setImmediate(ja)); // de aanleiding gaat voor: tot hier liep alles in haar beurt
   if (!Object.hasOwn(spotemoji.AANLEIDINGEN, aanleiding)) return { ok: false, reden: 'onbekend' };
   const lid = loadMembers()[doelId];
   if (!lid) return { ok: false, reden: 'geen lid' };
-  const { kanaal, reden } = spotKanaal();
+  const { kanaal, reden } = spotKanaal(aanleidingKanaal);
   if (!kanaal) return { ok: false, reden };
   if (_spotInHetVet) return { ok: false, reden: 'bezig' };
   const nu = Date.now();
@@ -11654,7 +11659,7 @@ async function spotEmojiGieten(client, doelId, aanleiding) {
     const lees = { heeftFiguur: fluent.heeftFiguur, leden: loadMembers(), negeer: STOPWOORDEN };
     const leesOpties = { ...lees, bijnaam };
     // Eén modelaanroep (niveau slim, deadline 20 s): scène, zin en sneer.
-    const { systeem, vraag } = spotemoji.spotVraag(aanleiding, { bijnaam, recent: emojigieterij.recenteIdeeen(staat) });
+    const { systeem, vraag } = spotemoji.spotVraag(aanleiding, { bijnaam, recent: emojigieterij.recenteIdeeen(staat), kleur });
     let gelezen = null;
     try {
       const deadlineMs = _emojiHaken.regieDeadlineMs;
@@ -11665,7 +11670,7 @@ async function spotEmojiGieten(client, doelId, aanleiding) {
     } catch (err) {
       console.warn('⚠️ Spot-emoji: het model viel uit, de vaste tekst en de lokale regie:', String(err?.message || err).slice(0, 120));
     }
-    const plan = spotemoji.kiesSpot(aanleiding, { gelezen, bijnaam, rng, lees });
+    const plan = spotemoji.kiesSpot(aanleiding, { gelezen, bijnaam, rng, lees, kleur });
     const id = randomBytes(4).toString('hex');
     // De regie is er al: maakEmoji vraagt alleen nog de tekening (als emojiTekening aan staat).
     const gegoten = await emojimaker.maakEmoji({
@@ -11677,8 +11682,10 @@ async function spotEmojiGieten(client, doelId, aanleiding) {
     });
     const url = await zetOpR2(gegoten.buf, `emoji/spot-${id}.gif`, 'image/gif', { fetch, timeout: 30000 });
     await slackLimiter.schedule(() => client.chat.postMessage({ channel: kanaal, ...spotemoji.spotBericht({ sneer: plan.sneer, url, zin: plan.zin }) }));
-    // Pas nu telt hij mee: een mislukte spot-emoji kost geen plek in de week.
-    writeJSON(EMOJIGIETERIJ_BESTAND, { ...emojiGieterijStaat(), spot: spotemoji.boekSpot(emojiGieterijStaat().spot, { doel: doelId, nu }) });
+    // Pas nu telt hij mee: een mislukte spot-emoji kost geen plek in de week. Geboekt op het moment van
+    // plaatsen, niet van het besluit: tekenen duurt seconden, en de week kan intussen om zijn.
+    const geboekt = emojiGieterijStaat();
+    writeJSON(EMOJIGIETERIJ_BESTAND, { ...geboekt, spot: spotemoji.boekSpot(geboekt.spot, { doel: doelId, nu: Date.now() }) });
     console.log(`🫕 Spot-emoji geplaatst (${aanleiding}, ${gegoten.soort}, ${gegoten.buf.length} bytes).`);
     return { ok: true, kanaal, zin: plan.zin, sneer: plan.sneer, url, soort: gegoten.soort };
   } finally {
@@ -18776,7 +18783,7 @@ async function sluitGeleKaartPoll(client, { rng = Math.random } = {}) {
     if (!einde) {
       await postToChannel(client, poll.kanaal,
         `👑 *DE KAART GLIJDT AF* 👑\n\n> De voordracht tegen *${naam}* is toegekend, en twee keer geel is rood. Maar *${naam}* draagt de *Gouden Korst*: de kaart glijdt eraf. Geen schorsing — en de Korst is nu op.${stemBlok}`);
-    } else spotEmoji(client, poll.doelwitId, 'kaart'); // de spot-emoji; hier wacht niets op
+    } else spotEmoji(client, poll.doelwitId, 'kaart', { kleur: 'rood', kanaal: poll.kanaal }); // de spot-emoji; hier wacht niets op
     return poll;
   }
 
@@ -18800,7 +18807,7 @@ async function sluitGeleKaartPoll(client, { rng = Math.random } = {}) {
     `🟨 *GELE KAART TOEGEKEND* 🟨\n\n> De Raad kent *${naam}* een gele kaart toe: een uur geschorst. Een tweede gele kaart deze week is rood: een dag.`
   );
   await postToChannel(client, poll.kanaal, `<@${poll.doelwitId}>\n\n${tekst}\n\n_🟨 Geschorst tot ${terugTijd}._${stemBlok}`);
-  spotEmoji(client, poll.doelwitId, 'kaart'); // de spot-emoji; hier wacht niets op
+  spotEmoji(client, poll.doelwitId, 'kaart', { kleur: 'geel', kanaal: poll.kanaal }); // de spot-emoji; hier wacht niets op
   return poll;
 }
 
