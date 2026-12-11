@@ -341,9 +341,10 @@ require('./harnas.js')(async (h) => {
   h.ok(alle.length > 0 && alle.every((x) => ['stijl', 'scène', 'tekening'].includes(x.soort)), '(j) elk voorstel toont zijn soort');
   model.antwoord = () => stijlScene();
 
-  // (r) het ritueel: het wachtbericht, hoogstens drie stappen die het vervangen en het eindantwoord dat het
-  //     laatste vervangt. Samen hoogstens vijf antwoorden (Slack: vijf per response_url); na afloop niets meer.
-  //     Een traag model (120 ms) en stappen van 15 ms (testhaak): alle drie de stappen komen aan de beurt.
+  // (r) het ritueel: het wachtbericht, hoogstens twee stappen die het vervangen en het eindantwoord dat het
+  //     laatste vervangt. Samen vier antwoorden (Slack: vijf per response_url, dus één over voor de herhaling
+  //     van M2); na afloop niets meer. Een traag model (120 ms) en stappen van 15 ms (testhaak): beide stappen
+  //     komen aan de beurt.
   const ritueelVan = async (u, text) => {
     const antwoorden = [];
     await h.handlers.command['/kroketgod']({ command: { user_id: u, text, channel_id: 'CKANAAL', channel_name: 'kroket-illuminati', trigger_id: 't' },
@@ -356,9 +357,9 @@ require('./harnas.js')(async (h) => {
   model.antwoord = async () => { await h.wacht(120); return stijlScene('Het ritueel van het vet'); };
   let rit = await ritueelVan(u, 'paneer het ritueel');
   let [eerste, ...vervangers] = rit.antwoorden;
-  h.ok(rit.antwoorden.length === 5 && rit.naAfloop === 0, `(r) ritueel: ${rit.antwoorden.length} antwoorden (hoogstens 5), daarna stil (${rit.naAfloop} na afloop)`);
-  h.ok(eerste?.text === RITUEEL[0] && !eerste.replace_original && vervangers.map((r) => r.text).slice(0, 3).join('|') === RITUEEL.slice(1).join('|'),
-    '(r) eerst het wachtbericht, dan de drie stappen in volgorde');
+  h.ok(rit.antwoorden.length === 4 && rit.naAfloop === 0, `(r) ritueel: ${rit.antwoorden.length} antwoorden (vier: er blijft er één over voor de herhaling), daarna stil (${rit.naAfloop} na afloop)`);
+  h.ok(eerste?.text === RITUEEL[0] && !eerste.replace_original && vervangers.map((r) => r.text).slice(0, 2).join('|') === RITUEEL.slice(1).join('|'),
+    '(r) eerst het wachtbericht, dan de twee stappen in volgorde');
   h.ok(rit.antwoorden.every((r) => r.response_type === 'ephemeral') && vervangers.every((r) => r.replace_original === true),
     '(r) alles efemeer, en elk volgend antwoord vervangt het vorige');
   h.ok((rit.antwoorden.at(-1).blocks || []).some((b) => b.type === 'image'), '(r) het eindantwoord (met replace_original) is de emoji');
@@ -368,6 +369,15 @@ require('./harnas.js')(async (h) => {
   haken.tekenFout = 0;
   h.ok(rit.antwoorden.length <= 5 && rit.naAfloop === 0 && /niets afgeschreven/.test(rit.antwoorden.at(-1).text) && rit.antwoorden.at(-1).replace_original === true,
     `(r) een mislukte emoji: de foutmelding vervangt het wachtbericht (${rit.antwoorden.length} antwoorden)`);
+  // (r2) Het ritueel én het eindantwoord met blokken mislukt (M2): de tekst-alleen-herhaling moet er ook nog
+  //      bij, dus samen hoogstens vijf antwoorden op de response_url.
+  u = vers('UC'); haken.ritueelMs = 15;
+  model.antwoord = async () => { await h.wacht(120); return stijlScene('Het ritueel met herhaling'); };
+  const herhaald = [];
+  await h.handlers.command['/kroketgod']({ command: { user_id: u, text: 'paneer het ritueel met herhaling', channel_id: 'CKANAAL', channel_name: 'kroket-illuminati', trigger_id: 't' },
+    ack: async () => {}, respond: async (r) => { herhaald.push(typeof r === 'string' ? { text: r } : r); if (r.blocks) throw new Error('invalid_blocks'); }, client: h.client });
+  h.ok(herhaald.length === 5 && herhaald.filter((r) => r.blocks).length === 1 && !herhaald.at(-1).blocks && /https:\/\/beeld\.voorbeeld\.nl\/emoji\//.test(herhaald.at(-1).text || ''),
+    `(r2) volledig ritueel en een weigerend eindantwoord: ${herhaald.length} antwoorden (precies vijf: wacht, twee stappen, eind, herhaling als tekst)`);
   haken.ritueelMs = 2500;
 
   // (r3) stop() is hard. Een snel model (20 ms) en een Slack die elke stap pas na 300 ms aanneemt: bij het

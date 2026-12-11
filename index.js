@@ -11505,8 +11505,9 @@ async function tekenEmojiGif(scene, zin, toeval) {
 }
 
 // Het wachtritueel. Het wachtbericht (RITUEEL[0]) gaat meteen; daarna vervangt elke ritueelMs (2,5 s) de
-// volgende stap het, hoogstens drie keer. Slack staat per response_url hoogstens vijf antwoorden toe: het
-// wachtbericht, drie stappen en het eindantwoord. Alles loopt na elkaar in één rij, zodat Slack ze in
+// volgende stap het, hoogstens twee keer. Slack staat per response_url hoogstens vijf antwoorden toe: het
+// wachtbericht, twee stappen en het eindantwoord, en dan blijft er één over voor de herhaling met alleen
+// tekst als het eindantwoord met blokken mislukt (M2). Alles loopt na elkaar in één rij, zodat Slack ze in
 // volgorde krijgt. stop() is hard:
 //   - de klok staat stil en wat nog in de rij staat, begint niet meer (gestopt);
 //   - een antwoord dat al onderweg is, wordt afgewacht, zodat het nooit ná het eindantwoord aankomt en het
