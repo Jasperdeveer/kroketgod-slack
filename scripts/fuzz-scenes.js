@@ -7,7 +7,9 @@
 // zijn, eindeloos lopen, kleiner zijn dan EMOJI_MAX_BYTES en korter dan 10 s, net als in de dekkingstest.
 // Daarna krijgt elk format van lib/emojiformats.js nog een eigen reeks willekeurige zinnen, zodat ook
 // een format dat de dobbelsteen hierboven overslaat getekend wordt (en het tekent via maakSceneGif,
-// zoals index.js). Aan het eind een samenvatting; bij een fout is de exitcode 1.
+// zoals index.js). Eén op de tien vrije scènes heeft geen kroket en geen figuren: dan is de zin zelf de held.
+// Aan het eind een samenvatting, met het laagste aantal kleuren waarmee een GIF onder de grens kwam (16 is
+// de laatste trap: daar zakt de kwaliteit); bij een fout is de exitcode 1.
 
 'use strict';
 
@@ -46,17 +48,18 @@ function zin() {
 }
 
 function scene(i) {
+  const zinHeld = rng() < 0.1;
   const obj = rng() < 0.15
     ? { soort: 'stijl', stijl: sleutel(BOUWDOOS.stijlen), idee: `fuzz ${i}` }
     : {
       soort: 'scene', idee: `fuzz ${i}`,
       achtergrond: { soort: sleutel(BOUWDOOS.achtergronden), kleur1: kleur(), kleur2: kleur() },
       letter: sleutel(BOUWDOOS.letters), tekstKleur: kleur(), randKleur: kleur(), effect: sleutel(BOUWDOOS.effecten),
-      figuren: Array.from({ length: Math.floor(rng() * 4) }, () => ({
+      figuren: Array.from({ length: zinHeld ? 0 : Math.floor(rng() * 4) }, () => ({
         teken: rng() < 0.1 ? 'geen-figuur' : teken(kies(ALLE_SLEUTELS)),
         plek: sleutel(BOUWDOOS.plekken), beweging: sleutel(BOUWDOOS.bewegingen),
       })),
-      kroket: { mee: rng() < 0.75, gezicht: sleutel(BOUWDOOS.gezichten) },
+      kroket: { mee: !zinHeld && rng() < 0.75, gezicht: sleutel(BOUWDOOS.gezichten) },
       grap: { soort: sleutel(BOUWDOOS.grappen), teken: teken(kies(ALLE_SLEUTELS)) },
       grapTekst: rng() < 0.5 ? '' : [...Array(1 + Math.floor(rng() * 12))].map(() => kies([...LETTERS, '!', '?'])).join(''),
     };
@@ -66,7 +69,7 @@ function scene(i) {
 (async () => {
   const fouten = [];
   const max = { bytes: [0], duur: [0], render: [0] };
-  let stijlen = 0, formats = 0;
+  let minKleuren = [Infinity], stijlen = 0, formats = 0, zinHelden = 0;
   const toevalNu = () => Math.floor(rng() * 0xffffffff).toString(16).padStart(8, '0');
   const proef = async (s, z, toeval, wat) => {
     try {
@@ -83,6 +86,7 @@ function scene(i) {
         if (info.duurMs > max.duur[0]) max.duur = [info.duurMs, wat];
       }
       if (ms > max.render[0]) max.render = [Math.round(ms), wat];
+      if (g.kleuren < minKleuren[0]) minKleuren = [g.kleuren, wat];
     } catch (e) {
       fouten.push(`${wat}: ${e.message}`);
     }
@@ -94,6 +98,7 @@ function scene(i) {
     if (!s) { fouten.push(`${wat}: leesRegie gaf null`); continue; }
     if (s.soort === 'stijl') stijlen++;
     if (s.soort === 'stijl' && Object.hasOwn(FORMATS, s.stijl)) formats++;
+    if (s.soort === 'scene' && !s.kroket.mee && !s.figuren.length && s.grap.soort !== 'laserogen') zinHelden++;
     await proef(s, z, toeval, wat);
   }
   // De extra reeks: elk format met PER_FORMAT willekeurige zinnen, door de regisseur heen.
@@ -106,9 +111,9 @@ function scene(i) {
     }
   }
   for (const f of fouten) console.error(`FOUT ${f}`);
-  console.log(`fuzz: ${AANTAL} scènes (${stijlen} stijl waarvan ${formats} format, ${AANTAL - stijlen} vrij) ` +
+  console.log(`fuzz: ${AANTAL} scènes (${stijlen} stijl waarvan ${formats} format, ${AANTAL - stijlen} vrij waarvan ${zinHelden} met de zin als held) ` +
     `+ ${Object.keys(FORMATS).length} formats × ${PER_FORMAT} zinnen, ${fouten.length} fouten; ` +
     `grootste GIF ${max.bytes[0]} bytes (${max.bytes[1]}), langste duur ${max.duur[0]} ms (${max.duur[1]}), ` +
-    `langzaamste render ${max.render[0]} ms (${max.render[1]})`);
+    `langzaamste render ${max.render[0]} ms (${max.render[1]}), minste kleuren ${minKleuren[0]} (${minKleuren[1]})`);
   process.exit(fouten.length ? 1 : 0);
 })();
