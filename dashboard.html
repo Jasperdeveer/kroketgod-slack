@@ -1004,10 +1004,15 @@ function saveToken(){const t=$('#login_token').value.trim();if(!t)return;_tok=t;
 function showLogin(){$('#login_overlay').style.display='flex'}
 function post(url,body,okmsg,statusId){var st=typeof statusId==='object'?statusId:document.getElementById(statusId||'i_status');if(st)st.textContent='…';var tok=getToken();return fetch(url,{method:'POST',headers:{'Content-Type':'application/json','Authorization':tok?'Bearer '+tok:''},body:JSON.stringify(body)}).then(function(r){return r.json();}).then(function(j){if(j.error&&j.error.indexOf('DASHBOARD_TOKEN')!==-1){showLogin();return;}var m=j.ok?((j.bericht||okmsg)+' ✓'):('Fout: '+(j.error||''));if(st)st.textContent=m;say(m);}).catch(function(){if(st)st.textContent='Fout';say('Fout');});}
 const later=ms=>()=>setTimeout(tick,ms||800);
-// Deze schakelaars (Emojigieterij, Rotte Kroket, Meme van de Dag) slaan zichzelf op: hun panelen hebben
-// geen eigen Opslaan-knop. Opslaan bij Instellingen stuurt ze ook mee, met dezelfde waarde.
-const ZELF_OPSLAAN={i_emojiGieterij:'emojiGieterij',i_emojiVoorIedereen:'emojiVoorIedereen',i_emojiTekening:'emojiTekening',i_emojiSpot:'emojiSpot',i_rotteKroket:'rotteKroket',i_memeVanDeDag:'memeVanDeDag'};
-document.addEventListener('change',e=>{const k=e.target&&ZELF_OPSLAAN[e.target.id];if(k)post('/api/instellingen',{[k]:e.target.checked},'Opgeslagen').then(later(300));});
+// Elk vinkje van een instelling slaat zichzelf meteen op (wens van de eigenaar); Opslaan bij Instellingen
+// stuurt ze ook mee, met dezelfde waarde. Niet hier: de vinkjes die bij een knop horen (persona, winkel).
+const ZELF_OPSLAAN={i_stil:'stilModus',i_weekend:'weekendRust',i_dm:'statusMeldingen',i_menties:'menties',i_test:'alleenTestkanaal',
+  i_spaar:'spaarstand',i_allianties:'alliantiesActief',i_straattaal:'straattaal',i_emojiRegels:'emojiRegels',i_emojiSlim:'emojiSlim',
+  i_casinoAan:'casinoAan',i_rotteKroket:'rotteKroket',i_memeVanDeDag:'memeVanDeDag',i_emojiGieterij:'emojiGieterij',
+  i_emojiVoorIedereen:'emojiVoorIedereen',i_emojiTekening:'emojiTekening',i_emojiSpot:'emojiSpot',i_emojiZelfkritiek:'emojiZelfkritiek'};
+document.addEventListener('change',e=>{const t=e.target;if(!t||t.type!=='checkbox')return;
+  if(t.hasAttribute('data-prov')){post('/api/instellingen',{providerUit:providersUit()},'Opgeslagen').then(later(300));return;}
+  const k=ZELF_OPSLAAN[t.id];if(k)post('/api/instellingen',{[k]:t.checked},'Opgeslagen').then(later(300));});
 
 // ── acties (dezelfde endpoints en actienamen als het oude dashboard) ──
 function doeActie(a){post('/api/actie',{actie:a},'Uitgevoerd','i_actiestatus').then(later());}
@@ -1038,8 +1043,9 @@ function eerGeef(){
   document.getElementById('e_reden').value='';
   setTimeout(tick,1200);
 }
+function providersUit(){var uit=[];document.querySelectorAll('[data-prov]').forEach(function(c){if(c.checked)uit.push(c.getAttribute('data-prov'));});return uit;}
 function bewaar(){
-  var uit=[];document.querySelectorAll('[data-prov]').forEach(function(c){if(c.checked)uit.push(c.getAttribute('data-prov'));});
+  var uit=providersUit();
   post('/api/instellingen',{stemmingOverride:document.getElementById('i_stemming').value,stilModus:document.getElementById('i_stil').checked,weekendRust:document.getElementById('i_weekend').checked,statusMeldingen:document.getElementById('i_dm').checked,menties:document.getElementById('i_menties').checked,alleenTestkanaal:document.getElementById('i_test').checked,spaarstand:document.getElementById('i_spaar').checked,alliantiesActief:document.getElementById('i_allianties').checked,straattaal:document.getElementById('i_straattaal').checked,emojiRegels:document.getElementById('i_emojiRegels').checked,emojiSlim:document.getElementById('i_emojiSlim').checked,emojiFrequentie:document.getElementById('i_emojiFreq').value,providerUit:uit,kortafKans:(+document.getElementById('i_kortaf').value||0)/100,warrigKans:(+document.getElementById('i_warrig').value||0)/100,vrijdagAppendKans:(+document.getElementById('i_vrijdag').value||0)/100,decreetVanDeDag:document.getElementById('i_decreet').value,decreetIntensiteit:(+document.getElementById('i_decreetInt').value||0)/100,eerHuisonderwerpen:document.getElementById('i_huis').value,casinoAan:document.getElementById('i_casinoAan').checked,casinoMaxInzet:+document.getElementById('i_casinoMax').value||5,casinoPerDag:+document.getElementById('i_casinoPerDag').value||10,regieNiveau:document.getElementById('i_regieNiveau').value,homeVersie:document.getElementById('i_homeVersie').value,rotteKroket:document.getElementById('i_rotteKroket').checked,rotteKroketAnker:document.getElementById('i_rotteKroketAnker').value,memeVanDeDag:document.getElementById('i_memeVanDeDag').checked,memeDrempel:document.getElementById('i_memeDrempel').value,memePerWeek:+document.getElementById('i_memePerWeek').value,emojiGieterij:document.getElementById('i_emojiGieterij').checked,emojiVoorIedereen:document.getElementById('i_emojiVoorIedereen').checked,emojiTekening:document.getElementById('i_emojiTekening').checked,emojiSpot:document.getElementById('i_emojiSpot').checked},'Opgeslagen');
 }
 var verkondigBezig=false;
