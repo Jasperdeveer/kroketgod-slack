@@ -280,13 +280,17 @@ require('./harnas.js')(async (h) => {
   const proefAntwoorden = [];
   const magNogVandaagUD = () => !JSON.stringify(h.lees('daglimieten.json') || {}).includes('UD');
   const proef = (kanaal, extra = {}) => h.handlers.command['/kroketgod']({ command: { user_id: 'UD', text: 'emoji proef in het vet', channel_id: kanaal.id, channel_name: kanaal.naam, trigger_id: 't', ...extra },
-    ack: async () => {}, respond: async (r) => { proefAntwoorden.push(typeof r === 'string' ? r : r.text); }, client: h.client });
+    ack: async () => {}, respond: async (r) => { proefAntwoorden.push(typeof r === 'string' ? r : JSON.stringify(r)); }, client: h.client });
   await proef({ id: 'CKANAAL', naam: 'kroket-illuminati' });
   await proef({ id: 'CKANAAL', naam: 'kroket-illuminati' }, { bron: 'home' });
   h.ok(proefAntwoorden.length === 2 && proefAntwoorden.every((t) => /proef in het testkanaal/.test(t)) && h.lees('scores.json').UD === 10
     && magNogVandaagUD(), '(p) proefstand: hoofdkanaal en App Home weigeren zonder kosten of limiet');
   await proef({ id: 'CTEST', naam: 'bruin-schaap' });
-  h.ok(h.lees('scores.json').UD === 7 && /emoji/i.test(proefAntwoorden.at(-1)) && !/proef in het testkanaal/.test(proefAntwoorden.at(-1)), '(p) proefstand: in het testkanaal giet hij gewoon');
+  h.ok(h.lees('scores.json').UD === 10 && /emoji/i.test(proefAntwoorden.at(-1)) && !/proef in het testkanaal/.test(proefAntwoorden.at(-1)), '(p) proefstand: in het testkanaal giet hij gewoon, gratis');
+  await proef({ id: 'CTEST', naam: 'bruin-schaap' });
+  await proef({ id: 'CTEST', naam: 'bruin-schaap' });
+  h.ok(h.lees('scores.json').UD === 10 && magNogVandaagUD() && /testkanaal: gratis en onbeperkt/.test(proefAntwoorden.at(-1)) && !/koelt af/.test(proefAntwoorden.at(-1)),
+    '(t) testkanaal: onbeperkt en gratis, geen daglimiet geboekt');
 
   // 9. Uitgeschakeld
   // (de schakelaar gaat vóór de proefstand: uit is voor iedereen 'gesloten')

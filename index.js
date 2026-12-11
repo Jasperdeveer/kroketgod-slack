@@ -6789,7 +6789,9 @@ async function voerKroketCommandoUit({ command, respond, client }) {
       // De App Home verzamelt elk respond en publiceert pas aan het eind: een wachtbericht zou daar
       // ná afloop blijven staan alsof het vet nog stookt. Daar dus geen wachtbericht.
       const wacht = command.bron === 'home' ? null : (text) => respond({ text, response_type: 'ephemeral' });
-      const uit = await gietEmoji(client, command.user_id, ruw, { wacht });
+      // In het testkanaal test de eigenaar onbeperkt: gratis en zonder daglimiet.
+      const gratis = command.bron !== 'home' && isTestKanaalCmd;
+      const uit = await gietEmoji(client, command.user_id, ruw, { wacht, gratis });
       await respond({ text: uit.text, ...(uit.blocks ? { blocks: uit.blocks } : {}), response_type: 'ephemeral' });
       return;
     }
@@ -11508,7 +11510,8 @@ async function tekenEmojiGif(scene, zin, toeval) {
 // Alles van `/kroketgod emoji [zin]`; geeft { ok, text, blocks? } voor een efemeer antwoord. Toetsen
 // kost niets, en mislukt het tekenen of uploaden, dan is er ook niets geboekt.
 // opties.wacht: stuurt een efemeer wachtbericht, nadat de goedkope controles geslaagd zijn.
-async function gietEmoji(client, userId, ruweTekst, { wacht } = {}) {
+// gratis: het testkanaal. Geen kosten, geen daglimiet en geen weekregel; laatste emoji en voorstel wel.
+async function gietEmoji(client, userId, ruweTekst, { wacht, gratis = false } = {}) {
   const { KOSTEN, EMOJI_MAX_BYTES } = emojigieterij;
   const weiger = (reden, extra) => ({ ok: false, text: emojigieterij.weigerTekst(reden, extra) });
   if (instelling('emojiGieterij') === false) return weiger('uit');
@@ -11522,9 +11525,9 @@ async function gietEmoji(client, userId, ruweTekst, { wacht } = {}) {
   _emojiInHetVet.add(userId); // vóór de eerste await, anders glipt een dubbelklik erdoor
   try {
     const dag = dagSleutel();
-    if (!magNogVandaag(loadDaglimieten(), 'emoji', userId, dag)) return weiger('limiet');
+    if (!gratis && !magNogVandaag(loadDaglimieten(), 'emoji', userId, dag)) return weiger('limiet');
     const saldo = loadScores()[userId] || 0;
-    if (saldo < KOSTEN) return weiger('saldo', { saldo });
+    if (!gratis && saldo < KOSTEN) return weiger('saldo', { saldo });
 
     const id = randomBytes(4).toString('hex'); // ook het willekeurige stuk van de R2-sleutel
     if (wacht) await Promise.resolve(wacht('_De Kroket God stookt het vet op…_')).catch(() => {}); // de rest duurt seconden
@@ -11559,16 +11562,18 @@ async function gietEmoji(client, userId, ruweTekst, { wacht } = {}) {
     // Tekenen en uploaden duurde seconden. Wie intussen punten uitgaf (casino), betaalt nu niet minder
     // dan de prijs: opnieuw tellen, en te weinig is alsnog een weigering. Het bestand op R2 blijft wees.
     const saldoNu = loadScores()[userId] || 0;
-    if (saldoNu < KOSTEN) return weiger('saldo', { saldo: saldoNu });
+    if (!gratis && saldoNu < KOSTEN) return weiger('saldo', { saldo: saldoNu });
 
     // De GIF staat op R2. Nu pas betalen, de week een neutrale regel geven (zonder zin en zonder naam),
     // de dag boeken en het voorstel vastleggen.
-    pasScoreAan(userId, -KOSTEN);
-    logGebeurtenis('winkel', userId, `${loadMembers()[userId]?.bijnaam || 'Ongepaneerde vreemdeling'} liet een emoji gieten (−${KOSTEN})`);
-    saveDaglimieten(boekDaglimiet(loadDaglimieten(), 'emoji', userId, dag));
+    if (!gratis) {
+      pasScoreAan(userId, -KOSTEN);
+      logGebeurtenis('winkel', userId, `${loadMembers()[userId]?.bijnaam || 'Ongepaneerde vreemdeling'} liet een emoji gieten (−${KOSTEN})`);
+      saveDaglimieten(boekDaglimiet(loadDaglimieten(), 'emoji', userId, dag));
+    }
     writeJSON(EMOJIGIETERIJ_BESTAND, emojigieterij.legVoorstelVast(emojiGieterijStaat(),
       { id, userId, zin: toets.zin, naam, genre, idee, url, ts: Date.now() }));
-    return { ok: true, ...emojigieterij.antwoordBericht({ zin: toets.zin, naam, url }) };
+    return { ok: true, ...emojigieterij.antwoordBericht({ zin: toets.zin, naam, url }, { gratis }) };
   } finally {
     _emojiInHetVet.delete(userId);
   }
