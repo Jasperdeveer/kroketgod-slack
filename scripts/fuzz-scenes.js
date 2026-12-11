@@ -8,8 +8,8 @@
 // Daarna krijgt elk format van lib/emojiformats.js nog een eigen reeks willekeurige zinnen, zodat ook
 // een format dat de dobbelsteen hierboven overslaat getekend wordt (en het tekent via maakSceneGif,
 // zoals index.js). Eén op de tien vrije scènes heeft geen kroket en geen figuren: dan is de zin zelf de held.
-// Eén op de zes vrije scènes is een tekening-scène (Herziening 4): een van de vaste, handgemaakte
-// test-SVG's hieronder (nooit een echt antwoord van een model), met een willekeurige tekstplek; daarna
+// Eén op de zes vrije scènes is een tekening-scène (Herziening 4; de studio met een tekstvak, Herziening 5): een van de vaste, handgemaakte
+// test-SVG's hieronder (nooit een echt antwoord van een model), met een willekeurige tekstplek (boven, onder of vrij); daarna
 // krijgt elke test-SVG nog een eigen reeks zinnen. Zo'n GIF moet de tekening echt tonen (geen terugval).
 // Aan het eind een samenvatting, met het laagste aantal kleuren waarmee een GIF onder de grens kwam (16 is
 // de laatste trap: daar zakt de kwaliteit); bij een fout is de exitcode 1.
@@ -59,6 +59,18 @@ const TEST_SVGS = {
     <g id="beweeg-puls-3"><path d="M50,80 C30,65 30,50 42,48 C47,47 50,52 50,54 C50,52 53,47 58,48 C70,50 70,65 50,80 Z" fill="#e8243c" stroke="#2b0d03" stroke-width="2.5"/></g>
     <circle cx="20" cy="70" r="5" fill="#7cc242" stroke="#2b0d03" stroke-width="1.5"/><circle cx="80" cy="70" r="5" fill="#2bd9ff" stroke="#2b0d03" stroke-width="1.5"/>
     <ellipse cx="50" cy="86" rx="22" ry="3" fill="#c2611a"/><line x1="10" y1="90" x2="90" y2="90" stroke="#2b0d03" stroke-width="3" stroke-linecap="round"/></svg>`,
+  // Een concept (Herziening 5): een nieuwsstudio met een wiebelende presentator, een knipperlicht en de
+  // nieuwsbalk als tekstvak. De zin komt in het vak; stempel en grapwoorden in een hoek. Met een
+  // doorschijnende schaduw onderin en een doorschijnende vorm ver buiten beeld: als laag (opacity) laat
+  // resvg 2.6 dat afbreken met een Rust-panic zodra de laag buiten 2× het doek valt (schoonTekening).
+  studio: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 480 480"><rect width="480" height="480" fill="#1d3b8f"/>
+    <rect x="0" y="300" width="480" height="180" fill="#0b1d4a"/><rect x="270" y="60" width="180" height="140" fill="#9ad0ff" ${L} stroke-width="6"/>
+    <circle cx="4000" cy="-3000" r="30" fill="#ffffff" opacity="0.5"/>
+    <g id="beweeg-wiebel-1"><ellipse cx="140" cy="470" rx="80" ry="10" fill="#000000" opacity="0.4"/><rect x="40" y="60" width="200" height="250" rx="90" fill="#d98c35" ${L} stroke-width="8"/>
+    <circle cx="105" cy="150" r="20" fill="#fff" ${L} stroke-width="5"/><circle cx="175" cy="150" r="20" fill="#fff" ${L} stroke-width="5"/>
+    <circle cx="105" cy="152" r="8" fill="#2b0d03"/><circle cx="175" cy="152" r="8" fill="#2b0d03"/><path d="M100,230 Q140,260 180,230" fill="none" ${L} stroke-width="8"/></g>
+    <g id="beweeg-puls-2"><circle cx="430" cy="250" r="16" fill="#ff2a2a" ${L} stroke-width="4"/></g>
+    <rect id="tekstvak" x="20" y="340" width="440" height="110" fill="#ffffff"/><rect x="20" y="320" width="120" height="24" fill="#d7191c"/></svg>`,
 };
 const TEKENINGEN = Object.fromEntries(Object.entries(TEST_SVGS).map(([k, v]) => [k, schoonTekening(v)]));
 const EXTRA = "!?.,'-:ÉËÜ";
@@ -83,7 +95,8 @@ function zin() {
 // Een tekening-scène: een gewone scène van de regisseur met soort 'tekening' en een test-tekening erin.
 function tekeningScene(i, naam) {
   const s = scene(i, { vrij: true });
-  return s && { ...s, soort: 'tekening', tekening: TEKENINGEN[naam], tekstplek: rng() < 0.5 ? 'boven' : 'onder' };
+  // vrij: het concept (Herziening 5); zonder tekstvak kiest de film de bandkant weg van de hoofdrol.
+  return s && { ...s, soort: 'tekening', tekening: TEKENINGEN[naam], tekstplek: ['boven', 'onder', 'vrij'][Math.floor(rng() * 3)] };
 }
 
 function scene(i, { vrij = false } = {}) {

@@ -3,7 +3,9 @@
 // gevonden in Slack, een andere naam koppelen, opnemen in de eigen lijst en weer schrappen. Herziening 3:
 // het wachtritueel (r, r3, r4), het verhaal met de maker (v), een zin van alleen leestekens (z) en `emoji`
 // als stille bijnaam van `paneer`. Herziening 4 (k): regie en tekening tegelijk, de tekening als soort
-// 'tekening', elke mislukte tekening valt terug op de scène, en de schakelaar emojiTekening. De spot-emoji
+// 'tekening', elke mislukte tekening valt terug op de scène, en de schakelaar emojiTekening. Herziening 5
+// (k5): het concept en de zelfkritiek op een nep-Gemini, de schakelaar emojiZelfkritiek, het ritueel over
+// de langere wachttijd, en een Gemini met een 429 laat de keten tekenen. De spot-emoji
 // (s1-s8): na een zondebok, een kaart of een casinoverlies op de hoogste inzet giet de Kroket God er zelf een.
 // Zie docs/superpowers/specs/2026-12-10-emojigieterij-design.md. Draaien: node scripts/rooktest/emojigieterij.js
 'use strict';
@@ -475,6 +477,112 @@ require('./harnas.js')(async (h) => {
     `(k3) tekening uit: geen tekenaanroep, de scène van de regie (${tekenaar.verzoeken.length} tekenaanroepen)`);
   h.ok((await h.index.emojiGieterijDashboard(h.client)).tekening === false, '(k3) het dashboard ziet de schakelaar uit');
   h.schrijf('instellingen.json', { ...h.lees('instellingen.json'), emojiTekening: true });
+  tekenaar.antwoord = () => 'Vandaag teken ik niet.';
+  model.antwoord = () => stijlScene();
+
+  // (k5) Herziening 5: eerst het concept op Gemini, dan de zelfkritiek. Gemini is nep (node-fetch, via de
+  //      schakelaar van het harnas) en heeft één nepsleutel: de regie (die nu ook eerst bij Gemini aanklopt),
+  //      het concept (herkend aan CONCEPT: en het tekstvak), de zelfkritiek (het bericht met een beeld) en
+  //      de tekening van Herziening 4 (SVG-code) krijgen elk hun eigen antwoord.
+  const STUDIO = (achter) => `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 480 480">
+<rect width="480" height="480" fill="${achter}"/><rect x="0" y="300" width="480" height="180" fill="#0b1d4a"/>
+<rect x="270" y="60" width="180" height="140" fill="#9ad0ff" stroke="#2b0d03" stroke-width="6"/>
+<g id="beweeg-wiebel-1"><rect x="40" y="60" width="200" height="250" rx="90" fill="#d98c35" stroke="#2b0d03" stroke-width="8"/>
+<circle cx="105" cy="150" r="20" fill="#ffffff" stroke="#2b0d03" stroke-width="5"/><circle cx="175" cy="150" r="20" fill="#ffffff" stroke="#2b0d03" stroke-width="5"/>
+<circle cx="105" cy="152" r="8" fill="#2b0d03"/><circle cx="175" cy="152" r="8" fill="#2b0d03"/>
+<path d="M100,230 Q140,260 180,230" fill="none" stroke="#2b0d03" stroke-width="8" stroke-linecap="round"/></g>
+<g id="beweeg-puls-2"><circle cx="430" cy="250" r="16" fill="#ff2a2a" stroke="#2b0d03" stroke-width="4"/></g>
+<rect id="tekstvak" x="20" y="340" width="440" height="110" fill="#ffffff"/><rect x="20" y="320" width="120" height="24" fill="#d7191c"/></svg>`;
+  const gemini = { verzoeken: [] };
+  const geminiStandaard = () => {
+    gemini.concept = () => `CONCEPT: Een nieuwsuitzending met de kroket als verdachte.\nLETTER: anton\n${STUDIO('#1d3b8f')}`;
+    gemini.kritiek = () => `KRITIEK: De studio is roder.\nCONCEPT: Breaking news: de kroket is ontsnapt.\nLETTER: dejavu\n${STUDIO('#8f1d1d')}`;
+    gemini.verzoeken.length = 0; tekenaar.verzoeken.length = 0;
+  };
+  const vanGemini = (wie) => gemini.verzoeken.filter((x) => x.wie === wie);
+  h.schakel.fetch = async (url, opts) => {
+    if (!/generativelanguage\.googleapis\.com/.test(url)) return null;
+    const body = JSON.parse(opts.body || '{}');
+    const systeem = body.messages?.find((m) => m.role === 'system')?.content || '';
+    const vraag = body.messages?.find((m) => m.role === 'user')?.content;
+    const wie = Array.isArray(vraag) ? 'kritiek' : /CONCEPT:/.test(systeem) && /tekstvak/.test(systeem) ? 'concept'
+      : /SVG-code/.test(systeem) ? 'tekenaar' : /regisseur van de Emojigieterij/.test(systeem) ? 'regie' : null;
+    if (!wie) return { ok: false, status: 500, text: async () => 'onverwachte vraag', json: async () => ({}) };
+    gemini.verzoeken.push({ wie, body });
+    if (wie === 'tekenaar') tekenaar.verzoeken.push({ systeem, vraag });
+    const inhoud = await (wie === 'regie' ? model.antwoord() : wie === 'tekenaar' ? tekenaar.antwoord() : gemini[wie]());
+    if (inhoud === '429') return { ok: false, status: 429, text: async () => 'Too Many Requests', json: async () => ({}) };
+    return { ok: true, status: 200, text: async () => '', json: async () => ({ choices: [{ index: 0, message: { role: 'assistant', content: inhoud }, finish_reason: 'stop' }] }) };
+  };
+  process.env.GEMINI_API_KEYS = 'nep-gemini-sleutel';
+  geminiStandaard();
+
+  // (k5a) concept en zelfkritiek: de verbeterde tekening, met het tekstvak en de letter van het concept
+  u = vers('UA'); haken.getekend = [];
+  model.antwoord = () => bouwMetVerhaal('Kroket in het nieuws', 'Alfa haalde het journaal.');
+  await h.commando(u, 'paneer de studio brandt');
+  v10 = voorstelVan(u);
+  const conceptK = haken.getekend.find((x) => x.soort === 'tekening');
+  haken.getekend = null;
+  const beeldDeel = vanGemini('kritiek')[0]?.body.messages[1].content.find((d) => d.type === 'image_url');
+  h.ok(v10 && v10.genre === 'tekening' && v10.idee === 'Concept: Breaking news: de kroket is ontsnapt.' && h.lees('scores.json').UA === 17,
+    `(k5a) concept: genre tekening, idee uit het verbeterde concept, 3 punten (${v10 && v10.idee})`);
+  h.ok(vanGemini('concept').length === 1 && vanGemini('kritiek').length === 1 && tekenaar.verzoeken.length === 0,
+    `(k5a) één concept- en één kritiekaanroep op Gemini, geen tekening op de keten (${gemini.verzoeken.map((x) => x.wie).join(',')})`);
+  h.ok(vanGemini('concept')[0].body.max_tokens >= 9000 && /^data:image\/png;base64,/.test(beeldDeel?.image_url?.url || ''),
+    '(k5a) het concept met ruim tokenbudget, de zelfkritiek met ons eigen beeld als PNG');
+  h.ok(conceptK && /id="tekstvak"/.test(conceptK.tekening) && /#8f1d1d/.test(conceptK.tekening) && conceptK.letter === 'dejavu',
+    `(k5a) de getekende scène: de verbeterde versie met tekstvak, letter van het concept (${conceptK && conceptK.letter})`);
+  const gifC = laatsteGif();
+  h.ok(gifC && gifC.breedte === 128 && gifC.lus === 0 && gifC.bytes < 125000 && gifC.duurMs < 10000, `(k5a) de GIF op R2: 128×128, eindeloos, < 125 KB, < 10 s (${gifC && gifC.bytes} bytes)`);
+  h.ok((await h.index.emojiGieterijDashboard(h.client)).zelfkritiek === true && h.index.ritueelStapMs() === 2500,
+    '(k5a) het dashboard ziet de zelfkritiek aan; de testhaak houdt het ritueel op 2,5 s');
+
+  // (k5b) het ritueel spreidt zich over de langere wachttijd (zonder haak): een kwart van 45 s, met de
+  //       zelfkritiek uit een kwart van 30 s, en zonder tekening of zonder Gemini 2,5 s
+  haken.ritueelMs = null;
+  const stapAan = h.index.ritueelStapMs();
+  h.schrijf('instellingen.json', { ...h.lees('instellingen.json'), emojiZelfkritiek: false });
+  const stapZonderKritiek = h.index.ritueelStapMs();
+  h.schrijf('instellingen.json', { ...h.lees('instellingen.json'), emojiTekening: false });
+  const stapZonderTekening = h.index.ritueelStapMs();
+  h.schrijf('instellingen.json', { ...h.lees('instellingen.json'), emojiTekening: true });
+  process.env.GEMINI_API_KEYS = '';
+  const stapZonderGemini = h.index.ritueelStapMs();
+  process.env.GEMINI_API_KEYS = 'nep-gemini-sleutel';
+  haken.ritueelMs = 2500;
+  h.ok(stapAan === 11250 && stapZonderKritiek === 7500 && stapZonderTekening === 2500 && stapZonderGemini === 2500,
+    `(k5b) ritueelstap: ${stapAan}, zonder zelfkritiek ${stapZonderKritiek}, zonder tekening ${stapZonderTekening}, zonder Gemini ${stapZonderGemini} ms`);
+
+  // (k5c) zelfkritiek uit (dashboard): één Gemini-aanroep, de eerste versie
+  u = vers('UB'); geminiStandaard(); haken.getekend = [];
+  await h.commando(u, 'paneer zonder kritiek');
+  const eersteK = haken.getekend.find((x) => x.soort === 'tekening');
+  haken.getekend = null;
+  h.ok(vanGemini('concept').length === 1 && vanGemini('kritiek').length === 0 && voorstelVan(u)?.idee === 'Concept: Een nieuwsuitzending met de kroket als verdachte.'
+    && eersteK && /#1d3b8f/.test(eersteK.tekening) && eersteK.letter === 'anton' && (await h.index.emojiGieterijDashboard(h.client)).zelfkritiek === false,
+    `(k5c) zelfkritiek uit: alleen het concept, de eerste versie (${gemini.verzoeken.map((x) => x.wie).join(',')})`);
+  h.schrijf('instellingen.json', { ...h.lees('instellingen.json'), emojiZelfkritiek: true });
+
+  // (k5d) het ritueel met het concept: een trage Gemini (120 ms) en stappen van 15 ms (testhaak): hoogstens
+  //       vijf antwoorden, het laatste de emoji, daarna stil
+  u = vers('UC'); geminiStandaard(); haken.ritueelMs = 15;
+  const snelConcept = gemini.concept;
+  gemini.concept = async () => { await h.wacht(120); return snelConcept(); };
+  rit = await ritueelVan(u, 'paneer het concept wacht');
+  haken.ritueelMs = 2500;
+  h.ok(rit.antwoorden.length <= 5 && rit.naAfloop === 0 && (rit.antwoorden.at(-1).blocks || []).some((b) => b.type === 'image') && voorstelVan(u)?.genre === 'tekening',
+    `(k5d) ritueel met het concept: ${rit.antwoorden.length} antwoorden (hoogstens 5), daarna stil, de emoji als laatste`);
+
+  // (k5e) Gemini geeft een 429 op het concept: de keten tekent zoals in Herziening 4 (Gemini koelt dan af)
+  u = vers('UD'); geminiStandaard(); gemini.concept = () => '429'; tekenaar.antwoord = () => TEKENING;
+  await h.commando(u, 'paneer gemini is op');
+  v10 = voorstelVan(u);
+  h.ok(vanGemini('kritiek').length === 0 && tekenaar.verzoeken.length === 1 && v10 && v10.genre === 'tekening' && v10.idee === 'Tekening: Een kroket zwaait onder een draaiende zon.'
+    && h.lees('scores.json').UD === 17, `(k5e) Gemini 429: de tekening van de keten (${v10 && v10.idee}), precies 3 punten`);
+
+  h.schakel.fetch = null; process.env.GEMINI_API_KEYS = '';
+  require('../../lib/llm.js').providerCooldownTot.clear();
   tekenaar.antwoord = () => 'Vandaag teken ik niet.';
   model.antwoord = () => stijlScene();
 
