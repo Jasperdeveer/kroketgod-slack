@@ -11474,16 +11474,17 @@ const EMOJI_ACTIE_WEIGERING = {
 };
 
 // Testhaken (alleen de rooktest zet ze): de deadlines van de regisseur en de tekenaar, het toeval van de
-// lokale regie en de tekstplek, het aantal tekenpogingen dat moet mislukken, de tijd tussen twee stappen
-// van het wachtritueel en hoe lang het eindantwoord hoogstens wacht op een Slack-antwoord van het ritueel
-// dat nog onderweg is.
+// lokale regie en de tekstplek, het aantal tekenpogingen dat moet mislukken, een lijst die elke getekende
+// scène krijgt, de tijd tussen twee stappen van het wachtritueel en hoe lang het eindantwoord hoogstens
+// wacht op een Slack-antwoord van het ritueel dat nog onderweg is.
 const _emojiHaken = {
-  regieDeadlineMs: emojimaker.REGIE_DEADLINE_MS, tekenDeadlineMs: emojimaker.TEKEN_DEADLINE_MS, rng: null, tekenFout: 0,
+  regieDeadlineMs: emojimaker.REGIE_DEADLINE_MS, tekenDeadlineMs: emojimaker.TEKEN_DEADLINE_MS, rng: null, tekenFout: 0, getekend: null,
   ritueelMs: 2500, ritueelStopMs: 3000,
 };
 
 // Tekent de scène tot een gecontroleerde GIF (lib/emojimaker.js), met de testhaak ervoor.
 async function tekenEmojiGif(scene, zin, toeval) {
+  if (_emojiHaken.getekend) _emojiHaken.getekend.push(scene);
   if (_emojiHaken.tekenFout > 0) { _emojiHaken.tekenFout--; throw new Error('tekenen mislukt (testhaak)'); }
   return emojimaker.tekenEmojiGif(scene, zin, toeval);
 }

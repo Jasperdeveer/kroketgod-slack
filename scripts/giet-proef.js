@@ -9,6 +9,14 @@
 //   node scripts/giet-proef.js --uit <map> [--maker <bijnaam>] "eerste zin" "tweede zin" …
 // De zinnen en de bijnaam staan alleen op de opdrachtregel en in de uitmap, nooit in dit bestand.
 // Elke zin kost één of twee modelaanroepen (regie en tekening) uit hetzelfde dagquotum als de bot.
+//
+// Op de server naast de draaiende bot: geef een eigen KROKET_STATE_DIR mee, met een kopie van
+// members.json en instellingen.json (en eventueel emojigieterij.json voor de recente ideeën). lib/llm.js
+// schrijft dan cooldowns.json (de providerbank) en llmstats.json daar, niet in de staat van de live bot.
+// Zonder die kopieën leest het script geen leden (de namenfilter op het idee valt weg) en gelden de
+// standaardinstellingen. Bijvoorbeeld:
+//   mkdir -p /tmp/giet && cp members.json instellingen.json /tmp/giet/
+//   KROKET_STATE_DIR=/tmp/giet node scripts/giet-proef.js --uit /tmp/giet/uit --maker <bijnaam> "zin"
 
 require('dotenv').config({ quiet: true });
 const fs = require('fs');

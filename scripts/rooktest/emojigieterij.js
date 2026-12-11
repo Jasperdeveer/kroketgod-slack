@@ -420,6 +420,22 @@ require('./harnas.js')(async (h) => {
   dash = (await h.index.emojiGieterijDashboard(h.client)).voorstellen.find((x) => x.id === v10.id);
   h.ok(dash && dash.soort === 'tekening' && dash.idee === v10.idee, '(k1) het dashboard toont soort tekening');
 
+  // (k1b) een tekening op een stijl-regie: effect, grap en letter van de lokale regie (niet de standaard
+  //       pop en flits van valideer), het verhaal van de regie. Vast toeval (0.3), zodat de lokale regie
+  //       hier na te rekenen is.
+  const regisseur = require('../../lib/regisseur.js');
+  u = vers('UB'); haken.rng = () => 0.3; haken.getekend = [];
+  model.antwoord = () => JSON.stringify({ soort: 'stijl', stijl: 'neon', idee: 'Neon boven de frituur', verhaal: 'Bravo zag het neon en vluchtte.' });
+  tekenaar.antwoord = () => TEKENING;
+  await h.commando(u, 'paneer het neon brandt');
+  const verwacht = regisseur.lokaleRegie('het neon brandt', () => 0.3, { maker: 'Bravo' });
+  const tekeningK = haken.getekend.find((x) => x.soort === 'tekening');
+  haken.rng = null; haken.getekend = null;
+  h.ok(tekeningK && tekeningK.effect === verwacht.effect && tekeningK.grap.soort === verwacht.grap.soort && tekeningK.letter === verwacht.letter
+    && !(tekeningK.effect === regisseur.STANDAARD.effect && tekeningK.grap.soort === regisseur.STANDAARD.grap.soort),
+    `(k1b) stijl-regie: effect, grap en letter van de lokale regie (${tekeningK && `${tekeningK.effect}/${tekeningK.grap.soort}/${tekeningK.letter}`})`);
+  h.ok(voorstelVan(u)?.genre === 'tekening' && verhaalIn(laatsteAntwoord()).includes('Bravo zag het neon en vluchtte.'), '(k1b) stijl-regie: een tekening, met het verhaal van de regie');
+
   // (k2) elke mislukte tekening (onbruikbaar, afgekeurd, te laat) valt terug op de scène van de regie: precies
   //      3 punten buiten het testkanaal, niets in het testkanaal
   model.antwoord = () => bouwScene('Kroket als terugval');
