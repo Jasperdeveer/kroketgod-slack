@@ -310,3 +310,65 @@ Ze komen als complete stijlen naast de twaalf, in dezelfde memestijl: dikke lett
   - `lib/tekening.js`: de tekenvraag, de controle en de keuring; puur, op de keuring met resvg na.
 - `lib/memebeeld.js` krijgt alleen toevoegingen: `memeFilm` kan een genre-definitie van buiten aannemen, zodat de formats dezelfde filmmachine gebruiken.
 - Wachttijd: met een tekening kan het tot ongeveer een minuut duren. Het lid ziet eerst "de Kroket God stookt het vet op…".
+
+## Herziening 3: paneren, het ritueel en de spot-emoji (11 december 2026)
+
+### Waarom
+De eigenaar probeerde de proefversie in het testkanaal. Zijn oordeel: "het werkt wel, maar het moet leuker". Hij koos vier dingen:
+- een leuker commando;
+- een ritueel tijdens het wachten;
+- een grappig scenario van de Kroket God met de maker erin;
+- de Kroket God die de gieterij zelf gebruikt om iemand aan te pakken.
+
+### Wat de eigenaar koos
+1. **Commando `/kroketgod paneer <zin>`.** `emoji` blijft stil werken: het staat niet meer in de hulp of in teksten, maar geeft nooit een foutmelding.
+2. **Wachtritueel.**
+   - Het efemere wachtbericht verandert ongeveer elke 2,5 seconde: "Het vet borrelt…", "De ragout wordt gekneed…", "Het paneermeel valt…", "Sssss…".
+   - Het eindantwoord vervangt het wachtbericht (`replace_original`).
+   - Slack staat hooguit vijf antwoorden per response_url toe. Dat geeft: het wachtbericht, hooguit drie stappen en het eindantwoord.
+   - De App Home krijgt geen ritueel, want die publiceert pas aan het eind.
+3. **Scenario.**
+   - Het eindantwoord krijgt een kort, grappig scenario van de Kroket God: één of twee zinnen, hooguit 240 tekens.
+   - De maker is de hoofdpersoon. Hij wordt genoemd met zijn bijnaam.
+   - Het scenario komt uit dezelfde regisseur-aanroep, in het nieuwe veld `verhaal`. Valt het model uit, dan komt het uit een lokaal sjabloon.
+   - De naam staat alleen in de tekst, nooit in de GIF.
+4. **Spot-emoji.**
+   - De Kroket God giet soms zelf een emoji over het doelwit en plaatst die in het kanaal met een sneer erbij.
+   - Aanleidingen: een zondebok-aanwijzing, een toegekende gele of rode kaart, en een casinoverlies op de maximale inzet.
+   - Hooguit 2 per ISO-week, en nooit twee keer achter elkaar hetzelfde doelwit.
+   - De naam staat alleen in het bericht, als bijnaam en zonder ping.
+   - Tijdens de proef (`emojiVoorIedereen` uit) komt hij in het testkanaal, anders in het hoofdkanaal.
+   - Op het dashboard staat hij aan of uit met `emojiSpot`. Standaard staat hij aan.
+
+### Keuzes van de bouwer (door mij ingevuld)
+- **Kans en plafond.** Bij elke aanleiding is de kans 40 %, binnen het weekplafond. Zo blijft het een verrassing.
+- **Eén modelaanroep per spot-emoji.** Hij levert:
+  - de scène;
+  - de emojizin: hooguit 4 woorden, geen namen, door `toetsZin`;
+  - de sneer: hooguit 200 tekens.
+- **Valt het model uit,** dan heeft elke aanleiding een vaste zin ("ZONDEBOK!", "GEEL!", "HET HUIS WINT") met `lokaleRegie`, en een vaste sneer.
+- **Een sneer uit het model gaat door de karaktercontrole** (`isUitKarakter`). Valt hij buiten het karakter, dan wordt het de vaste sneer.
+- **Geen kosten en geen daglimiet** voor het lid. De spot-emoji komt niet als voorstel op het dashboard.
+- **De spot-emoji respecteert de instellingen:**
+  - stilmodus;
+  - weekendrust, alleen voor het hoofdkanaal;
+  - de schakelaar van de Emojigieterij.
+- **Hij draait los van de aanleiding** (fire-and-forget). Het antwoord op de aanleiding wacht nergens op.
+- **Tijdens de proef zonder bekend testkanaal-ID:** geen spot-emoji.
+- **Alle tekst van het model (verhaal en sneer) gaat door een saneerder:**
+  - geen vermeldingen, links, kanaal- of emoji-codes en backticks;
+  - hooguit de afgesproken lengte.
+- **Twee meegenomen herstelpunten uit de reviews:**
+  - alle scènes lopen via `maakSceneGif`, zodat formats en toeval ook in productie werken;
+  - `toetsZin` weigert een zin zonder letter of cijfer.
+
+### Klaar betekent (aanvulling)
+- `/kroketgod paneer` werkt in het kanaal, in het testkanaal en in de App Home. `emoji` werkt ook. De hulp noemt alleen `paneer`.
+- De rooktest dekt het volgende:
+  - het ritueel: hooguit 5 antwoorden, en het laatste vervangt het wachtbericht;
+  - het verhaal noemt de bijnaam van de maker;
+  - de spot-emoji bij elk van de drie aanleidingen;
+  - het plafond van 2 per week;
+  - niet twee keer achter elkaar hetzelfde doelwit;
+  - de uit-schakelaar;
+  - tijdens de proef komt hij in het testkanaal.

@@ -802,6 +802,77 @@ git commit -m "Memebeeld: vier genres erbij voor de Emojigieterij (neon, koortsd
 - [ ] **Step 4: Draai** de rooktest, `npm test`, `node scripts/rooktest/meme-van-de-dag.js` en `node scripts/rooktest/eigen-emoji.js`.
 - [ ] **Step 5: Commit** `Emojigieterij: de AI-regisseur kiest per zin een passende scène`.
 
+### Task 15: Paneren, ritueel en scenario (Herziening 3)
+
+**Files:**
+- Modify: `lib/regisseur.js` and its test
+  - New field `verhaal` in the JSON schema and in SYSTEEM: hooguit ~300 extra tekens prompttekst.
+  - `regieVraag(zin, { recent, maker })` puts the maker's bijnaam in an omheining. The bijnaam is first cleaned with `schoonProfielVeld` from prompt-safety.js, or an equivalent.
+  - `leesRegie` returns `verhaal` cleaned: no `<…>`, `:code:`, URL or backticks; hooguit 240 tekens; '' when absent.
+  - `lokaleRegie(zin, rng, { …, maker })` fills `verhaal` from 4+ templates with `{maker}`.
+- Modify: `lib/emojigieterij.js` and its test
+  - `RITUEEL`: 4 stap-teksten.
+  - Texts say `/kroketgod paneer`.
+  - `antwoordBericht({ zin, naam, url, verhaal })` shows the verhaal under the GIF.
+  - `toetsZin` refuses a zin with no letter or digit, with reden `tekens`.
+- Modify: `lib/commandoregister.js`: `paneer [zin]` replaces `emoji [zin]`.
+- Modify: `index.js`
+  - The command regex becomes `^(paneer|emoji)(\s|$)`.
+  - Ritueel-ticker: `wacht(tekst, { vervang: true })` → `respond({ replace_original: true, … })`. Hooguit 3 stappen and 1 per 2,5 s; it stops in `finally`. The eindantwoord uses `replace_original: true` when there was a wachtbericht.
+  - `tekenEmojiGif` sends every scène through `maakSceneGif` with `toeval: id`.
+  - `kiesEmojiScene` gets the maker's bijnaam.
+- Modify: `dashboard.html`: the text says paneer.
+- Modify: `scripts/rooktest/emojigieterij.js`
+  - Commands become `paneer`, plus one case with the alias `emoji`.
+  - New cases:
+    - (r) ritueel: hooguit 5 respond-calls per command, and the eindantwoord has `replace_original`;
+    - (v) the verhaal in the antwoord contains the maker's bijnaam;
+    - (z) a zin with only punctuation is refused, without kosten.
+
+Steps: TDD per module (test first, see it fail, build, green), then `npm test` and the rooktests emojigieterij, eigen-emoji and meme-van-de-dag. Commit `Emojigieterij: paneren, ritueel en scenario`.
+
+### Task 16: De spot-emoji (Herziening 3)
+
+**Files:**
+- Create: `lib/spotemoji.js` and `lib/spotemoji.test.js`. The module is pure.
+  - `AANLEIDINGEN = { zondebok, kaart, casino }`. Each has `{ zin, sneer(naam), opdracht }`: the fallback zin, the fallback sneer, and the opdracht for the model.
+  - `magSpotten(staat, { doel, nu, rng, kans = 0.4, plafond = 2 })` → boolean.
+    - It uses the ISO week in Europe/Amsterdam.
+    - It refuses when `staat.laatsteDoel === doel`.
+  - `boekSpot(staat, { doel, nu })` → new staat.
+  - `spotVraag(aanleiding, { bijnaam, recent })` → `{ systeem, vraag }`. It is the regisseur's SYSTEEM plus a short addendum asking for `zin` and `sneer`. The bijnaam goes in an omheining.
+  - `leesSpot(tekst, { heeftFiguur, leden, negeer })` → `{ scene, zin, sneer }` or null.
+    - `scene` comes via `leesRegie`.
+    - `zin` must pass `toetsZin`.
+    - `sneer` is cleaned and hooguit 200 tekens.
+- Modify: `index.js`
+  - `spotEmoji(client, doelId, aanleiding)`:
+    - fire-and-forget, `.catch` logs;
+    - checks `emojiGieterij`, `emojiSpot`, stilmodus, and weekendrust for the hoofdkanaal;
+    - the kanaal follows `emojiVoorIedereen`: hoofdkanaal, or else the first known test channel ID;
+    - one model call at the `slim` level with a 20 s deadline;
+    - fallback to `AANLEIDINGEN[a].zin` + `lokaleRegie`;
+    - `isUitKarakter(sneer)` → fixed sneer;
+    - `maakSceneGif` → R2 → `chat.postMessage` with a section (the sneer), an image block and a context line ("Gepaneerd door de Kroket God");
+    - the state lives in `emojigieterij.json` under `spot`.
+  - Haken:
+    - after the zondebok-aanwijzing;
+    - after a toegekende gele or rode kaart in `sluitGeleKaartPoll`;
+    - in `boekCasinoUitslag` when `netto < 0 && inzet >= casinoMax(userId)`.
+- Modify: `lib/instellingen.js` and its test: `emojiSpot: true`.
+- Modify: `dashboard.html`: a checkbox "Spot-emoji" next to the Emojigieterij, plus the save POST.
+- Modify: `scripts/rooktest/emojigieterij.js`. Cases:
+  - (s1) zondebok, kans forced to 1: a post in the kanaal with the image and the bijnaam, and no member name in the GIF zin;
+  - (s2) kaart;
+  - (s3) casino max-inzet;
+  - (s4) plafond: the third one in a week does not come;
+  - (s5) the same doelwit twice in a row: not posted;
+  - (s6) `emojiSpot` off: nothing;
+  - (s7) proefstand: the post goes to the testkanaal;
+  - (s8) the model gives rubbish: a post with the fallback zin and sneer.
+
+Steps: TDD; `npm test`; rooktests emojigieterij, eigen-emoji, meme-van-de-dag and kinderziektes. Commit `Emojigieterij: de Kroket God paneert zelf (spot-emoji)`.
+
 ### Task 14: Eindcontrole
 
 **Files:** geen nieuwe.
