@@ -183,6 +183,24 @@ input[type=number]{width:72px}
 .mh .em{flex:none;font-size:20px;width:40px;height:40px;border-radius:12px;display:grid;place-items:center;background:rgba(240,192,96,.08);border:1px solid rgba(240,192,96,.18)}
 .mh h3{margin:0;font-size:15px}.mh p{margin:0;font-size:12px;color:var(--dim)}
 .mh .badge{align-self:flex-start}
+.egrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:10px;margin-top:12px}
+.etile{display:flex;flex-direction:column;align-items:center;gap:3px;text-align:center;padding:10px 8px;border-radius:12px;background:#1a1208;border:1px solid var(--line);font-size:12px;min-width:0}
+.etile img,.eigen img,.eleeg{border-radius:8px;flex:none}
+.eleeg{display:grid;place-items:center;background:#2a1d0c;color:var(--muted)}
+.etile .ezin{font-weight:650;color:var(--txt);font-size:13px;line-height:1.25;margin-top:4px;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.etile .esub{max-width:100%;font-size:11.5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--dim)}
+.etile .btn{margin-top:5px}
+.elink{background:none;border:0;padding:2px 4px;margin-top:3px;color:var(--muted);font-size:11px;cursor:pointer;text-decoration:underline dotted}
+.elink:hover{color:var(--gold)}
+.etag{font-size:11px;padding:1px 8px;border-radius:99px;background:#2c2010;color:var(--gold);margin-top:3px}
+.etile.klaar{border-color:var(--gold)}
+.etile.open{grid-column:span 2;border-color:var(--gold)}
+.etile input{width:100%;margin-top:6px}
+.etile .row{justify-content:center;gap:6px}
+.seg .n{opacity:.7;font-weight:500;margin-left:2px}
+.eigenl{display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:8px}
+.eigen{display:flex;align-items:center;gap:10px;padding:8px 10px;border-radius:12px;background:#1a1208;border:1px solid var(--line);font-size:13px;min-width:0}
+.eigen .grow{flex:1;min-width:0}.eigen small{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .chip{display:flex;align-items:center;gap:10px;padding:10px 12px;border-radius:12px;background:#1a1208;border:1px solid var(--line);margin-top:8px}
 .chip .em{font-size:18px}
 .chip .grow{flex:1;min-width:0}
@@ -727,6 +745,49 @@ function renderVandaag(d){
 }
 
 // ── lijsten die elke 15 s opnieuw opgebouwd worden (knoppen; alleen de Emojigieterij heeft invoervelden, zie zetLijst) ──
+// De Emojigieterij: voorgesteld → gevonden (de naam staat in Slack) → opgenomen (de eigen lijst van de Kroket God).
+// Tabbladen per status en een raster van tegels; een knop op een tegel klapt die tegel open voor de actie.
+// EG onthoudt tab, open tegel en 'toon alles' over het verversen heen.
+const EG={filter:null,open:'',meer:false};let _egG={};
+const EG_TABS=[['gevonden','Klaar om op te nemen'],['voorgesteld','Voorgesteld'],['opgenomen','Opgenomen'],['','Alles']];
+const EG_MAX=24;
+function emojiPaneel(g){
+  _egG=g;const vs=g.voorstellen||[],eigen=g.eigen||[];
+  const tel=st=>st?vs.filter(v=>v.status===st).length:vs.length;
+  const f=EG.filter!==null?EG.filter:(tel('gevonden')?'gevonden':'');
+  const zicht=f?vs.filter(v=>v.status===f):vs,toon=EG.meer?zicht:zicht.slice(0,EG_MAX);
+  const beeld=(u,t,px)=>/^https:\/\//.test(u||'')?`<img src="${esc(u)}" alt="" width="${px}" height="${px}" loading="lazy"${t?` title="${esc(t)}"`:''}>`:`<div class="eleeg" style="width:${px}px;height:${px}px">?</div>`;
+  const TAG={gevonden:'🔎 klaar',opgenomen:'⚜️ opgenomen'};
+  const kort=ts=>new Date(ts).toLocaleString('nl-NL',{day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'}).replace(',','');
+  const tegel=v=>{const id=esc(v.id),open=EG.open===v.id;
+    const soort=v.soort==='stijl'?'stijl'+(v.genre?' '+v.genre:''):(v.soort||'stijl');
+    let doe='';
+    if(v.status==='voorgesteld')doe=open
+      ?`<input type="text" id="eg_naam_${id}" maxlength="100" placeholder="naam zoals in Slack" aria-label="Andere naam in Slack"><div class="row"><button class="btn sm gold" data-do="emojiKoppel" data-id="${id}">Koppelen</button><button class="btn sm" data-do="egOpen" data-id="${id}">Sluiten</button></div>`
+      :`<button class="elink" data-do="egOpen" data-id="${id}" title="Koos de mens in Slack een andere naam? Koppel die dan.">andere naam?</button>`;
+    else if(v.status==='gevonden')doe=open
+      ?`<input type="text" id="eg_bet_${id}" maxlength="200" value="${esc('de zin "'+v.zin+'"')}" aria-label="Betekenis"><div class="row"><button class="btn sm gold" data-do="emojiOpnemen" data-id="${id}">Opnemen</button><button class="btn sm" data-do="egOpen" data-id="${id}">Sluiten</button></div>`
+      :`<button class="btn sm gold" data-do="egOpen" data-id="${id}">Opnemen</button>`;
+    else if(v.status==='opgenomen')doe=`<button class="btn sm dng" data-do="emojiSchrappen" data-naam="${esc(v.naam)}">Schrappen</button>`;
+    return`<div class="etile${v.status==='gevonden'?' klaar':''}${open?' open':''}">${beeld(v.url,v.idee,72)}`
+      +`<div class="ezin">«${esc(v.zin)}»</div><div class="esub" title=":${esc(v.naam)}:">:${esc(v.naam)}:</div>`
+      +`<div class="esub">${esc(v.door)}</div><div class="esub">${v.ts?kort(v.ts)+' · ':''}${esc(soort)}</div>`
+      +(TAG[v.status]?`<div class="etag">${TAG[v.status]}</div>`:'')+doe+`</div>`};
+  const urlVan=n=>(vs.find(v=>v.naam===n)||{}).url;
+  const eig=eigen.map(e=>`<div class="eigen">${beeld(urlVan(e.naam),'',32)}<div class="grow"><b>:${esc(e.naam)}:</b><br><small class="muted">${esc(e.betekenis)}</small></div><button class="btn sm dng" data-do="emojiSchrappen" data-naam="${esc(e.naam)}" title="Schrappen" aria-label="Schrappen">✕</button></div>`).join('');
+  const uitleg='Een voorstel staat op klaar zodra de naam in Slack bestaat. Koos de mens daar een andere naam, koppel die dan via Andere naam. Opnemen zet de emoji in de eigen lijst: de Kroket God gebruikt hem dan zelf, in reacties en in zijn tekst. Een tekening toont haar idee als je over het plaatje beweegt.';
+  return`<p class="hint">${g.aan===false?'Staat uit':(g.voorIedereen?'Staat aan voor iedereen':'Staat aan, alleen in het testkanaal')} · ${vs.length} voorstel${vs.length===1?'':'len'} · ${eigen.length} in de eigen lijst${tip(uitleg)}</p>`
+    +(g.slackBereikbaar===false?'<p class="hint"><b class="bad">Slack kon niet bevraagd worden; de status kan achterlopen.</b></p>':'')
+    +`<div class="seg" role="group" aria-label="Filter op status">${EG_TABS.filter(([st])=>!st||tel(st)).map(([st,l])=>`<button type="button" class="${st===f?'on':''}" data-do="egTab" data-v="${st}">${l} <span class="n">${tel(st)}</span></button>`).join('')}</div>`
+    +(toon.length?`<div class="egrid">${toon.map(tegel).join('')}</div>`:'<div class="muted" style="margin-top:10px">niets in deze groep</div>')
+    +(zicht.length>toon.length?`<div style="margin-top:10px"><button class="btn sm" data-do="egMeer">Toon alle ${zicht.length}</button></div>`:'')
+    +`<div class="h4">Eigen lijst</div>`+(eig?`<div class="eigenl">${eig}</div>`:'<div class="muted">nog niets opgenomen</div>');
+}
+// Enter in het veld van een opengeklapte tegel doet hetzelfde als de gouden knop ernaast.
+document.addEventListener('keydown',e=>{const t=e.target;if(e.key!=='Enter'||!t||!t.id)return;
+  if(t.id.startsWith('eg_naam_')){e.preventDefault();emojiKoppel(t.id.slice(8))}else if(t.id.startsWith('eg_bet_')){e.preventDefault();emojiOpnemen(t.id.slice(7))}});
+function tekenEmoji(focus){const e=document.getElementById('r-emoji');if(!e)return;e.innerHTML=emojiPaneel(_egG);
+  if(focus){const i=document.getElementById('eg_naam_'+focus)||document.getElementById('eg_bet_'+focus);if(i){i.focus();i.select&&i.id.startsWith('eg_bet_')&&i.select()}}}
 function lijsten(d){
   const st=d.stats||{},rg=d.regie||{},sp=d.spel||{},cs=sp.casino||{},w=d.winkel||{},L=d.llm||{},kl=kleurVan(d),vp=vandaagPunten(d),niv=NIV[rg.niveau]||0;
   const li=(rows,leeg)=>`<div class="list">${rows.join('')||`<div class="muted">${leeg}</div>`}</div>`;
@@ -810,19 +871,7 @@ function lijsten(d){
       <div class="row"><button class="btn gold" data-do="memeNu">🖼️ Meme nu maken</button><button class="btn" data-actie="memeProef">🧪 Proef in testkanaal</button></div>
       ${kaart(m.laatste,'Laatste dag')}${kaart(m.proef,'Laatste proef')}<div class="h4">Deze week</div><div class="list">${week||'<div class="muted">nog geen memes</div>'}</div>`})(),
     'h-meme':(()=>{const m=d.meme||{};return m.bezig?'bezig':m.laatste?esc(m.laatste.status):(m.aan?'aan':'uit')})(),
-    // De Emojigieterij: voorgesteld → gevonden (de naam staat in Slack) → opgenomen (de eigen lijst van de Kroket God).
-    'r-emoji':(()=>{const g=d.emojiGieterij||{};const ST={voorgesteld:'💡 voorgesteld',gevonden:'🔎 gevonden in Slack',opgenomen:'⚜️ opgenomen'};
-      const beeld=u=>/^https:\/\//.test(u||'')?`<img src="${esc(u)}" alt="" width="64" height="64" loading="lazy" style="flex:none;border-radius:6px">`:'';
-      const rij=v=>{const id=esc(v.id);
-        const doe=v.status==='voorgesteld'?`<div class="row" style="margin-top:6px"><input type="text" id="eg_naam_${id}" maxlength="100" placeholder="andere naam in Slack" aria-label="Andere naam in Slack"><button class="btn sm" data-do="emojiKoppel" data-id="${id}">Koppelen</button></div>`
-          :v.status==='gevonden'?`<div class="row" style="margin-top:6px"><input type="text" id="eg_bet_${id}" maxlength="200" value="${esc('de zin "'+v.zin+'"')}" aria-label="Betekenis" style="flex:1"><button class="btn sm gold" data-do="emojiOpnemen" data-id="${id}">Opnemen in de eigen lijst</button></div>`
-          :v.status==='opgenomen'?`<div class="row" style="margin-top:6px"><button class="btn sm dng" data-do="emojiSchrappen" data-naam="${esc(v.naam)}">Schrappen</button></div>`:'';
-        return`<div class="li">${beeld(v.url)}<div class="grow"><b>«${esc(v.zin)}»</b> <small>:${esc(v.naam)}: · ${esc(v.soort||'stijl')}${v.soort==='stijl'&&v.genre?' '+esc(v.genre):''} · ${esc(v.door)}${v.ts?' · '+datum(v.ts):''}</small>${v.idee?`<br><small class="muted">💡 ${esc(v.idee)}</small>`:''}<br><small>${esc(ST[v.status]||v.status)}</small>${doe}</div></div>`};
-      const eigen=(g.eigen||[]).map(e=>`<div class="li"><div class="grow"><b>:${esc(e.naam)}:</b> <small>«${esc(e.zin)}»${e.ts?' · '+datum(e.ts):''}</small><br><small>${esc(e.betekenis)}</small></div><button class="btn sm dng" data-do="emojiSchrappen" data-naam="${esc(e.naam)}">Schrappen</button></div>`).join('');
-      return`<p class="hint">${g.aan===false?'Staat uit':'Staat aan'}. Een voorstel staat op gevonden zodra de naam in Slack bestaat. Koos de mens daar een andere naam, koppel die dan. Opnemen zet de emoji in de eigen lijst: de Kroket God gebruikt hem dan zelf, in reacties en in zijn tekst.</p>`
-        +(g.slackBereikbaar===false?'<p class="hint"><b class="bad">Slack kon niet bevraagd worden; de status kan achterlopen.</b></p>':'')
-        +`<div class="h4">Voorstellen</div><div class="list">${(g.voorstellen||[]).map(rij).join('')||'<div class="muted">nog geen voorstellen</div>'}</div>`
-        +`<div class="h4">Eigen lijst</div><div class="list">${eigen||'<div class="muted">nog niets opgenomen</div>'}</div>`})(),
+    'r-emoji':emojiPaneel(d.emojiGieterij||{}),
     'h-emoji':(()=>{const g=d.emojiGieterij||{};const n=(g.voorstellen||[]).filter(v=>v.status==='gevonden').length;return n?n+' klaar om op te nemen':(g.aan===false?'uit':(g.voorIedereen?'aan':'proef'))})(),
     'r-effecten':`<div class="row" style="margin-bottom:12px"><span class="muted">Niveau</span><div class="seg" role="group">${['uit','laag','normaal','wild'].map(n=>`<button type="button" class="${n===rg.niveau?'on':''}" data-do="niveau" data-v="${n}">${n}</button>`).join('')}</div><span class="muted">Schatkist <b style="color:var(--txt)">${fmtN(rg.schatkist||0)} pt</b></span></div>`
       +(effecten.length?effectChips(effecten):'<div class="muted">geen lopende effecten</div>'),
@@ -1023,9 +1072,9 @@ function memeNu(){if(!confirm('Nu een meme maken in het hoofdkanaal? Dat telt al
 function regieZaakStop(){if(!confirm('Zaak stil beëindigen, zonder uitspraak?'))return;post('/api/actie',{actie:'regieZaakStop'},'Beëindigd').then(later());}
 function regieStop(id){post('/api/actie',{actie:'regieEffectStop',id:id},'Beëindigd').then(later());}
 function emojiKoppel(id){const v=((document.getElementById('eg_naam_'+id)||{}).value||'').trim();if(!v){say('Fout: vul de naam in die in Slack staat');return;}
-  post('/api/actie',{actie:'emojiKoppel',id:id,naam:v},'Gekoppeld').then(later());}
+  EG.open='';document.activeElement&&document.activeElement.blur();post('/api/actie',{actie:'emojiKoppel',id:id,naam:v},'Gekoppeld').then(later());}
 function emojiOpnemen(id){const v=((document.getElementById('eg_bet_'+id)||{}).value||'').trim();if(!v){say('Fout: geef een betekenis');return;}
-  post('/api/actie',{actie:'emojiOpnemen',id:id,betekenis:v},'Opgenomen').then(later());}
+  EG.open='';document.activeElement&&document.activeElement.blur();post('/api/actie',{actie:'emojiOpnemen',id:id,betekenis:v},'Opgenomen').then(later());}
 function emojiSchrappen(naam){if(!confirm('Emoji :'+naam+': uit de eigen lijst schrappen?'))return;post('/api/actie',{actie:'emojiSchrappen',naam:naam},'Geschrapt').then(later());}
 function skip(soort,key,ts,id){post('/api/overslaan',{soort:soort,key:key||'',ts:ts,id:id},'Overgeslagen').then(later());}
 function scoreDelta(uid,delta){post('/api/score',{userId:uid,delta:delta},'Score aangepast').then(later());}
@@ -1270,7 +1319,7 @@ function personaVerwijder(id){
 const DOE={effectStop:x=>regieStop(x.id),verrassingStop:()=>regieVerrassingStop(),zaakStop:()=>regieZaakStop(),niveau:x=>nbNiveau(x.v),
   score:x=>scoreDelta(x.id,+x.delta),ban:x=>banActie(x.id,x.wat),winkelWeg:x=>winkelVerwijder(x.id,x.item),gokpauze:x=>gokpauzeOpheffen(x.id,x.naam),
   bonus:()=>casinoBonus(),skip:x=>skip(x.soort,x.key,+x.ts||0,x.id||''),
-  memeNu:()=>memeNu(),emojiKoppel:x=>emojiKoppel(x.id),emojiOpnemen:x=>emojiOpnemen(x.id),emojiSchrappen:x=>emojiSchrappen(x.naam),pTerug:x=>gastTerug(x.id),pBewerk:x=>personaBewerk(x.id),pSchakel:x=>personaSchakel(x.id),pVerwijder:x=>personaVerwijder(x.id)};
+  memeNu:()=>memeNu(),emojiKoppel:x=>emojiKoppel(x.id),egTab:x=>{EG.filter=x.v;EG.meer=false;EG.open='';tekenEmoji()},egOpen:x=>{EG.open=EG.open===x.id?'':x.id;tekenEmoji(EG.open)},egMeer:()=>{EG.meer=true;tekenEmoji()},emojiOpnemen:x=>emojiOpnemen(x.id),emojiSchrappen:x=>emojiSchrappen(x.naam),pTerug:x=>gastTerug(x.id),pBewerk:x=>personaBewerk(x.id),pSchakel:x=>personaSchakel(x.id),pVerwijder:x=>personaVerwijder(x.id)};
 document.addEventListener('click',e=>{
   const a=e.target.closest('a[href^="#"]');
   if(a){const id=a.getAttribute('href').slice(1);if(id){e.preventDefault();ga(id)}return}
