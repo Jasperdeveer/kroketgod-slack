@@ -923,3 +923,30 @@ Expected: `schoon`.
 - [ ] **Step 5: Overdrachtsnotitie**
 
 Schrijf `emojigieterij.md` in de gedeelde notitiemap: branch, commits, wat er live moet (de 8000-regel uit de hoofdcheckout, `lib/memebeeld.js` en `fonts/` van de meme-branch, nieuwe state-bestanden), en dat er niet gedeployd of gepusht is.
+
+
+### Task 17: Concept eerst en zelfkritiek (Herziening 5)
+
+**Files:**
+- Modify: `lib/tekening.js` and its test:
+  - `tekenVraag` asks for a concept plus a detailed scene plus `tekstvak`;
+  - `schoonTekening` keeps `id="tekstvak"` (exactly one `rect`) and gets higher limits for detailed drawings: input ≤ 60.000 tekens, output ≤ 40.000, ≤ 800 elements. The 150 ms render limit and the stretch rules stay;
+  - new `kritiekVraag(zin, svg, png)` → messages with an image part;
+  - new `leesConcept(tekst)` → `{ concept, svg }`.
+- Modify: `lib/scenebeeld.js` and its test:
+  - in the tekening branch, the words go into the `tekstvak`, with the band as fallback;
+  - a stamp or grap never covers the main subject (≤ 45 % width, in the corner away from the largest moving part).
+- Modify: `lib/llm.js` and its test, as small as possible: an option for a call to Gemini only (no fallback chain) that accepts a message with an image part (OpenAI-compatible `image_url` with a data URL).
+- Modify: `lib/emojimaker.js` and its test:
+  - concept drawing on Gemini first (deadline 30 s), then zelfkritiek (deadline 20 s; total ≤ 45 s; skipped when the switch is off or time runs short);
+  - fallback: Herziening 4 drawing on the chain, then the regie scene;
+  - the regie still runs in parallel.
+- Modify: `lib/instellingen.js` and its test, `dashboard.html`: `emojiZelfkritiek: true`, with a checkbox.
+- Modify: `index.js`: the ritual step interval scales with the longer wait (still ≤ 3 steps, ≤ 5 responses); the deadlines.
+- Modify: `scripts/rooktest/emojigieterij.js`: the concept path with a mocked Gemini (concept, kritiek, tekstvak), the zelfkritiek-off switch, Gemini failing → the Herziening 4 route, ≤ 5 responses.
+
+**Quality gate (step before commit):**
+- Real samples via `scripts/giet-proef.js`: the 6 example phrases of 11 Dec plus 6 new, as a contact sheet next to the set of 16.
+- At least 9 of the 12 must show a recognisable concept at 128 px, with no text over a face.
+- Iterate on the prompts until this holds.
+- Real phrases and outputs stay in the scratchpad.

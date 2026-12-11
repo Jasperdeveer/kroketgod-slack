@@ -412,3 +412,35 @@ Het thema zelf was nauwelijks te zien. Hij koos: **de AI tekent elke keer zelf**
   - index.js stelt de twee vragen tegelijk.
 - **Stijlen, formats en scènes** blijven alleen als terugval.
 - Het wachtritueel (Herziening 3) vult de wachttijd.
+
+## Herziening 5: concept eerst, en de AI kijkt naar zijn eigen werk (11 december 2026)
+
+### Waarom
+De eigenaar zag de eerste AI-tekeningen live. Zijn oordeel: "de kwaliteit nog niet heel sterk, bij die set van 16 heb je echt veel beter je best gedaan, dit voelt als half werk". Dat klopt. Elk van de 16 eigen emoji heeft een concept dat de grap vertelt: een arcadespel met GAME OVER, een nieuwsuitzending met de kroket als verdachte, Windows-foutmeldingen, een kindertekening, een kwartaalpresentatie vol SHHH-stempels. De AI tekende in één keer een figuurtje met een rekwisiet, en de eis was alleen "past bij het thema". De eigenaar koos **concept + zelfkritiek**.
+
+### Hoe het werkt
+1. **Eerst een concept.** De tekenvraag vraagt om een herkenbare wereld of vorm die de grap vertelt, in de geest van de 16. Het model kiest die vrij; er is geen vaste lijst. Het antwoord begint met één regel `CONCEPT: …` en daarna de SVG. De tekening is gedetailleerd:
+   - een achtergrond en decor met rekwisieten;
+   - één duidelijke hoofdrolspeler met een expressief gezicht;
+   - 60 tot 250 vormen, nog steeds in de huisstijl (dikke contouren, warme kleuren, geen merken, logo's of echte personen).
+2. **De tekst staat ín de scène.**
+   - Het model markeert één `<rect id="tekstvak">` op de plek waar tekst in die wereld hoort, zoals de nieuwsbalk, de foutmelding, het scorebord, het bord of de dia-titel.
+   - Onze code zet de woorden daarin: geëscaped, passend gemaakt, met een letter uit de set die bij de wereld past.
+   - Ontbreekt het tekstvak of is het onbruikbaar (te klein of buiten beeld), dan komt de ondertitelband zoals in Herziening 4.
+3. **Zelfkritiek.**
+   - Een tweede vraag krijgt de gerenderde tekening (PNG van 480 px), de SVG en de zin.
+   - Het model beoordeelt: is het concept op 128 px meteen duidelijk, is de hoofdrol groot genoeg, klopt er iets niet.
+   - Het geeft een volledige, verbeterde SVG terug. Die wordt alleen gebruikt als hij door de schoonmaak en de keuring komt. Anders blijft de eerste versie.
+   - De zelfkritiek is uit te zetten met de schakelaar `emojiZelfkritiek` (standaard aan).
+4. **Alleen op Gemini.** Het concept en de zelfkritiek draaien alleen op Gemini, vanwege het lange antwoord en het beeld als invoer.
+   - Is Gemini er niet, dan tekent de keten zoals in Herziening 4.
+   - Lukt dat ook niet, dan wordt het de scène van de regie.
+   - Er komt altijd een emoji.
+5. **De film.**
+   - De woorden komen één voor één in het tekstvak. Daarna bewegen de `beweeg-`delen.
+   - Een stempel of grap bedekt nooit de hoofdrol: hooguit 45 % van de breedte, in een hoek weg van het grootste bewegende deel. Een grap zonder stempel, zoals flits, schud of camera, mag altijd.
+6. **Tijd.** De tekening mag tot ongeveer 30 seconden duren en de zelfkritiek tot ongeveer 20 seconden, met een totaal van hooguit 45 seconden. Dreigt het totaal te lang te worden, dan vervalt de zelfkritiek. Het wachtritueel spreidt zijn stappen over die tijd, nog steeds hooguit 3 stappen.
+7. **Kwaliteitseis vóór livegang.**
+   - Maak een contactvel van 12 zinnen: de 6 voorbeeldzinnen van 11 december en 6 nieuwe. Leg het naast de set van 16.
+   - Minstens 9 van de 12 moeten een concept hebben dat op 128 px meteen te herkennen is.
+   - De tekst bedekt nergens het gezicht van de hoofdrol.
