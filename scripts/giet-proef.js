@@ -7,7 +7,8 @@
 //
 // Draaien (op de server, of lokaal met een .env in de werkmap):
 //   node scripts/giet-proef.js --uit <map> [--maker <bijnaam>] [--lokale-regie] [--zonder-keten]
-//     [--max-gemini N] [--stop-na-drukte N] [--wacht-op-gemini] "eerste zin" "tweede zin" …
+//     [--max-gemini N] [--stop-na-drukte N] [--wacht-op-gemini] [--model <gemini-model>] [--ruime-tijd]
+//     "eerste zin" "tweede zin" …
 // De zinnen en de bijnaam staan alleen op de opdrachtregel en in de uitmap, nooit in dit bestand.
 // Elke zin kost een regie-aanroep en, met emojiTekening aan, het concept en de zelfkritiek op Gemini
 // (Herziening 5; anders de tekening op de keten), uit hetzelfde dagquotum als de bot. --lokale-regie
@@ -21,6 +22,11 @@
 //   --stop-na-drukte N stop de proef na N verzoeken op rij met 503 of 429 (Gemini is overbelast of op).
 //   --wacht-op-gemini  wacht voor elke zin tot de cooldown van Gemini voorbij is (anders slaat de bot
 //                      Gemini over, zoals in het echt).
+// Een sterker tekenmodel proberen:
+//   --model <naam>     het concept en de zelfkritiek op dit Gemini-model (opties.tekenModel); de regie
+//                      en de keten houden hun modellen.
+//   --ruime-tijd       concept 120 s, kritiek 90 s, totaal 210 s in plaats van 30/20/45 s: een trager
+//                      model krijgt zijn antwoord af (de proef meet de tijd; de bot houdt zijn grenzen).
 // Net als in de bot gaan de ideeën van de vorige emoji mee als recente ideeën (hoogstens 8).
 //
 // Op de server naast de draaiende bot: geef een eigen KROKET_STATE_DIR mee, met een kopie van
@@ -42,12 +48,14 @@ const { instelling } = require('../lib/instellingen.js');
 const { lokaleRegie } = require('../lib/regisseur.js');
 
 function leesArgumenten(argv) {
-  const uit = { uit: null, maker: '', zinnen: [], lokaal: false, zonderKeten: false, maxGemini: Infinity, stopNaDrukte: Infinity, wacht: false };
+  const uit = { uit: null, maker: '', zinnen: [], lokaal: false, zonderKeten: false, maxGemini: Infinity, stopNaDrukte: Infinity, wacht: false, model: null, ruim: false };
   for (let i = 0; i < argv.length; i++) {
     if (argv[i] === '--uit') uit.uit = argv[++i];
     else if (argv[i] === '--lokale-regie') uit.lokaal = true;
     else if (argv[i] === '--zonder-keten') uit.zonderKeten = true;
     else if (argv[i] === '--wacht-op-gemini') uit.wacht = true;
+    else if (argv[i] === '--model') uit.model = argv[++i];
+    else if (argv[i] === '--ruime-tijd') uit.ruim = true;
     else if (argv[i] === '--max-gemini') uit.maxGemini = Number(argv[++i]);
     else if (argv[i] === '--stop-na-drukte') uit.stopNaDrukte = Number(argv[++i]);
     else if (argv[i] === '--maker') uit.maker = argv[++i] || '';
@@ -80,9 +88,9 @@ function telGemini({ max, stopNaDrukte }) {
 }
 
 async function main() {
-  const { uit, maker, zinnen, lokaal, zonderKeten, maxGemini, stopNaDrukte, wacht } = leesArgumenten(process.argv.slice(2));
+  const { uit, maker, zinnen, lokaal, zonderKeten, maxGemini, stopNaDrukte, wacht, model, ruim } = leesArgumenten(process.argv.slice(2));
   if (!uit || !zinnen.length) {
-    console.error('Gebruik: node scripts/giet-proef.js --uit <map> [--maker <bijnaam>] [--lokale-regie] [--zonder-keten] [--max-gemini N] [--stop-na-drukte N] [--wacht-op-gemini] "zin" …');
+    console.error('Gebruik: node scripts/giet-proef.js --uit <map> [--maker <bijnaam>] [--lokale-regie] [--zonder-keten] [--max-gemini N] [--stop-na-drukte N] [--wacht-op-gemini] [--model <gemini-model>] [--ruime-tijd] "zin" …');
     process.exit(2);
   }
   const teller = telGemini({ max: maxGemini, stopNaDrukte });
@@ -125,6 +133,8 @@ async function main() {
         zin: toets.zin, maker, draaiModellen: keten, toeval: Math.random, recent,
         opties: {
           tekening, lees, genres: staat.genres || [], vraagGemini: gemini, zelfkritiek: instelling('emojiZelfkritiek') !== false,
+          ...(model ? { tekenModel: model } : {}),
+          ...(ruim ? { conceptDeadlineMs: 120_000, kritiekDeadlineMs: 90_000, totaalDeadlineMs: 210_000 } : {}),
           ...(lokaal ? { regie: { scene: lokaleRegie(toets.zin, Math.random, metMaker), eigen: null } } : {}),
         },
       });
@@ -132,7 +142,7 @@ async function main() {
       const naam = emojigieterij.stelNaamVoor(toets.woorden, []);
       fs.writeFileSync(path.join(uit, `${n}.gif`), e.buf);
       fs.writeFileSync(path.join(uit, `${n}.json`), `${JSON.stringify({
-        zin: toets.zin, naam, soort: e.soort, genre: e.genre, idee: e.idee, verhaal: e.verhaal, tekstplek: e.tekstplek,
+        zin: toets.zin, naam, model: model || 'standaard', soort: e.soort, genre: e.genre, idee: e.idee, verhaal: e.verhaal, tekstplek: e.tekstplek,
         regie: e.regie, tekening: e.tekening, ms: e.ms, bytes: e.buf.length, scene: e.scene,
       }, null, 2)}\n`);
       const t = e.tekening;
