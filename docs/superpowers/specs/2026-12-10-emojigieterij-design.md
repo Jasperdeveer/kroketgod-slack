@@ -454,3 +454,39 @@ De eigenaar: "het eindresultaat moet dus niet meer 'Only visible to you' zijn, m
 - De maker krijgt een korte efemere bevestiging (`bevestigTekst`: kosten, of "gratis en onbeperkt" in het testkanaal). Die vervangt het wachtbericht; in de App Home is ze het antwoord.
 - Mislukt het posten met blokken, dan nog één keer alleen de tekst. Lukt het helemaal niet, dan krijgt de maker het volledige efemere antwoord zoals voorheen, met de M2-herhaling. Het totaal op de response_url blijft hooguit vijf.
 - Geld- en slotvolgorde in `gietEmoji` zijn ongewijzigd. De proefpoort (`emojiVoorIedereen`) ook. Commando's kijken niet naar `stilModus`; een commando is een bewuste actie van een lid, net als bij de andere publieke commando-antwoorden.
+
+## Herziening 7 (11 dec 2026): tekenen met Gemini 3.8 Flash, later posten
+
+De eigenaar zag de proef met sterkere modellen (Task 17, ronde 2) en koos "3.8 Flash, later posten".
+Gemini 3.8 Flash bedenkt duidelijk betere concepten (woordgrappen, de held in kostuum), maar doet er rond
+100 s over waar de bot 30 s gaf, en is vaak overbelast. Daarom wacht de maker niet meer op het antwoord:
+de Kroket God zet de emoji in het kanaal zodra hij klaar is (het resultaat is sinds Herziening 6 publiek).
+
+Verloop:
+
+1. `/kroketgod paneer <zin>`: dezelfde goedkope controles als nu (toets, uur, saldo, al bezig). Gaan die
+   goed, dan meteen één efemeer bericht: `🫕 _Het vet stookt. Binnen een paar minuten zet de Kroket God uw
+   emoji in het kanaal._` Geen ritueelstappen meer.
+2. Het gieten loopt los van het commando door, ook vanuit de App Home (die anders minutenlang niets toont).
+3. Concept en zelfkritiek met het tekenmodel van het dashboard, standaard `gemini-3.8-flash`, met ruime
+   deadlines: concept 150 s, kritiek 90 s, het hele gieten hoogstens 5 minuten. De regie loopt zoals nu
+   tegelijk via de keten.
+4. Valt het tekenmodel uit (overbelast, dagquotum op, te laat), dan tekent `gemini-2.5-flash` met de
+   deadlines van Herziening 5; lukt ook dat niet, dan de scène van de regie, zoals nu.
+5. Staat de GIF op R2: betalen, vastleggen, het uur boeken en publiek posten (Herziening 6). De maker
+   krijgt via de response_url de bevestiging, die het wachtbericht vervangt. Vanuit de App Home is het
+   publieke bericht de bevestiging.
+6. Mislukt alles, dan vervangt de foutmelding (niets afgeschreven) het wachtbericht. Geen kosten, geen uur.
+
+Huishouding:
+
+- Eén emoji tegelijk per lid, zoals nu. Hoogstens twee giet-taken tegelijk met het trage tekenmodel; een
+  derde tekent meteen met 2.5 Flash.
+- De afkoeltijd en de dagquotumbank gelden per sleutel én per model. Een 429 van 3.8 Flash zet die sleutel
+  alleen voor 3.8 Flash uit, niet voor 2.5 Flash in de keten van de rest van de bot.
+- Herstart de bot tijdens het gieten, dan is die emoji weg. Er is dan niets betaald en het lid kan opnieuw.
+- Dashboard: een keuzelijst "Tekenmodel" met Gemini 3.8 Flash (beter, duurt minuten) en Gemini 2.5 Flash
+  (snel). Standaard 3.8. Het verloop (wachtbericht, later posten) is voor beide hetzelfde.
+- De spot-emoji blijft op 2.5 Flash. Het testkanaal volgt hetzelfde verloop, gratis en onbeperkt.
+- Op de response_url: wachtbericht, bevestiging, en bij een mislukt publiek bericht het volledige efemere
+  antwoord met de M2-herhaling: hoogstens vier, binnen Slacks vijf en de 30 minuten.
