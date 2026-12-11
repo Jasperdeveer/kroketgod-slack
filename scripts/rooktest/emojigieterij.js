@@ -1,8 +1,8 @@
 // Rooktest Emojigieterij: `/kroketgod paneer <zin>` giet een zin in een Slack-emoji (128×128 GIF op R2),
 // efemeer, 3 punten en één per dag, en pas betaald als de GIF op R2 staat. Daarna de dashboardkaart (8d-8g):
 // gevonden in Slack, een andere naam koppelen, opnemen in de eigen lijst en weer schrappen. Herziening 3:
-// het wachtritueel (r), het verhaal met de maker (v), een zin van alleen leestekens (z) en `emoji` als
-// stille bijnaam van `paneer`.
+// het wachtritueel (r, r3, r4), het verhaal met de maker (v), een zin van alleen leestekens (z) en `emoji`
+// als stille bijnaam van `paneer`.
 // Zie docs/superpowers/specs/2026-12-10-emojigieterij-design.md. Draaien: node scripts/rooktest/emojigieterij.js
 'use strict';
 const fs = require('fs');
@@ -309,6 +309,47 @@ require('./harnas.js')(async (h) => {
   h.ok(rit.antwoorden.length <= 5 && rit.naAfloop === 0 && /niets afgeschreven/.test(rit.antwoorden.at(-1).text) && rit.antwoorden.at(-1).replace_original === true,
     `(r) een mislukte emoji: de foutmelding vervangt het wachtbericht (${rit.antwoorden.length} antwoorden)`);
   haken.ritueelMs = 2500;
+
+  // (r3) stop() is hard. Een snel model (20 ms) en een Slack die elke stap pas na 300 ms aanneemt: bij het
+  //      eindantwoord is er een stap onderweg en staan er stappen in de rij. Verwacht: de stap onderweg wordt
+  //      afgewacht, de rij niet meer gestart, en het eindantwoord (met replace_original) komt als laatste aan.
+  //      Geteld wordt wat Slack aannam, in die volgorde: zo ziet de test wat Slack ziet.
+  const isStap = (a) => a.replace_original === true && RITUEEL.includes(a.text);
+  const isEind = (a) => (a.blocks || []).some((b) => b.type === 'image');
+  const slackRitueel = async (u, text, vertraag) => {
+    const verzonden = [], aangekomen = [];
+    const t0 = Date.now();
+    const klaar = h.handlers.command['/kroketgod']({ command: { user_id: u, text, channel_id: 'CKANAAL', channel_name: 'kroket-illuminati', trigger_id: 't' },
+      ack: async () => {}, respond: async (r) => {
+        const a = typeof r === 'string' ? { text: r } : r;
+        verzonden.push(a);
+        await vertraag(a);
+        aangekomen.push(a);
+      }, client: h.client }).then(() => true);
+    const opTijd = await Promise.race([klaar, h.wacht(5000).then(() => false)]); // een hangende gieterij houdt de test niet op
+    const duur = Date.now() - t0;
+    const bijEinde = aangekomen.length;
+    await h.wacht(700); // komt er na het eindantwoord nog iets aan?
+    return { verzonden, aangekomen, duur, opTijd, naAfloop: aangekomen.length - bijEinde };
+  };
+  u = vers('UA'); haken.ritueelMs = 15; haken.ritueelStopMs = 500;
+  model.antwoord = async () => { await h.wacht(20); return stijlScene('Het vet stopt hard'); };
+  const hard = await slackRitueel(u, 'paneer het vet stopt hard', (a) => (isStap(a) ? h.wacht(300) : null));
+  h.ok(hard.opTijd && hard.verzonden.length <= 5 && hard.naAfloop === 0, `(r3) trage Slack: ${hard.verzonden.length} antwoorden (hoogstens 5), ${hard.naAfloop} na afloop`);
+  h.ok(isEind(hard.aangekomen.at(-1)) && hard.aangekomen.at(-1).replace_original === true,
+    `(r3) het eindantwoord komt als laatste aan, met replace_original (${hard.verzonden.filter(isStap).length} stappen verzonden, volgorde: ${hard.aangekomen.map((a) => (isEind(a) ? 'eind' : isStap(a) ? 'stap' : 'wacht')).join(' ')})`);
+
+  // (r4) Slack hangt: het wachtbericht en de stappen komen nooit terug. De gieterij wacht hoogstens
+  //      ritueelStopMs (testhaak, 300 ms) en gaat dan door: het eindantwoord wordt verstuurd, het slot gaat eraf.
+  u = vers('UB'); haken.ritueelStopMs = 300;
+  const hangSlack = await slackRitueel(u, 'paneer slack hangt', (a) => (RITUEEL.includes(a.text) ? new Promise(() => {}) : null));
+  h.ok(hangSlack.opTijd && hangSlack.duur < 2500, `(r4) hangende Slack: de gieterij is na ${hangSlack.duur} ms klaar`);
+  h.ok(isEind(hangSlack.verzonden.at(-1)) && hangSlack.verzonden.at(-1).replace_original === true && hangSlack.aangekomen.some(isEind),
+    '(r4) het eindantwoord wordt toch verstuurd');
+  await h.commando(u, 'paneer nog eentje');
+  h.ok(/koelt af/.test(laatsteAntwoord().text), `(r4) het slot is eraf: een tweede verzoek hoort de daglimiet, niet "bezig" (${laatsteAntwoord().text})`);
+  haken.ritueelMs = 2500; haken.ritueelStopMs = 3000;
+  model.antwoord = () => stijlScene();
 
   // (v) het verhaal: de maker is de hoofdpersoon, bij zijn bijnaam. Van het model als het hem noemt, anders
   //     een lokaal sjabloon. Alleen in het antwoord: niet in de staat, niet in de weekgebeurtenis.

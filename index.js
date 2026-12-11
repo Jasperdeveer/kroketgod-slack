@@ -11472,8 +11472,9 @@ const EMOJI_ACTIE_WEIGERING = {
 };
 
 // Testhaken (alleen de rooktest zet ze): de deadline van de regisseur, het toeval van de lokale regie,
-// het aantal tekenpogingen dat moet mislukken en de tijd tussen twee stappen van het wachtritueel.
-const _emojiHaken = { regieDeadlineMs: 20_000, rng: null, tekenFout: 0, ritueelMs: 2500 };
+// het aantal tekenpogingen dat moet mislukken, de tijd tussen twee stappen van het wachtritueel en hoe
+// lang het eindantwoord hoogstens wacht op een Slack-antwoord van het ritueel dat nog onderweg is.
+const _emojiHaken = { regieDeadlineMs: 20_000, rng: null, tekenFout: 0, ritueelMs: 2500, ritueelStopMs: 3000 };
 
 // De regisseur (lib/regisseur.js): het model kiest bij het thema van de zin een Scene, met een verhaal over
 // de maker (zijn bijnaam). Eén aanroep, niveau slim. Valt die uit of is het antwoord onbruikbaar, dan neemt
@@ -11514,26 +11515,41 @@ async function tekenEmojiGif(scene, zin, toeval) {
   return gif.buf;
 }
 
-// Het wachtritueel: elke ritueelMs (2,5 s) vervangt de volgende stap van RITUEEL het wachtbericht, hoogstens
-// drie keer. Slack staat per response_url hoogstens vijf antwoorden toe: het wachtbericht, drie stappen en
-// het eindantwoord. De stappen lopen na elkaar; stop() zet de klok stil en wacht een stap die nog onderweg
-// is af, zodat die nooit ná het eindantwoord aankomt en het overschrijft. Zonder wacht (App Home) niets.
+// Het wachtritueel. Het wachtbericht (RITUEEL[0]) gaat meteen; daarna vervangt elke ritueelMs (2,5 s) de
+// volgende stap het, hoogstens drie keer. Slack staat per response_url hoogstens vijf antwoorden toe: het
+// wachtbericht, drie stappen en het eindantwoord. Alles loopt na elkaar in één rij, zodat Slack ze in
+// volgorde krijgt. stop() is hard:
+//   - de klok staat stil en wat nog in de rij staat, begint niet meer (gestopt);
+//   - een antwoord dat al onderweg is, wordt afgewacht, zodat het nooit ná het eindantwoord aankomt en het
+//     overschrijft; maar hoogstens ritueelStopMs (3 s), want een hangende Slack mag het eindantwoord en het
+//     slot (_emojiInHetVet) nooit vasthouden.
+// Zonder wacht (App Home) geen ritueel.
 function startEmojiRitueel(wacht) {
   if (!wacht) return { stop: async () => {} };
-  const stappen = emojigieterij.RITUEEL.slice(1);
-  let onderweg = Promise.resolve();
+  const [eerste, ...stappen] = emojigieterij.RITUEEL;
+  let gestopt = false;
+  let onderweg = new Promise((ja) => ja(wacht(eerste))).catch(() => {});
   const klok = setInterval(() => {
     const tekst = stappen.shift();
     if (!stappen.length) clearInterval(klok);
-    if (tekst) onderweg = onderweg.then(() => wacht(tekst, { vervang: true })).catch(() => {});
+    if (tekst) onderweg = onderweg.then(() => (gestopt ? undefined : wacht(tekst, { vervang: true }))).catch(() => {});
   }, _emojiHaken.ritueelMs);
-  return { stop: () => { clearInterval(klok); return onderweg; } };
+  return {
+    stop: async () => {
+      gestopt = true;
+      clearInterval(klok);
+      let wekker;
+      await Promise.race([onderweg, new Promise((ja) => { wekker = setTimeout(ja, _emojiHaken.ritueelStopMs); })]);
+      clearTimeout(wekker);
+    },
+  };
 }
 
 // Alles van `/kroketgod paneer [zin]`; geeft { ok, text, blocks? } voor een efemeer antwoord. Toetsen
 // kost niets, en mislukt het tekenen of uploaden, dan is er ook niets geboekt.
 // opties.wacht(tekst, { vervang }): stuurt een efemeer wachtbericht, nadat de goedkope controles geslaagd
-// zijn, en daarna de stappen van het ritueel (vervang: true). Het eindantwoord vervangt het dan ook.
+// zijn, en daarna de stappen van het ritueel (vervang: true). Het eindantwoord vervangt het dan ook. Op
+// wacht wordt hoogstens ritueelStopMs gewacht (zie startEmojiRitueel).
 // gratis: het testkanaal. Geen kosten, geen daglimiet en geen weekregel; laatste emoji en voorstel wel.
 async function gietEmoji(client, userId, ruweTekst, { wacht, gratis = false } = {}) {
   const { KOSTEN, EMOJI_MAX_BYTES } = emojigieterij;
@@ -11555,8 +11571,7 @@ async function gietEmoji(client, userId, ruweTekst, { wacht, gratis = false } = 
 
     const id = randomBytes(4).toString('hex'); // ook het willekeurige stuk van de R2-sleutel
     const maker = loadMembers()[userId]?.bijnaam || 'Ongepaneerde vreemdeling';
-    if (wacht) await Promise.resolve(wacht(emojigieterij.RITUEEL[0])).catch(() => {}); // de rest duurt seconden
-    const ritueel = startEmojiRitueel(wacht);
+    const ritueel = startEmojiRitueel(wacht); // het wachtbericht, de rest duurt seconden
     let genre, naam, url, idee, verhaal;
     try {
       const staat = emojiGieterijStaat();
