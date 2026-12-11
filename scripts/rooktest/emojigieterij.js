@@ -2,7 +2,8 @@
 // efemeer, 3 punten en één per dag, en pas betaald als de GIF op R2 staat. Daarna de dashboardkaart (8d-8g):
 // gevonden in Slack, een andere naam koppelen, opnemen in de eigen lijst en weer schrappen. Herziening 3:
 // het wachtritueel (r, r3, r4), het verhaal met de maker (v), een zin van alleen leestekens (z) en `emoji`
-// als stille bijnaam van `paneer`.
+// als stille bijnaam van `paneer`. Herziening 4 (k): regie en tekening tegelijk, de tekening als soort
+// 'tekening', elke mislukte tekening valt terug op de scène, en de schakelaar emojiTekening.
 // Zie docs/superpowers/specs/2026-12-10-emojigieterij-design.md. Draaien: node scripts/rooktest/emojigieterij.js
 'use strict';
 const fs = require('fs');
@@ -12,8 +13,12 @@ const { RITUEEL } = require('../../lib/emojigieterij.js');
 
 // Het taalmodel is nep: groq-sdk neemt bij het laden van index.js deze global fetch over. `model` bepaalt
 // wat de regisseur te horen krijgt (mag ook een belofte zijn: een traag model); 'hang' antwoordt nooit
-// (de deadline moet dan afkappen).
+// (de deadline moet dan afkappen). `tekenaar` is de tweede aanroep (lib/tekening.js): standaard een
+// onbruikbaar antwoord, zodat de gewone gevallen de scène van de regie tekenen. `open` telt de aanroepen
+// die tegelijk lopen.
 const model = { antwoord: null, verzoeken: [] };
+const tekenaar = { antwoord: () => 'Vandaag teken ik niet.', verzoeken: [] };
+const gelijk = { open: 0, piek: 0 };
 const stijlScene = (idee = 'De kroket als beveiliger van het vetbad') => JSON.stringify({ soort: 'stijl', stijl: 'neon', idee });
 const bouwScene = (idee = 'De kroket als belastinginspecteur die bonnetjes afkeurt') => JSON.stringify({
   soort: 'scene', idee, achtergrond: { soort: 'ruitjes', kleur1: '#1d3b8f', kleur2: '#0b5394' }, letter: 'anton', tekstKleur: '#ffe600',
@@ -25,9 +30,13 @@ globalThis.fetch = async (url, opts = {}) => {
   const body = JSON.parse(opts.body || '{}');
   const systeem = body.messages?.find((m) => m.role === 'system')?.content || '';
   const vraag = body.messages?.filter((m) => m.role === 'user').map((m) => m.content).join('\n') || '';
-  if (!/regisseur van de Emojigieterij/.test(systeem)) throw new Error('onverwachte modelvraag in de emoji-rooktest');
-  model.verzoeken.push({ systeem, vraag });
-  const inhoud = await model.antwoord(vraag);
+  const wie = /SVG-code/.test(systeem) ? tekenaar : /regisseur van de Emojigieterij/.test(systeem) ? model : null;
+  if (!wie) throw new Error('onverwachte modelvraag in de emoji-rooktest');
+  wie.verzoeken.push({ systeem, vraag });
+  gelijk.open++;
+  gelijk.piek = Math.max(gelijk.piek, gelijk.open);
+  let inhoud;
+  try { inhoud = await wie.antwoord(vraag); } finally { gelijk.open--; }
   if (inhoud === 'hang') { // zoals een echte fetch: pas klaar als de provider-timeout hem afbreekt
     return new Promise((_, nee) => {
       const breek = () => nee(Object.assign(new Error('afgebroken'), { name: 'AbortError' }));
@@ -376,6 +385,76 @@ require('./harnas.js')(async (h) => {
   const weigeringZ = h.antwoorden.slice(voorZ);
   h.ok(weigeringZ.length === 2 && weigeringZ.every((a) => /letter of cijfer/.test(a.text) && a.response_type === 'ephemeral') && h.lees('scores.json').UF === 20
     && h.r2.length === r2Z && !h.lees('daglimieten.json').emoji?.UF, `(z) alleen leestekens: geweigerd zonder kosten (${weigeringZ.map((a) => a.text).join(' | ')})`);
+
+  // (k) De tekening (Herziening 4). Een handgemaakte tekening die door schoonTekening en keurTekening komt.
+  const TEKENING = `BEELD: Een kroket zwaait onder een draaiende zon.
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 480 480"><defs><linearGradient id="lucht" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ffcf4a"/><stop offset="1" stop-color="#ff7a1a"/></linearGradient></defs>
+<rect width="480" height="480" fill="url(#lucht)"/><path d="M0,380 Q240,330 480,380 L480,480 L0,480 Z" fill="#7cc242" stroke="#2b0d03" stroke-width="8"/>
+<g id="beweeg-draai-1"><circle cx="400" cy="90" r="45" fill="#fff36b" stroke="#2b0d03" stroke-width="8"/><path d="M400,30 L400,10 M460,90 L475,90 M340,90 L325,90" stroke="#2b0d03" stroke-width="8"/></g>
+<rect x="150" y="150" width="180" height="230" rx="80" fill="#d98c35" stroke="#2b0d03" stroke-width="10"/>
+<circle cx="205" cy="230" r="24" fill="#ffffff" stroke="#2b0d03" stroke-width="6"/><circle cx="275" cy="230" r="24" fill="#ffffff" stroke="#2b0d03" stroke-width="6"/>
+<circle cx="210" cy="234" r="10" fill="#2b0d03"/><circle cx="270" cy="234" r="10" fill="#2b0d03"/><path d="M200,300 Q240,340 280,300" fill="#c0392b" stroke="#2b0d03" stroke-width="8"/>
+<g id="beweeg-wiebel-2"><path d="M330,260 L400,200" stroke="#2b0d03" stroke-width="18" stroke-linecap="round"/><circle cx="405" cy="195" r="18" fill="#d98c35" stroke="#2b0d03" stroke-width="6"/></g>
+<ellipse cx="240" cy="395" rx="110" ry="14" fill="#3e7a1f" opacity="0.6"/></svg>`;
+  const VLAK = `<svg viewBox="0 0 480 480"><rect width="480" height="480" fill="#ff0000"/>${Array.from({ length: 8 }, (_, i) => `<circle cx="${60 + i * 50}" cy="240" r="20" fill="#ff0000"/>`).join('')}</svg>`;
+  const bouwMetVerhaal = (idee, verhaal) => JSON.stringify({ ...JSON.parse(bouwScene(idee)), verhaal });
+  const laatsteGif = () => (h.r2.length ? gifInfo(fs.readFileSync(path.join(h.uitmap, `r2-${h.r2.length}.gif`))) : null);
+
+  // (k1) regie en tekening tegelijk (elk 150 ms): soort tekening in het voorstel en op het dashboard, het
+  //      antwoord met de GIF en het verhaal van de regie, precies 3 punten
+  u = vers('UA');
+  model.antwoord = async () => { await h.wacht(150); return bouwMetVerhaal('Kroket als portier', 'Alfa stempelde de hele frituur af.'); };
+  tekenaar.antwoord = async () => { await h.wacht(150); return TEKENING; };
+  model.verzoeken.length = 0; tekenaar.verzoeken.length = 0; gelijk.piek = 0;
+  await h.commando(u, 'paneer de frituur danst');
+  v10 = voorstelVan(u);
+  const gifK = laatsteGif();
+  h.ok(v10 && v10.genre === 'tekening' && v10.idee === 'Tekening: Een kroket zwaait onder een draaiende zon.' && h.lees('scores.json').UA === 17,
+    `(k1) de tekening: genre tekening, idee uit de BEELD-regel, 3 punten (${v10 && v10.genre}, ${v10 && v10.idee})`);
+  h.ok(model.verzoeken.length === 1 && tekenaar.verzoeken.length === 1 && gelijk.piek === 2, `(k1) één regie- en één tekenaanroep, tegelijk (piek ${gelijk.piek})`);
+  const tekenVraagK = tekenaar.verzoeken[0]?.vraag || '';
+  h.ok(/ONVERTROUWDE_DATA[\s\S]*de frituur danst/.test(tekenVraagK) && /(onderste|bovenste) 130 pixels/.test(tekenVraagK), '(k1) de tekenvraag: de zin omheind en de plek van de ondertitel');
+  h.ok((laatsteAntwoord().blocks || []).some((b) => b.type === 'image') && verhaalIn(laatsteAntwoord()).includes('Alfa stempelde de hele frituur af.'),
+    `(k1) het antwoord: de GIF en het verhaal van de regie (${verhaalIn(laatsteAntwoord())})`);
+  h.ok(gifK && gifK.breedte === 128 && gifK.hoogte === 128 && gifK.lus === 0 && gifK.bytes < 125000 && gifK.duurMs < 10000, `(k1) de GIF op R2: 128×128, eindeloos, < 125 KB, < 10 s (${gifK && gifK.bytes} bytes)`);
+  dash = (await h.index.emojiGieterijDashboard(h.client)).voorstellen.find((x) => x.id === v10.id);
+  h.ok(dash && dash.soort === 'tekening' && dash.idee === v10.idee, '(k1) het dashboard toont soort tekening');
+
+  // (k2) elke mislukte tekening (onbruikbaar, afgekeurd, te laat) valt terug op de scène van de regie: precies
+  //      3 punten buiten het testkanaal, niets in het testkanaal
+  model.antwoord = () => bouwScene('Kroket als terugval');
+  haken.tekenDeadlineMs = 400;
+  for (const [i, [wat, antwoord]] of [['onbruikbaar', () => 'Sorry, geen SVG vandaag.'], ['afgekeurd', () => VLAK], ['te laat', () => 'hang']].entries()) {
+    u = vers(['UB', 'UC', 'UD'][i]); tekenaar.antwoord = antwoord;
+    const t0K = Date.now();
+    await h.commando(u, `paneer terugval ${i + 1}`);
+    const duurK = Date.now() - t0K;
+    v10 = voorstelVan(u);
+    h.ok((laatsteAntwoord().blocks || []).some((b) => b.type === 'image') && v10 && v10.genre === 'scene' && v10.idee === 'Kroket als terugval'
+      && h.lees('scores.json')[u] === 17 && duurK < 4000, `(k2) tekening ${wat}: de scène van de regie, precies 3 punten, na ${duurK} ms (${v10 && v10.genre})`);
+  }
+  tekenaar.antwoord = () => VLAK;
+  h.schrijf('scores.json', { ...h.lees('scores.json'), UE: 20 });
+  const voorTestK = (h.lees('emojigieterij.json').voorstellen || []).length;
+  const testAntwoorden = [];
+  await h.handlers.command['/kroketgod']({ command: { user_id: 'UE', text: 'paneer terugval in de test', channel_id: 'CTEST', channel_name: 'bruin-schaap', trigger_id: 't' },
+    ack: async () => {}, respond: async (r) => { testAntwoorden.push(typeof r === 'string' ? { text: r } : r); }, client: h.client });
+  const nieuwsteK = (h.lees('emojigieterij.json').voorstellen || []).at(-1);
+  h.ok((testAntwoorden.at(-1)?.blocks || []).some((b) => b.type === 'image') && h.lees('scores.json').UE === 20 && (h.lees('emojigieterij.json').voorstellen || []).length === voorTestK + 1
+    && nieuwsteK.genre === 'scene', '(k2) afgekeurde tekening in het testkanaal: de scène, niets afgeschreven');
+  haken.tekenDeadlineMs = 25_000;
+
+  // (k3) emojiTekening uit (dashboard): geen tekenaanroep, alleen de regie
+  h.schrijf('instellingen.json', { ...h.lees('instellingen.json'), emojiTekening: false });
+  u = vers('UF'); tekenaar.antwoord = () => TEKENING; tekenaar.verzoeken.length = 0; model.verzoeken.length = 0;
+  await h.commando(u, 'paneer zonder tekening');
+  v10 = voorstelVan(u);
+  h.ok(tekenaar.verzoeken.length === 0 && model.verzoeken.length === 1 && v10 && v10.genre === 'scene' && h.lees('scores.json').UF === 17,
+    `(k3) tekening uit: geen tekenaanroep, de scène van de regie (${tekenaar.verzoeken.length} tekenaanroepen)`);
+  h.ok((await h.index.emojiGieterijDashboard(h.client)).tekening === false, '(k3) het dashboard ziet de schakelaar uit');
+  h.schrijf('instellingen.json', { ...h.lees('instellingen.json'), emojiTekening: true });
+  tekenaar.antwoord = () => 'Vandaag teken ik niet.';
+  model.antwoord = () => stijlScene();
 
   // 8z. De proef: niet voor iedereen → in het hoofdkanaal en de App Home een nee zonder kosten, in het testkanaal gewoon
   h.schrijf('instellingen.json', { ...h.lees('instellingen.json'), emojiVoorIedereen: false });

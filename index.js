@@ -11355,15 +11355,16 @@ planCron('30 15 * * 1-5', () => memeVanDeDag(app.client, { modus: 'cron' })
 // ══════════════════════════════════════════════════════════════════════════════
 // EMOJIGIETERIJ — /kroketgod paneer <zin>: de Kroket God giet een zin in een Slack-emoji (`emoji` werkt stil)
 // ══════════════════════════════════════════════════════════════════════════════
-// Het pure deel (zin toetsen, naam, genre, voorstellen, teksten) staat in lib/emojigieterij.js, de
-// regisseur in lib/regisseur.js en het tekenen in lib/scenebeeld.js (op de tekenaar van de Meme van de
-// Dag, lib/memebeeld.js). Hier staan het wachtritueel en de volgorde: de
+// Het pure deel (zin toetsen, naam, genre, voorstellen, teksten) staat in lib/emojigieterij.js. Van zin
+// tot GIF gaat via lib/emojimaker.js: de regisseur (lib/regisseur.js) en de tekenaar (lib/tekening.js)
+// tegelijk, en het tekenen in lib/scenebeeld.js (op de tekenaar van de Meme van de Dag,
+// lib/memebeeld.js). Hier staan het wachtritueel, de kosten en de volgorde: de
 // GIF gaat op R2 (emoji/, zonder lifecycle-regel), en pas als hij daar staat gaan er punten af en telt
 // de daglimiet. Het antwoord is efemeer; een mens voegt de emoji daarna zelf toe in Slack.
 // Zie docs/superpowers/specs/2026-12-10-emojigieterij-design.md.
 
 const emojigieterij = require('./lib/emojigieterij.js');
-const regisseur = require('./lib/regisseur.js');
+const emojimaker = require('./lib/emojimaker.js');
 const fluent = require('./lib/fluent.js');
 const EMOJIGIETERIJ_BESTAND = 'emojigieterij.json';
 registreerFeature({ naam: 'emojigieterij', state: [EMOJIGIETERIJ_BESTAND, 'eigenemoji.json'] });
@@ -11431,6 +11432,7 @@ async function emojiGieterijDashboard(client) {
     return {
       aan: instelling('emojiGieterij') !== false,
       voorIedereen: !!instelling('emojiVoorIedereen'),
+      tekening: instelling('emojiTekening') !== false,
       slackBereikbaar,
       voorstellen: [...(emojiGieterijStaat().voorstellen || [])].reverse().map((v) => ({
         id: v.id, zin: v.zin, naam: v.naam, genre: v.genre, soort: emojigieterij.soortVan(v.genre), idee: v.idee || '', url: v.url, ts: v.ts, status: v.status,
@@ -11440,7 +11442,7 @@ async function emojiGieterijDashboard(client) {
     };
   } catch (err) {
     console.warn('⚠️ Emojigieterij: dashboard mislukt:', err.message);
-    return { aan: instelling('emojiGieterij') !== false, voorIedereen: !!instelling('emojiVoorIedereen'), slackBereikbaar, voorstellen: [], eigen: [] };
+    return { aan: instelling('emojiGieterij') !== false, voorIedereen: !!instelling('emojiVoorIedereen'), tekening: instelling('emojiTekening') !== false, slackBereikbaar, voorstellen: [], eigen: [] };
   }
 }
 
@@ -11471,48 +11473,19 @@ const EMOJI_ACTIE_WEIGERING = {
   al_in_lijst: 'Een emoji met die naam staat al in de eigen lijst. Schrap hem daar eerst als u hem opnieuw wilt opnemen.',
 };
 
-// Testhaken (alleen de rooktest zet ze): de deadline van de regisseur, het toeval van de lokale regie,
-// het aantal tekenpogingen dat moet mislukken, de tijd tussen twee stappen van het wachtritueel en hoe
-// lang het eindantwoord hoogstens wacht op een Slack-antwoord van het ritueel dat nog onderweg is.
-const _emojiHaken = { regieDeadlineMs: 20_000, rng: null, tekenFout: 0, ritueelMs: 2500, ritueelStopMs: 3000 };
+// Testhaken (alleen de rooktest zet ze): de deadlines van de regisseur en de tekenaar, het toeval van de
+// lokale regie en de tekstplek, het aantal tekenpogingen dat moet mislukken, de tijd tussen twee stappen
+// van het wachtritueel en hoe lang het eindantwoord hoogstens wacht op een Slack-antwoord van het ritueel
+// dat nog onderweg is.
+const _emojiHaken = {
+  regieDeadlineMs: emojimaker.REGIE_DEADLINE_MS, tekenDeadlineMs: emojimaker.TEKEN_DEADLINE_MS, rng: null, tekenFout: 0,
+  ritueelMs: 2500, ritueelStopMs: 3000,
+};
 
-// De regisseur (lib/regisseur.js): het model kiest bij het thema van de zin een Scene, met een verhaal over
-// de maker (zijn bijnaam). Eén aanroep, niveau slim. Valt die uit of is het antwoord onbruikbaar, dan neemt
-// de lokale regisseur het over: er komt altijd een scène. Noemt het verhaal van het model de maker niet (of
-// ontbreekt het), dan komt het verhaal uit een lokaal sjabloon. Gooit nooit.
-async function kiesEmojiScene(zin, staat, maker) {
-  const lees = { heeftFiguur: fluent.heeftFiguur, leden: loadMembers(), negeer: STOPWOORDEN, maker };
-  const toeval = _emojiHaken.rng || Math.random;
-  const { systeem, vraag } = regisseur.regieVraag(zin, { recent: emojigieterij.recenteIdeeen(staat), maker });
-  try {
-    // De keten probeert de laatste schakel ook ná de deadline nog (tot 8 s): een harde klok erboven houdt
-    // de emoji binnen de deadline. De aanroep eronder loopt dan nog even door en wordt genegeerd.
-    let klok;
-    const teLaat = new Promise((_, nee) => { klok = setTimeout(() => nee(new Error('regisseur: deadline')), _emojiHaken.regieDeadlineMs + 500); });
-    const rauw = await Promise.race([_draaiModellen([{ role: 'system', content: systeem }, { role: 'user', content: vraag }], 500, 'slim', {
-      keurKarakter: false, fallback: null, temperatuur: 1, deadlineMs: _emojiHaken.regieDeadlineMs,
-      valideer: (t) => !!regisseur.leesRegie(t, lees),
-    }), teLaat]).finally(() => clearTimeout(klok));
-    const scene = regisseur.leesRegie(rauw, lees);
-    if (scene) return scene.verhaal ? scene : { ...scene, verhaal: regisseur.lokaalVerhaal(maker, toeval) };
-  } catch (err) {
-    console.warn('⚠️ Emojigieterij: regisseur viel uit, lokale regie:', String(err?.message || err).slice(0, 120));
-  }
-  return regisseur.lokaleRegie(zin, toeval, lees);
-}
-
-// Tekent de scène tot een gecontroleerde GIF. Elke scène gaat door lib/scenebeeld.js (pas hier geladen):
-// een genre, een format (lib/emojiformats.js) en een bouwscène, zodat formats en toeval ook in productie
-// werken. zaad: de zin, toeval: de 8 hex van het voorstel. Het verhaal hoort bij het antwoord, nooit in
-// het beeld: het gaat niet mee naar de tekenaar.
+// Tekent de scène tot een gecontroleerde GIF (lib/emojimaker.js), met de testhaak ervoor.
 async function tekenEmojiGif(scene, zin, toeval) {
-  const { EMOJI_MAX_BYTES } = emojigieterij;
   if (_emojiHaken.tekenFout > 0) { _emojiHaken.tekenFout--; throw new Error('tekenen mislukt (testhaak)'); }
-  const beeld = { ...scene };
-  delete beeld.verhaal;
-  const gif = await require('./lib/scenebeeld.js').maakSceneGif(beeld, zin, { zaad: zin, toeval, maxBytes: EMOJI_MAX_BYTES });
-  controleerMemeGif(gif.buf, { breedte: 128, hoogte: 128, maxBytes: EMOJI_MAX_BYTES });
-  return gif.buf;
+  return emojimaker.tekenEmojiGif(scene, zin, toeval);
 }
 
 // Het wachtritueel. Het wachtbericht (RITUEEL[0]) gaat meteen; daarna vervangt elke ritueelMs (2,5 s) de
@@ -11552,7 +11525,7 @@ function startEmojiRitueel(wacht) {
 // wacht wordt hoogstens ritueelStopMs gewacht (zie startEmojiRitueel).
 // gratis: het testkanaal. Geen kosten, geen daglimiet en geen weekregel; laatste emoji en voorstel wel.
 async function gietEmoji(client, userId, ruweTekst, { wacht, gratis = false } = {}) {
-  const { KOSTEN, EMOJI_MAX_BYTES } = emojigieterij;
+  const { KOSTEN } = emojigieterij;
   const weiger = (reden, extra) => ({ ok: false, text: emojigieterij.weigerTekst(reden, extra) });
   if (instelling('emojiGieterij') === false) return weiger('uit');
   if (!String(ruweTekst || '').trim()) {
@@ -11575,25 +11548,18 @@ async function gietEmoji(client, userId, ruweTekst, { wacht, gratis = false } = 
     let genre, naam, url, idee, verhaal;
     try {
       const staat = emojiGieterijStaat();
-      let scene = await kiesEmojiScene(toets.zin, staat, maker);
-      idee = scene.idee;
-      verhaal = scene.verhaal; // ook bij een tweede poging: het verhaal gaat over de maker, niet over de tekening
-      let buf;
-      try { buf = await tekenEmojiGif(scene, toets.zin, id); }
-      catch (err) {
-        // Eén tweede poging, met een complete stijl uit het oude genrekeuzesysteem: dat tekent altijd.
-        console.warn('⚠️ Emojigieterij: scène tekenen mislukt, tweede poging met een stijl:', String(err?.message || err).slice(0, 120));
-        // Een stijl die net faalde zou bij hetzelfde zaad opnieuw falen: die valt af. Het idee van de
-        // regisseur hoort bij een scène die niet getekend is; dashboard en herhalingslijst krijgen de waarheid.
-        const mislukt = scene.soort === 'stijl' ? scene.stijl : null;
-        const stijl = emojigieterij.kiesGenre(toets.zin, { beschikbaar: Object.keys(memebeeld.GENRES).filter((g) => g !== mislukt), recent: staat.genres || [] });
-        idee = `tweede poging: stijl ${stijl}`;
-        scene = { soort: 'stijl', stijl, idee };
-        buf = await tekenEmojiGif(scene, toets.zin, id);
-      }
-      genre = scene.soort === 'stijl' ? scene.stijl : 'scene';
+      // Regie en tekening tegelijk (lib/emojimaker.js); er komt altijd een scène. Met emojiTekening uit
+      // (dashboard) alleen de regie: één modelaanroep per emoji in plaats van twee.
+      const gegoten = await emojimaker.maakEmoji({
+        zin: toets.zin, maker, draaiModellen: _draaiModellen, toeval: _emojiHaken.rng || Math.random, recent: emojigieterij.recenteIdeeen(staat),
+        opties: {
+          tekening: instelling('emojiTekening') !== false, lees: { heeftFiguur: fluent.heeftFiguur, leden: loadMembers(), negeer: STOPWOORDEN },
+          regieDeadlineMs: _emojiHaken.regieDeadlineMs, tekenDeadlineMs: _emojiHaken.tekenDeadlineMs, id, genres: staat.genres || [], tekenGif: tekenEmojiGif,
+        },
+      });
+      ({ genre, idee, verhaal } = gegoten);
       naam = emojigieterij.stelNaamVoor(toets.woorden, [...await emojiLijst(client), ...emojigieterij.bezetteNamen(staat)]);
-      url = await zetOpR2(buf, `emoji/${naam}-${id}.gif`, 'image/gif', { fetch, timeout: 30000 });
+      url = await zetOpR2(gegoten.buf, `emoji/${naam}-${id}.gif`, 'image/gif', { fetch, timeout: 30000 });
     } catch (err) {
       // De fout, niet de zin: een netwerkfout van node-fetch noemt de hele URL, en daarin staat de naam.
       const melding = String(err.data?.error || err.message || '').replace(/https?:\/\/\S+/g, '<url>');
