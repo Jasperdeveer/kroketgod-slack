@@ -30,7 +30,7 @@
   const FOTO = /^image\/(jpeg|png|gif|webp)$/i;
   const EMOJI = /^:([a-z0-9_+-]{1,64}(?:::skin-tone-[2-6])?):$/;
   const GROEP_S = 5 * 60;
-  const LANG_DRUKKEN = 450;
+  const LANG_DRUKKEN = 500;
   const GELEZEN_MS = 1500;
   const SNEL = ['+1', 'joy', 'heart', 'fire', 'pray', 'clap'];
 
@@ -403,7 +403,7 @@
     bouw();
     laden = (async () => {
       if (!berichten.size) zegKop('Het Kanaal wordt geopend…');
-      const [r] = await Promise.all([T().api('api/kanaal/berichten'), E.laad(), laadLeden()]);
+      const [r] = await Promise.all([T().api('api/kanaal/berichten'), laadLeden()]);
       if (!r.ok) {
         if (r.status !== 401) zegKop(r.status === 0 ? T().fout('geen_verbinding') : r.fout);
         return;
@@ -427,6 +427,11 @@
       if (zichtbaar()) naarStart();
       kijkNieuwste();
       if (draadOpen()) vulDraad(draad.ts);
+      // De emoji-kaart (121 KB) pas na het eerste beeld. Tot hij er is, blijft :naam: even tekst; daarna tekent
+      // tempel:emoji alles opnieuw. Eén keer per sessie: daarna komt hij meteen uit emojikiezer.js. Tekent de pagina
+      // niet (op de achtergrond), dan na 300 ms toch; een tweede E.laad() doet niets.
+      requestAnimationFrame(() => setTimeout(E.laad, 0));
+      setTimeout(E.laad, 300);
     })().finally(() => { laden = null; });
     return laden;
   }
@@ -608,29 +613,28 @@
     if (draadOpen()) ordenen(draad.lijst, { streep: false });
   }
 
-  // Meteen zichtbaar; wat de server ervan maakt, komt via sinds. already_reacted en no_reaction zijn geen fout.
+  // Meteen zichtbaar (opmaak.js wisselReactie). Lukt het niet, dan gaat het bericht terug naar hoe het was: sinds
+  // brengt alleen berichten die de server veranderde, dus een reactie die nooit aankwam, zou anders blijven staan.
+  function zetBericht(ts, m) {
+    if (berichten.has(ts)) berichten.set(ts, m);
+    if (draadOpen() && draad.berichten.has(ts)) draad.berichten.set(ts, m);
+  }
   async function reageer(ts, naam, aan) {
-    const m = zoek(ts);
-    if (!m || !K.magPraten()) return;
-    const id = ik();
-    const lijst = (m.reactions || []).map((r) => ({ ...r, users: [...(r.users || [])] }));
-    const teken = O.emojiTeken(naam);
-    let r = lijst.find((x) => x.name === naam) || (teken && lijst.find((x) => O.emojiTeken(x.name) === teken));
-    if (aan) {
-      if (!r) { r = { name: naam, count: 0, users: [] }; lijst.push(r); }
-      if (!r.users.includes(id)) { r.users.push(id); r.count += 1; }
-    } else if (r && r.users.includes(id)) {
-      r.users = r.users.filter((u) => u !== id);
-      r.count -= 1;
-    }
-    const naar = { ...m, reactions: lijst.filter((x) => x.count > 0) };
-    if (berichten.has(ts)) berichten.set(ts, naar);
-    if (draadOpen() && draad.berichten.has(ts)) draad.berichten.set(ts, naar);
+    const oud = zoek(ts);
+    if (!oud || !K.magPraten()) return;
+    const w = O.wisselReactie(oud.reactions, naam, aan, ik());
+    const voorlopig = { ...oud, reactions: w.reacties };
+    zetBericht(ts, voorlopig);
     herteken(ts);
-    const a = await T().api('api/kanaal/reactie', { body: { ts, naam: r ? r.name : naam, aan } });
-    if (a.ok) return;
-    if (a.status !== 401) T().toast(a.fout);
-    haalSinds();
+    const a = await T().api('api/kanaal/reactie', { body: { ts, naam: w.naam, aan } });
+    const uitkomst = O.reactieUitkomst(a);
+    if (uitkomst === 'goed') return;
+    if (O.terugNaar(zoek(ts), voorlopig, oud) === oud) {
+      zetBericht(ts, oud);
+      herteken(ts);
+    }
+    if (uitkomst === 'koppel') K.koppelVel(a.data.fout);
+    else if (uitkomst === 'fout') T().toast(a.fout);
   }
 
   function kiesReactie(ts) {
@@ -638,6 +642,15 @@
   }
 
   // ── Lang indrukken: het menu bij een bericht ──
+  // De tekst van een bericht is selecteerbaar (spec §9). Begint er tijdens het drukken een selectie (iOS na lang
+  // drukken op tekst, dubbelklikken, slepen met de muis), dan wint die: geen menu. Anders opent het na LANG_DRUKKEN.
+  const selectieIn = (art) => {
+    const s = getSelection();
+    return !!s && !s.isCollapsed && !!s.anchorNode && art.contains(s.anchorNode);
+  };
+  // De lopende druk (lijst of draad: er is er hooguit één), voor de ene selectionchange-luisteraar hieronder.
+  let druk = null;
+  document.addEventListener('selectionchange', () => { if (druk && selectieIn(druk.art)) druk.stop(); });
   function volgDrukken(lijst, scroller) {
     let g = null;
     const stop = () => {
@@ -645,7 +658,9 @@
       clearTimeout(g.t);
       g.art.classList.remove('bericht--gedrukt');
       g = null;
+      if (druk && druk.stop === stop) druk = null;
     };
+    const loslaten = () => lijst.classList.remove('kanaal-lijst--houd');
     lijst.addEventListener('pointerdown', (ev) => {
       if (!ev.isPrimary || ev.button > 0) return;
       const art = ev.target.closest('.bericht');
@@ -657,6 +672,10 @@
         t: setTimeout(() => {
           const ts = art.dataset.ts;
           stop();
+          // De vinger ligt er nog: tot hij loslaat, begint iOS onder het menu geen selectie meer.
+          lijst.classList.add('kanaal-lijst--houd');
+          addEventListener('pointerup', loslaten, { once: true });
+          addEventListener('pointercancel', loslaten, { once: true });
           // Wie lang drukte, tikte niet: de klik die erna komt, telt niet.
           const slik = (e) => { e.preventDefault(); e.stopPropagation(); };
           addEventListener('click', slik, { capture: true, once: true });
@@ -664,16 +683,19 @@
           menu(ts);
         }, LANG_DRUKKEN),
       };
+      druk = { art, stop };
     });
     lijst.addEventListener('pointermove', (ev) => { if (g && Math.hypot(ev.clientX - g.x, ev.clientY - g.y) > 8) stop(); });
     for (const t of ['pointerup', 'pointercancel', 'pointerleave']) lijst.addEventListener(t, stop);
     scroller.addEventListener('scroll', stop, { passive: true });
-    // Android (en de rechtermuisknop) geven een contextmenu: dan ons menu, niet dat van de browser.
+    // Android (en de rechtermuisknop) geven een contextmenu: dan ons menu, niet dat van de browser. Behalve bij een
+    // selectie in dit bericht: dan het menu van de browser, met Kopiëren voor precies dat stuk.
     lijst.addEventListener('contextmenu', (ev) => {
       const art = ev.target.closest('.bericht');
       if (!art) return;
-      ev.preventDefault();
       stop();
+      if (selectieIn(art)) return;
+      ev.preventDefault();
       if (Date.now() - laatsteMenu > 1000) menu(art.dataset.ts);
     });
   }

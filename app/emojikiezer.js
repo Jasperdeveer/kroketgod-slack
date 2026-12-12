@@ -1,6 +1,7 @@
 // De Tempel: de emoji-kiezer (Het Kanaal, spec §5). Een vel van onderen met de laatst gebruikte bovenaan, de eigen
-// kluis en alle standaard-emoji, en zoeken op naam. De kaart met standaard-emoji (app/emoji-namen.json, 121 KB) komt
-// pas als iemand hem nodig heeft; opmaak.js krijgt hem dan ook (zetTekens), zodat :naam: een teken wordt.
+// kluis en alle standaard-emoji, en zoeken op naam. De kaart met standaard-emoji (app/emoji-namen.json, 121 KB) is
+// ook nodig om :naam: in berichten en reacties als teken te tonen: Het Kanaal haalt hem daarom één keer per sessie,
+// na zijn eerste beeld (kanaal.js laad), en anders de kiezer zodra hij opengaat. opmaak.js krijgt hem via zetTekens.
 // De kluis: de eigen emoji uit de laatste Home (Tempel.ctx.emoji) plus de namen die al als reactie voorbijkwamen
 // (een reactie die geen standaard-emoji is, kan alleen uit de kluis komen). Een eigen lijst-API is er niet.
 // Alles wat hier HTML wordt, komt uit opmaak.js (emojiHtml); de rest is DOM.
@@ -33,18 +34,21 @@
   }
 
   // ── De kluis ──
+  // Reacties kunnen binnenkomen vóór de kaart: of een naam standaard is, telt pas in kluis() (de kiezer wacht op de kaart).
   const gezien = new Set();
   function zieKluis(naam) {
-    if (typeof naam === 'string' && EMOJI_NAAM.test(naam) && !(kaart && O.emojiTeken(naam))) gezien.add(naam);
+    if (typeof naam === 'string' && EMOJI_NAAM.test(naam)) gezien.add(naam);
   }
   function kluis() {
     const uitHome = Object.keys(T().ctx.emoji || {});
-    return [...new Set([...uitHome, ...gezien])].filter((n) => EMOJI_NAAM.test(n)).sort();
+    const eigen = [...gezien].filter((n) => !(kaart && O.emojiTeken(n)));
+    return [...new Set([...uitHome, ...eigen])].filter((n) => EMOJI_NAAM.test(n)).sort();
   }
   // De context voor opmaak.js: de kluis uit de Home, en voor een naam die alleen als reactie bestaat zijn eigen pad.
+  // Dat pad pas als de kaart er is: anders vroeg elke standaard-emoji eerst een plaatje op dat niet bestaat (404).
   function ctxVoor(naam) {
     const emoji = { ...(T().ctx.emoji || {}) };
-    if (!Object.hasOwn(emoji, naam) && EMOJI_NAAM.test(naam)) emoji[naam] = `/app/emoji/${naam}`;
+    if (kaart && !Object.hasOwn(emoji, naam) && EMOJI_NAAM.test(naam)) emoji[naam] = `/app/emoji/${naam}`;
     return { emoji };
   }
 

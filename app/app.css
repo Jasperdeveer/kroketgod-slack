@@ -695,8 +695,10 @@ html:not(.schil) h1 { font: 400 34px/1.15 var(--sier); color: var(--titel); }
 .kanaal-kop { padding: 0 var(--rechts) 8px var(--links); }
 .kanaal-kop-tekst { margin: 0; padding: 8px 0; color: var(--zacht); font-size: 14px; text-align: center; }
 .kanaal-lijst { display: flex; flex-direction: column; }
-/* Lang indrukken opent het menu: geen tekstselectie of callout van iOS (kopiëren staat in het menu). */
-.kanaal-lijst .bericht, .kanaal-lijst .bericht .kg-tekst { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+/* Lang indrukken opent het menu: geen callout van iOS. Alleen de tekst is selecteerbaar (.kg-tekst en verwanten,
+   bovenaan); begint er een selectie, dan geen menu. Ligt het menu open onder de vinger, dan even helemaal niet. */
+.kanaal-lijst .bericht { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+.kanaal-lijst--houd .bericht, .kanaal-lijst--houd .bericht * { -webkit-user-select: none; user-select: none; }
 
 .streep { display: flex; align-items: center; gap: 10px; margin: 14px var(--rechts) 6px var(--links); color: var(--zacht); font-size: 12px; font-weight: 600; }
 .streep::before, .streep::after { content: ''; flex: 1; border-top: 1px solid var(--lijn); }

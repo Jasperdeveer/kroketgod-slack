@@ -188,7 +188,9 @@
 
   // Al binnen, maar (nog) niet of niet meer goed gekoppeld (Het Kanaal: geen_slack, opnieuw_koppelen): dezelfde
   // Slack-poort, met een weg terug naar de Tempel. Klaar: binnen() haalt api/ik opnieuw (slackGekoppeld).
+  // Eerst gaat elk open vel dicht (een draad, het koppelvel): een vel ligt boven alles, dus anders lag de poort eronder.
   function koppelSlack() {
+    window.Tempel.sluitAlleVellen();
     $('tempel').hidden = true;
     $('aanmelden').hidden = false;
     $('welkom').hidden = true;

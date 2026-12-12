@@ -39,8 +39,8 @@
     knop.className = 'knop knop--hoofd knop--breed';
     knop.textContent = code === 'opnieuw_koppelen' ? 'Koppel Slack opnieuw' : 'Koppel Slack';
     inhoud.append(p, knop);
-    const vel = T().toonVel({ titel: 'Slack', inhoud });
-    knop.addEventListener('click', () => { vel.sluit(); window.Aanmelden.koppelSlack(); });
+    T().toonVel({ titel: 'Slack', inhoud });
+    knop.addEventListener('click', () => window.Aanmelden.koppelSlack()); // dat sluit ook dit vel
   }
 
   // Een duimnagel van de foto op een canvas (een blob:-URL laat de CSP niet toe). Lukt het niet, dan alleen de naam.

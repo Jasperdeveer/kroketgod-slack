@@ -1,5 +1,6 @@
-// Opmaak: Slack-mrkdwn (van leden, de bot en zijn blokken) als veilige HTML-tekst, en de tekst die De Tempel
-// verstuurt. Puur: geen DOM, geen netwerk. Werkt in de browser (window.Opmaak) en in Node (lib/appopmaak.test.js).
+// Opmaak: Slack-mrkdwn (van leden, de bot en zijn blokken) als veilige HTML-tekst, de tekst die De Tempel verstuurt,
+// en het voorlopig zetten van een reactie. Puur: geen DOM, geen netwerk. Werkt in de browser (window.Opmaak) en in
+// Node (lib/appopmaak.test.js).
 // Gedeeld door blokken.js (de Home, vensters, het postvak) en kanaal.js (Het Kanaal).
 // Beveiligingsgrens (spec §12, Review Focus 4): elke tekst gaat door esc() voordat er opmaak bij komt; een link is
 // alleen http(s) of mailto; een plaatje alleen https of /app/emoji/<naam>; de naam bij een mention komt alleen uit
@@ -38,8 +39,8 @@
   const linkHtml = (url, label) => `<a href="${esc(url)}" target="_blank" rel="noopener noreferrer">${esc(label)}</a>`;
 
   // ── Standaard-emoji: shortcode → teken, uit app/emoji-namen.json ──
-  // In Node laadt hij zichzelf; in de browser zet kanaal.js hem met zetTekens zodra het bestand binnen is
-  // (het is 121 KB, dus pas als het nodig is). Zonder kaart blijft :naam: tekst.
+  // In Node laadt hij zichzelf; in de browser zet emojikiezer.js hem met zetTekens zodra het bestand binnen is (121 KB:
+  // Het Kanaal haalt het na het eerste beeld, de kiezer als hij opengaat). Zonder kaart blijft :naam: tekst.
   let tekens = null;
   function standaard(ctx) {
     if (ctx && ctx.tekens) return ctx.tekens;
@@ -169,5 +170,39 @@
     return { tekst: ontEsc(tekst), mentions };
   }
 
-  return { opmaak, esc, beeldUrl, linkUrl, emojiTeken, emojiHtml, zetTekens, naarSlack, vanSlack };
+  // ── Reacties (Het Kanaal) ──
+  // Een reactie aan of uit in een kopie van de lijst: Het Kanaal toont hem meteen, vóór de server antwoordt. Een
+  // bestaande reactie met hetzelfde teken (thumbsup en +1) telt als dezelfde; naam is wat naar de server gaat.
+  function wisselReactie(reacties, naam, aan, ik) {
+    const lijst = (Array.isArray(reacties) ? reacties : [])
+      .map((r) => ({ ...r, users: Array.isArray(r.users) ? [...r.users] : [] }));
+    const teken = emojiTeken(naam);
+    let r = lijst.find((x) => x.name === naam) || (teken ? lijst.find((x) => emojiTeken(x.name) === teken) : undefined);
+    if (aan) {
+      if (!r) { r = { name: naam, count: 0, users: [] }; lijst.push(r); }
+      if (!r.users.includes(ik)) { r.users.push(ik); r.count += 1; }
+    } else if (r && r.users.includes(ik)) {
+      r.users = r.users.filter((u) => u !== ik);
+      r.count -= 1;
+    }
+    return { reacties: lijst.filter((x) => x.count > 0), naam: r ? r.name : naam };
+  }
+
+  // Wat het antwoord van api/kanaal/reactie betekent. 'goed': gelukt (already_reacted en no_reaction tellen mee: een
+  // ander toestel was eerder). Al het andere draait de reactie terug: 'koppel' (Slack ontbreekt of moet opnieuw: het
+  // koppelvel), 'stil' (uitgelogd: de app meldt dat zelf) of 'fout' (melden).
+  function reactieUitkomst(a) {
+    const code = a && a.data && typeof a.data === 'object' ? a.data.fout : undefined;
+    if ((a && a.ok) || code === 'already_reacted' || code === 'no_reaction') return 'goed';
+    if (a && a.status === 409 && (code === 'geen_slack' || code === 'opnieuw_koppelen')) return 'koppel';
+    if (a && a.status === 401) return 'stil';
+    return 'fout';
+  }
+
+  // Terugdraaien: alleen als het bericht nog de eigen, voorlopige versie is. Kwam er intussen nieuws van de server
+  // (sinds), dan klopt dat al en blijft het staan.
+  const terugNaar = (nu, voorlopig, oud) => (nu === voorlopig ? oud : nu);
+
+  return { opmaak, esc, beeldUrl, linkUrl, emojiTeken, emojiHtml, zetTekens, naarSlack, vanSlack,
+    wisselReactie, reactieUitkomst, terugNaar };
 }));

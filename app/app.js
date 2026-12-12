@@ -746,6 +746,7 @@
   //       Slack-vorm { title: { text }, blocks } (via blokken.js). Omlaag vegen, op de laag tikken of Sluiten sluit hem.
   //   Tempel.duw({ titel, inhoud: Node, opTerug? }) → het scherm (element), van rechts in de huidige tab, met een
   //       terugknop en terugvegen vanaf de linkerrand. Tempel.terug() haalt het bovenste scherm weer weg.
+  //   Tempel.sluitAlleVellen(): elk open vel dicht (een vel van de server hoort het ook), bv. vóór het koppelscherm.
   //   Tempel.toast(tekst): een korte melding onderaan, die vanzelf verdwijnt (of weggetikt wordt).
   //   Tempel.zetTeller(tab, n): het rode getal op een tab ('kanaal', 'heiligdom', 'postvak', 'ik'); kanaal plus
   //       postvak samen staat ook op het app-icoon (setAppBadge).
@@ -761,9 +762,13 @@
     return { el: v.el, inhoud: v.el.querySelector('.vel-inhoud'), sluit: () => sluitVel(v) };
   }
   const duw = (scherm) => N.duw(scherm);
+  // Het bovenste eerst; sluitVel haalt het vel meteen weg, het bericht aan de server volgt vanzelf.
+  function sluitAlleVellen() {
+    for (const v of [...vellen].reverse()) sluitVel(v);
+  }
 
   window.Tempel = Object.freeze({
-    api, fout, toonVel, duw, terug: () => N.terug(), toast, zetTeller, pasToe,
+    api, fout, toonVel, duw, terug: () => N.terug(), toast, zetTeller, pasToe, sluitAlleVellen,
     get ik() { return ik; },
     get ctx() { return ctx; },
     get verbonden() { return !!stroom && stroom.readyState === EventSource.OPEN; },

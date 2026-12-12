@@ -11,7 +11,8 @@
 
   const VERSIE = 'tempel-schil-2';
   // Relatief aan de app-map. Houd dit gelijk met app/index.html (de test kijkt of alles bestaat).
-  // app/emoji-namen.json hoort er niet bij: die haalt de emoji-kiezer pas als hij opengaat.
+  // app/emoji-namen.json (121 KB) hoort er niet bij: Het Kanaal haalt hem na zijn eerste beeld, of de emoji-kiezer
+  // als die eerder opengaat (emojikiezer.js laad). De browser bewaart hem een dag (max-age in lib/appserver.js).
   const SCHIL = [
     'index.html', 'app.css', 'instellingen.js', 'opmaak.js', 'blokken.js', 'navigatie.js', 'installeren.js', 'app.js',
     'aanmelden.js', 'emojikiezer.js', 'kanaal-invoer.js', 'kanaal.js',
