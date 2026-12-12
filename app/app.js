@@ -8,6 +8,32 @@
 'use strict';
 
 (function () {
+  // ── Eén tik, één keer: welke idempotentieSleutel een tik krijgt ──
+  // Puur, zodat Node hem kan testen (lib/apptik.test.js). sleutelVoor(afdruk) geeft de sleutel voor deze poging van de
+  // tik met deze afdruk (pad plus body): dezelfde als de vorige poging nog geen eindantwoord kreeg, anders een nieuwe.
+  // na(afdruk, sleutel, antwoord) weegt het antwoord. Onbeslist (geen verbinding, een time-out of 504, of 409
+  // nog_bezig): de sleutel blijft, zodat de server een nieuwe poging niet nog eens draait. Een eindantwoord (2xx, een
+  // andere 4xx, 500): de sleutel gaat los, de volgende tik is nieuw. Na tien minuten vergeet de server hem, wij ook.
+  function maakTikgeheugen(nieuweSleutel, klok = Date.now) {
+    const BEWAAR_MS = 10 * 60 * 1000;
+    const onzeker = new Map(); // afdruk → { sleutel, tot }
+    return {
+      sleutelVoor(afdruk) {
+        const nu = klok();
+        for (const [k, v] of onzeker) if (v.tot <= nu) onzeker.delete(k);
+        const eerder = onzeker.get(afdruk);
+        return eerder ? eerder.sleutel : nieuweSleutel();
+      },
+      na(afdruk, sleutel, { status, data } = {}) {
+        const onbeslist = status === 0 || status === 504 || (status === 409 && !!data && data.fout === 'nog_bezig');
+        if (onbeslist) onzeker.set(afdruk, { sleutel, tot: klok() + BEWAAR_MS });
+        else onzeker.delete(afdruk);
+        return onbeslist;
+      },
+    };
+  }
+  if (typeof window === 'undefined') { module.exports = { maakTikgeheugen }; return; }
+
   const I = window.TempelInstellingen;
   const N = window.Navigatie;
   const $ = (id) => document.getElementById(id);
@@ -107,20 +133,15 @@
     return { ok, status, data, fout: ok ? null : fout(data.fout, status), tijdOp };
   }
 
-  // Tempel.tik: een actie of /kroketgod, met een idempotentieSleutel. Elke tik krijgt een nieuwe; bleef het antwoord
-  // uit (geen verbinding, de wachttijd om, of de Kroket God nog in beraad), dan krijgt dezelfde tik (zelfde pad en
-  // body) bij een nieuwe poging dezelfde sleutel. De server draait hem dan niet nog eens: hij geeft het eerste
-  // antwoord, of 409 nog_bezig zolang dat loopt. Na tien minuten vergeet de server de sleutel, en wij ook.
-  const onzeker = new Map(); // pad + body → { sleutel, tot }
-  const nieuweSleutel = () => Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) => b.toString(16).padStart(2, '0')).join('');
+  // Tempel.tik: een actie of /kroketgod, met een idempotentieSleutel uit het tikgeheugen (maakTikgeheugen, bovenaan).
+  // De server draait een tik met een bekende sleutel niet nog eens: hij geeft 409 nog_bezig zolang de eerste loopt,
+  // en daarna zijn eindantwoord.
+  const tikgeheugen = maakTikgeheugen(() => Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) => b.toString(16).padStart(2, '0')).join(''));
   async function tik(pad, body) {
-    const nu = Date.now();
-    for (const [k, v] of onzeker) if (v.tot <= nu) onzeker.delete(k);
     const afdruk = `${pad} ${JSON.stringify(body)}`;
-    const sleutel = onzeker.get(afdruk)?.sleutel || nieuweSleutel();
-    onzeker.delete(afdruk);
-    const r = await api(pad, { body: { ...body, idempotentieSleutel: sleutel } });
-    if (r.status === 0 || r.status === 504) onzeker.set(afdruk, { sleutel, tot: nu + 10 * 60 * 1000 });
+    const idempotentieSleutel = tikgeheugen.sleutelVoor(afdruk);
+    const r = await api(pad, { body: { ...body, idempotentieSleutel } });
+    tikgeheugen.na(afdruk, idempotentieSleutel, r);
     if (r.tijdOp) r.fout = FOUTEN.onderweg;
     return r;
   }
@@ -788,7 +809,8 @@
   //       een fout (bv. met Tempel.toast(r.fout)). wachttijd (ms) vervangt I.wachttijd voor dit ene verzoek (een
   //       foto: I.fotoWachttijd); duurt het langer, dan status 504 met tijdOp: true, en wordt er niets opnieuw geprobeerd.
   //   Tempel.tik(pad, body) → zoals Tempel.api, voor een tik die iets doet (een actie, /kroketgod): met een
-  //       idempotentieSleutel, dezelfde bij een nieuwe poging van dezelfde tik na een uitgebleven antwoord. Bij tijdOp
+  //       idempotentieSleutel, dezelfde bij een nieuwe poging van dezelfde tik zolang er geen eindantwoord kwam (geen
+  //       verbinding, een time-out of 504, of 409 nog_bezig). Bij tijdOp
   //       is fout "Uw verzoek is mogelijk nog onderweg. Kijk eerst in het Heiligdom." Nooit voor een kanaalbericht.
   //   Tempel.fout(code, status?) → tekst: de enige vertaling van een foutcode (van de server, of een eigen zoals
   //       'geen_verbinding') naar de stem van de Kroket God. Een hele zin van de server blijft zoals hij is.
