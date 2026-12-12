@@ -165,7 +165,9 @@
     if (fout) return zetFout('welkom-fout', fout);
     geheim = '';
     if (window.Installeren.losstaand()) return naarBinnen();
-    // In de browser: eerst op het beginscherm zetten. Daar is de sessie van Safari er niet, de sleutel wel.
+    // In de browser: eerst op het beginscherm zetten. Daar is de sessie van Safari er niet, de sleutel wel. Het adres
+    // wordt nu al de Tempel zelf: zo zet "Zet op beginscherm" de Tempel neer, niet een gebruikte welkomstlink.
+    history.replaceState(null, '', './');
     $('welkom-knop').hidden = true;
     $('welkom-klaar').hidden = false;
     const plek = $('welkom-installeren');

@@ -32,7 +32,40 @@
       },
     };
   }
-  if (typeof window === 'undefined') { module.exports = { maakTikgeheugen }; return; }
+
+  // ── De kopie van de Home voor zonder netwerk ──
+  // Puur, zodat Node hem kan testen (lib/apphomekopie.test.js). Eén kopie per toestel, van één lid: zonder bekend lid
+  // wordt niets bewaard, een kopie van een ander lid of zonder lid wordt gewist in plaats van getoond, en lees(null)
+  // (het lid is nog niet bekend, bijvoorbeeld zonder netwerk bij de start) geeft de kopie met zijn userId, zodat de
+  // app hem nakijkt zodra het lid bekend is. Alles loopt op volgorde: het wissen bij uitloggen komt altijd na een
+  // bewaaractie die nog liep, dus er blijft niets van het lid achter.
+  function maakHomeKopie(opslag, naam, sleutel) {
+    let rij = Promise.resolve();
+    const opVolgorde = (stap, anders) => (rij = rij.then(stap).catch(() => anders));
+    const wis = () => opslag.delete(naam);
+    return {
+      bewaar(userId, inhoud) {
+        if (!userId) return Promise.resolve(false);
+        const tekst = JSON.stringify({ userId, ...inhoud });
+        return opVolgorde(async () => {
+          await (await opslag.open(naam)).put(sleutel, new Response(tekst, { headers: { 'Content-Type': 'application/json' } }));
+          return true;
+        }, false);
+      },
+      lees(userId) {
+        return opVolgorde(async () => {
+          if (!(await opslag.has(naam))) return null;
+          const r = await (await opslag.open(naam)).match(sleutel);
+          let kopie = null;
+          try { kopie = r ? await r.json() : null; } catch { /* kapot: weg */ }
+          if (!kopie || !kopie.userId || (userId && kopie.userId !== userId)) { await wis(); return null; }
+          return kopie;
+        }, null);
+      },
+      vergeet: () => opVolgorde(wis, false),
+    };
+  }
+  if (typeof window === 'undefined') { module.exports = { maakTikgeheugen, maakHomeKopie }; return; }
 
   const I = window.TempelInstellingen;
   const N = window.Navigatie;
@@ -211,10 +244,16 @@
   }
 
   // ── Wie er is ──
+  // De stand (slack of app) komt van de server; ook het inlogscherm leest hem (kg_stand, aanmelden.js), dus die
+  // houden we gelijk met wat api/ik zegt.
   let ik = null;
   async function laadIk() {
     const r = await api('api/ik');
-    if (r.ok) ik = r.data;
+    if (r.ok) {
+      ik = r.data;
+      if (ik && (ik.stand === 'slack' || ik.stand === 'app')) localStorage.setItem('kg_stand', ik.stand);
+      kijkKopieNa();
+    }
     return r;
   }
 
@@ -234,28 +273,27 @@
     document.dispatchEvent(new Event('tempel:ctx'));
   }
 
-  // Bewaart de hele ctx (met de emoji), ook als deze Home ze niet meestuurde.
-  async function bewaarHome(data) {
-    if (!('caches' in window)) return;
-    const kopie = { userId: ik?.userId ?? null, ctx, effecten: (data.effecten || []).filter((e) => e.soort === 'home') };
-    try {
-      const c = await caches.open(I.homeCache);
-      await c.put(url(I.homeSleutel), new Response(JSON.stringify(kopie), { headers: { 'Content-Type': 'application/json' } }));
-    } catch { /* geen ruimte: dan maar zonder kopie */ }
+  // De kopie (maakHomeKopie hierboven). Bewaart de hele ctx (met de emoji), ook als deze Home ze niet meestuurde; alleen
+  // als we weten van wie hij is.
+  const homeKopie = 'caches' in window ? maakHomeKopie(caches, I.homeCache, url(I.homeSleutel)) : null;
+  let kopieVan = null; // het lid van de getoonde kopie, zolang ik nog niet bekend was
+  function bewaarHome(data) {
+    if (!homeKopie || !ik) return Promise.resolve(false);
+    return homeKopie.bewaar(ik.userId, { ctx, effecten: (data.effecten || []).filter((e) => e.soort === 'home') });
   }
+  const leesHome = () => (homeKopie ? homeKopie.lees(ik ? ik.userId : null) : Promise.resolve(null));
+  const vergeetHome = () => (homeKopie ? homeKopie.vergeet() : Promise.resolve(false));
 
-  async function leesHome() {
-    if (!('caches' in window) || !(await caches.has(I.homeCache))) return null;
-    try {
-      const r = await (await caches.open(I.homeCache)).match(url(I.homeSleutel));
-      const kopie = r ? await r.json() : null;
-      if (kopie && ik && kopie.userId !== ik.userId) { vergeetHome(); return null; } // van een ander lid
-      return kopie;
-    } catch { return null; }
-  }
-
-  function vergeetHome() {
-    if ('caches' in window) caches.delete(I.homeCache).catch(() => {});
+  // Toonden we zonder bekend lid een kopie, dan kijken we die na zodra api/ik antwoordt: van een ander lid gaat hij
+  // meteen uit beeld en van het toestel.
+  function kijkKopieNa() {
+    const van = kopieVan;
+    kopieVan = null;
+    if (!van || !ik || van === ik.userId) return;
+    $('home').innerHTML = '';
+    ctx = { namen: {}, emoji: {}, emojiVersie: null };
+    document.dispatchEvent(new Event('tempel:ctx'));
+    vergeetHome();
   }
 
   async function laadHome() {
@@ -265,7 +303,7 @@
       zetCtx(r.data.ctx);
       zetTeller('postvak', r.data.ongelezen);
       pasToe(r.data.effecten);
-      bewaarHome(r.data);
+      await bewaarHome(r.data);
       return;
     }
     if (r.status === 0) return toonBewaardeHome();
@@ -276,7 +314,9 @@
   async function toonBewaardeHome() {
     if ($('home').childElementCount) return;
     const kopie = await leesHome();
+    if (kopie && $('home').childElementCount) return; // intussen kwam de echte Home
     if (kopie) {
+      if (!ik) kopieVan = kopie.userId;
       zetCtx(kopie.ctx);
       pasToe(kopie.effecten);
     } else {
@@ -540,8 +580,8 @@
   async function verversIk() {
     const voor = JSON.stringify(ik);
     const r = await laadIk();
-    if (r.ok && JSON.stringify(ik) !== voor) tekenIk();
-    else if (r.status !== 401) toast(r.fout);
+    if (!r.ok) { if (r.status !== 401) toast(r.fout); return; }
+    if (JSON.stringify(ik) !== voor) tekenIk();
   }
 
   async function sleutelErbij() {
@@ -579,7 +619,9 @@
   }
 
   // Het scherm staat in meldingen.js.
+  // Laadde meldingen.js niet, dan zegt de knop dat, en werken uitloggen en de rest gewoon door.
   function duwMeldingen() {
+    if (!window.Meldingen) { toast(fout('hapert')); return; }
     duw({ titel: 'Meldingen', inhoud: window.Meldingen.scherm() });
   }
 
@@ -618,15 +660,21 @@
 
   // Eerst dit toestel afmelden voor de meldingen: daarna is de sessie weg.
   async function uitgaan(pad) {
-    await window.Meldingen.afmelden();
+    await window.Meldingen?.afmelden();
     const r = await api(pad, { body: {} });
     if (r.ok) uitgelogd();
     else if (r.status !== 401) toast(r.fout);
   }
 
+  // Wat in localStorage van één lid is. Niet kg_stand (van de Tempel, niet van het lid) en niet kg_poging (een
+  // Slack-login die nog loopt; aanmelden.js wist hem zelf).
+  const VAN_HET_LID = ['kg_tab', INSTALLKAART, 'kg_faceid_vraag', 'kg_emoji_recent'];
+
   // Na uitloggen, ontkoppelen of een 401: niets van dit lid blijft achter op het toestel.
   function uitgelogd() {
     vergeetHome();
+    kopieVan = null;
+    for (const k of VAN_HET_LID) localStorage.removeItem(k);
     sluitStroom();
     ik = null;
     laatsteHome = 0;
@@ -718,7 +766,7 @@
     naarDoel();
     await doe(laadHome);
     openStroom();
-    window.Meldingen.synchroniseer();
+    window.Meldingen?.synchroniseer();
     if (ik) window.Aanmelden.misschienFaceIdVragen(ik);
   }
 
@@ -856,9 +904,13 @@
     }
     if (/\/welkom$/.test(location.pathname)) {
       const geheim = location.hash.slice(1);
-      history.replaceState(null, '', location.pathname); // het geheim meteen uit de adresbalk en de geschiedenis
-      window.Aanmelden.welkom(geheim);
-      return;
+      if (geheim) {
+        history.replaceState(null, '', location.pathname); // het geheim meteen uit de adresbalk en de geschiedenis
+        window.Aanmelden.welkom(geheim);
+        return;
+      }
+      // Zonder geheim (later opnieuw geopend, of de link half gekopieerd): gewoon de Tempel, of het inlogscherm.
+      history.replaceState(null, '', './');
     }
     if (location.hash) {
       const [scherm, ts] = location.hash.slice(1).split('/');

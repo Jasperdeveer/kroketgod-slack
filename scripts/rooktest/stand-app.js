@@ -18,6 +18,7 @@ const raid = (berichtTs) => ({
 
 // Een gegoten emoji van de Emojigieterij, met zijn GIF op (nep-)R2: de kandidaat voor de emojikluis.
 const KANDIDAAT_URL = 'https://beeld.voorbeeld.nl/emoji/kroketdans-ab12.gif';
+const VUUR_URL = 'https://beeld.voorbeeld.nl/emoji/fire-cd34.gif';
 const GIF = Buffer.from('R0lGODlhAQABAIAAAP///wAAACH5BAEAAAAALAAAAAABAAEAAAICRAEAOw==', 'base64'); // 1×1
 
 function voorStart({ schrijf }) {
@@ -28,7 +29,9 @@ function voorStart({ schrijf }) {
   } } });
   schrijf('bamischijf.json', raid(SLACK_TS));
   schrijf('emojigieterij.json', { voorstellen: [{ id: 'ab12', userId: 'UA', zin: 'kroket dans', naam: 'kroketdans', genre: 'stijl',
-    url: KANDIDAAT_URL, ts: Date.now(), status: 'voorgesteld' }] });
+    url: KANDIDAAT_URL, ts: Date.now(), status: 'voorgesteld' },
+  // Een gegoten emoji met de naam van een standaard-emoji: net als bij de upload geen kandidaat voor de kluis.
+  { id: 'cd34', userId: 'UA', zin: 'vuur', naam: 'fire', genre: 'stijl', url: VUUR_URL, ts: Date.now(), status: 'voorgesteld' }] });
   // kortafKans 1: een mention van één woord krijgt altijd het vaste korte antwoord (geen LLM). Gaat een
   // mention wel naar de LLM, dan valt die om (geen netwerk) en komt de vaste terugvaltekst privé, in het postvak.
   // appToegang 'iedereen': de app-server laat elk lid toe, niet alleen de Opperkroket.
@@ -204,10 +207,14 @@ require('./harnas.js')(async (h) => {
   h.ok(beeld.status === 200 && beeld.headers.get('content-type') === 'image/gif' && beeld.headers.get('x-content-type-options') === 'nosniff',
     `het plaatje voor de kaart (${beeld.status}, ${beeld.headers.get('content-type')})`);
   // Een gegoten emoji opnemen: de GIF komt van R2 (hier een nep-antwoord) in de kluis.
-  h.schakel.fetch = async (url) => (url === KANDIDAAT_URL ? { ok: true, status: 200, buffer: async () => GIF, headers: { get: () => 'image/gif' } } : null);
+  h.schakel.fetch = async (url) => ([KANDIDAAT_URL, VUUR_URL].includes(url) ? { ok: true, status: 200, buffer: async () => GIF, headers: { get: () => 'image/gif' } } : null);
   const kluis = await (await dash('/api/emojikluis')).json();
   h.ok(kluis.emoji.some((e) => e.naam === 'proefgif') && kluis.kandidaten.some((k) => k.naam === 'kroketdans' && k.url === KANDIDAAT_URL),
     'GET /api/emojikluis toont de kluis en de gegoten kandidaat');
+  const vuur = await dash('/api/emojikluis/opnemen', { naam: 'fire' });
+  const vuurTekst = (await vuur.json()).error;
+  h.ok(!kluis.kandidaten.some((k) => k.naam === 'fire') && vuur.status === 409 && /standaard-emoji/.test(vuurTekst) && !Object.hasOwn((await h.client.emoji.list()).emoji, 'fire'),
+    `een gegoten emoji met de naam van een standaard-emoji is geen kandidaat, en opnemen geeft 409 (${vuur.status}, ${vuurTekst})`);
   const op = await dash('/api/emojikluis/opnemen', { naam: 'kroketdans' });
   const naOp = await (await dash('/api/emojikluis')).json();
   h.ok(op.status === 200 && Object.hasOwn((await h.client.emoji.list()).emoji, 'kroketdans') && !naOp.kandidaten.some((k) => k.naam === 'kroketdans'),

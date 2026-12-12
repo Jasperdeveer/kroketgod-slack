@@ -142,9 +142,13 @@ function maakApp(opties) {
     postvak: (userId, { text, blocks }) => bewaarBericht(userId, { text, blocks }),
     heeftApp: (id) => appSessies.heeftApp(id), // een sessie, een Slack-koppeling of een passkey
     bewaarBestandVanSlack: (bestand) => kanaalOpslag.bewaarBestand(bestand),
+    vergeetPush: (userId) => appPush.vergeet(userId), // na een kick: geen meldingen meer op zijn toestellen
   });
   const slackApp = new App({ ...opties, ignoreSelf: false });
-  slackApp.use(spiegel.maakSpiegelMiddleware({ opslag: kanaalOpslag, kanaalId: STAND.kanaalId, verwachting: spiegelVerwachting, emojiKluis }));
+  slackApp.use(spiegel.maakSpiegelMiddleware({
+    opslag: kanaalOpslag, kanaalId: STAND.kanaalId, verwachting: spiegelVerwachting, emojiKluis,
+    vergeetPush: (userId) => appPush.vergeet(userId), // wie het kanaal verlaat (of eruit gezet wordt)
+  }));
   slackApp.use(pushTikken.middleware); // een eigen knop, commando of bericht: het antwoord erop is geen pushmelding
   slackApp.use(ignoreSelf);
   return slackApp;
@@ -173,7 +177,7 @@ const { bouwCommandoMenus, bouwMenuBlocks, bouwCommandoModal, bouwCommandoTekst,
 const { hpBalk, homeTabel, homeBalken, homeVoortgang, homeVoortgangInline, ladingMeter, METER_MAX, homeKaartKop } = require('./lib/blocks.js');
 const { loadInstellingen, instelling, saveInstellingen, dashboardPatchFout } = require('./lib/instellingen.js');
 const { maakRegister } = require('./lib/appregister.js');
-const { startAppServer, USER_SCOPE: APP_USER_SCOPE, leesBody: leesBegrensd } = require('./lib/appserver.js');
+const { startAppServer, USER_SCOPE: APP_USER_SCOPE, leesBody: leesBegrensd, maakEmojiKaart } = require('./lib/appserver.js');
 const { vangtOp } = require('./lib/appclient.js');
 const { maakSchermen } = require('./lib/appschermen.js');
 const appPostvak = require('./lib/apppostvak.js');
@@ -24263,26 +24267,10 @@ async function magApp(userId) {
   return instelling('appToegang') === 'eigenaar' && userId !== OPPERKROKET_ID ? 'dicht' : 'ja';
 }
 
-// Eigen emoji van de werkruimte als { naam: url }, aliassen opgelost. Een dag bewaard; mislukt het, dan over een uur opnieuw.
-let _appEmoji = { tot: 0, belofte: null };
-function appEmoji() {
-  if (Date.now() < _appEmoji.tot) return _appEmoji.belofte;
-  const belofte = app.client.emoji.list().then(({ emoji = {} }) => {
-    const uit = {};
-    for (const [naam, w] of Object.entries(emoji)) {
-      const url = String(w).startsWith('alias:') ? emoji[w.slice(6)] : w;
-      // https (Slack), of in stand app de kluis van de eigen client: app/opmaak.js maakt daar /app/emoji/<naam> van.
-      if (typeof url === 'string' && (url.startsWith('https://') || /^http:\/\/127\.0\.0\.1:\d+\/app\/emoji\//.test(url))) uit[naam] = url;
-    }
-    return uit;
-  }).catch((err) => {
-    console.warn('⚠️ Emoji ophalen mislukt:', err.data?.error || err.message);
-    _appEmoji.tot = Date.now() + 3600_000;
-    return {};
-  });
-  _appEmoji = { tot: Date.now() + 24 * 3600_000, belofte };
-  return belofte;
-}
+// Eigen emoji van de werkruimte als { naam: url }, aliassen opgelost (lib/appserver.js). Een dag bewaard; mislukt
+// emoji.list, dan null (de app houdt wat hij had) en over een uur opnieuw.
+const appEmojiKaart = maakEmojiKaart({ lijst: () => app.client.emoji.list() });
+const appEmoji = () => appEmojiKaart.haal();
 
 let appServer = null; // de app-server, als hij draait: het dashboard sluit er de live stromen van een lid mee
 
@@ -24360,7 +24348,14 @@ const overstap = maakOverstap({
   emojiAantal: () => Object.keys(emojiKluis.lijst()).length,
   kanaalMap: path.join(process.env.KROKET_STATE_DIR || __dirname, 'kanaal'),
   slack: {
-    bereikbaar: () => app.client.auth.test(),
+    // In stand 'app' is app.client de eigen client: die zegt niets over Slack. Staat er een bottoken in .env, dan
+    // vraagt alleen dit (vastleggen, door de eigenaar) Slack één keer of het er is; anders geldt Slack als onbereikbaar.
+    bereikbaar: ZONDER_SLACK
+      ? async () => {
+        if (!process.env.SLACK_BOT_TOKEN) throw new Error('geen SLACK_BOT_TOKEN');
+        return new webApi.WebClient(process.env.SLACK_BOT_TOKEN, { rejectRateLimitedCalls: true, retryConfig: { retries: 0 }, timeout: 5_000 }).auth.test();
+      }
+      : () => app.client.auth.test(),
     afscheid: (text) => slackLimiter.schedule(() => app.client.chat.postMessage({ channel: KANAAL(), text })),
   },
   zet: (naar) => saveInstellingen({ kanaalModus: naar }), // writeJSON: fsync en rename, dus op schijf vóór de exit
@@ -24377,12 +24372,14 @@ const overstap = maakOverstap({
 function naKluisWijziging(naam) {
   _werkruimteEmoji = null;
   _emojiOnderweg = null;
-  _appEmoji = { tot: 0, belofte: null };
+  appEmojiKaart.vergeet();
   _ongeldigeEmoji.delete(naam);
 }
 
 const kluisBeeldUrl = (naam) => `/emojikluis/beeld?naam=${encodeURIComponent(naam)}`;
-const kluisKandidaten = () => kandidatenVoorKluis(emojiGieterijStaat().voorstellen, (n) => emojiKluis.bestaat(n));
+// Een naam is bezet als hij in de kluis staat of een standaard-emoji is: voor de upload, de kandidaten en het opnemen.
+const emojiNaamBezet = (n) => emojiKluis.bestaat(n) || standaardEmoji.bestaat(n);
+const kluisKandidaten = () => kandidatenVoorKluis(emojiGieterijStaat().voorstellen, emojiNaamBezet);
 
 function emojiKluisOverzicht() {
   const emoji = Object.keys(emojiKluis.lijst()).sort().map((naam) => ({ naam, url: kluisBeeldUrl(naam) }));
@@ -24390,7 +24387,7 @@ function emojiKluisOverzicht() {
 }
 
 function voegEmojiToe(body) {
-  const u = leesEmojiUpload(body, { bezet: (n) => emojiKluis.bestaat(n) || standaardEmoji.bestaat(n) });
+  const u = leesEmojiUpload(body, { bezet: emojiNaamBezet });
   if (!u.ok) return [u.status, { ok: false, error: u.error }];
   emojiKluis.zet(u.naam, u.buf);
   naKluisWijziging(u.naam);
@@ -24401,11 +24398,15 @@ function voegEmojiToe(body) {
 const KLUIS_FOUT = { ongeldig_type: 'Dat plaatje is geen png of gif.', te_groot: 'Te groot: een emoji is hoogstens 128 KB.', ongeldige_naam: 'Ongeldige naam.' };
 
 // Een gegoten emoji (de GIF op R2) onder zijn naam in de kluis. Alleen wat kluisKandidaten noemt: https, een geldige
-// naam en nog niet in de kluis.
+// naam, niet in de kluis en geen standaard-emoji (net als bij de upload).
 async function neemEmojiOp(body) {
   const naam = String(body.naam ?? '');
   const k = kluisKandidaten().find((x) => x.naam === naam);
-  if (!k) return [emojiKluis.bestaat(naam) ? 409 : 404, { ok: false, error: emojiKluis.bestaat(naam) ? `:${naam}: staat al in de emojikluis.` : 'Die gegoten emoji bestaat niet (meer).' }];
+  if (!k) {
+    if (emojiKluis.bestaat(naam)) return [409, { ok: false, error: `:${naam}: staat al in de emojikluis.` }];
+    if (standaardEmoji.bestaat(naam)) return [409, { ok: false, error: `:${naam}: is al een standaard-emoji. Die naam kan niet in de kluis.` }];
+    return [404, { ok: false, error: 'Die gegoten emoji bestaat niet (meer).' }];
+  }
   let buf;
   try {
     const r = await fetch(k.url, { size: EMOJI_KLUIS_MAX + 1, timeout: 10_000 });
