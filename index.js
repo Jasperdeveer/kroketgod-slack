@@ -72,15 +72,16 @@ const appSessies = require('./lib/appsessies.js');
 const APP_LOGIN = require('./lib/passkeys.js').oorsprongUit(process.env.APP_BASIS_URL);
 const appUitnodigingen = require('./lib/uitnodigingen.js').maakUitnodigingen(appSessies.deel('uitnodigingen', {}));
 const appPasskeys = require('./lib/passkeys.js').maakPasskeys({ ...APP_LOGIN, ...appSessies.deel('passkeys', []) });
-const { kanaalLeden, maakAppBeheer } = require('./lib/applogin.js');
-// De kanaalleden in stand 'app' (spec §4 en §7): members.json, open uitnodigingen en leden zonder Slack met een
-// passkey, min wie geweerd is. De enige bron: de eigen client (conversations.members, en daarmee magApp) en de
-// @-lijst van de app lezen deze.
-const kanaalLedenApp = () => kanaalLeden({
-  leden: Object.keys(loadMembers()),
-  open: appUitnodigingen.open().map((u) => u.userId),
-  metSleutel: appPasskeys.leden(),
-  geweerd: kanaalOpslag.meta().geweerd || {},
+const { maakKanaalLeden, maakAppBeheer } = require('./lib/applogin.js');
+// De kanaalleden in stand 'app' (spec §4 en §7): members.json, open uitnodigingen, en met een passkey de leden zonder
+// Slack en wie het dashboard weer toeliet, min wie geweerd is. De enige bron: de eigen client (conversations.members,
+// en daarmee magApp) en de @-lijst van de app lezen deze. (loadMembers staat verderop: daarom via een functie.)
+const kanaalLedenApp = maakKanaalLeden({
+  leden: () => loadMembers(),
+  geweerd: () => kanaalOpslag.meta().geweerd || {},
+  uitnodigingen: appUitnodigingen,
+  passkeys: appPasskeys,
+  sessies: appSessies,
 });
 const eigenClient = require('./lib/eigenclient.js').maakEigenClient({
   opslag: kanaalOpslag,
