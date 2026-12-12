@@ -29,7 +29,7 @@
 
 **Standen**
 - Stand: `kanaalModus` is `'slack'` (standaard) of `'app'`. `KROKET_MODUS` gaat voor de instelling.
-- Ontbreekt `SLACK_BOT_TOKEN`, `SLACK_APP_TOKEN` of `SLACK_SIGNING_SECRET`, dan is de stand `app`. In stand `app` wordt `@slack/bolt`'s `App` niet aangemaakt.
+- Ontbreken `SLACK_BOT_TOKEN`, `SLACK_APP_TOKEN` én `SLACK_SIGNING_SECRET` alle drie (leeg telt als ontbrekend), dan is de stand `app`. Ontbreken er één of twee, dan blijft de stand wat `KROKET_MODUS`/`kanaalModus` zegt; in stand `slack` stopt de bot dan zoals vroeger met `exit 1` op de ontbrekende variabelen (een halve config schakelt nooit stil naar `app`). In stand `app` wordt `@slack/bolt`'s `App` niet aangemaakt.
 - `SLACK_CHANNEL_ID` blijft de kanaal-ID. In stand `app` komt hij uit de omgeving, anders uit `kanaal/meta.json` `kanaalId`. Ontbreken beide, dan stopt de bot met `exit 1` en de melding `Geen kanaal-ID: zet SLACK_CHANNEL_ID.`
 - De logregel bij het opstarten is exact `Stand: app, zonder Slack` of `Stand: slack`.
 
