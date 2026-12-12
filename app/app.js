@@ -615,6 +615,20 @@
     if (ik) window.Aanmelden.misschienFaceIdVragen(ik);
   }
 
+  // Weer verbinding: haal opnieuw op wat er staat, maar blijf op dezelfde tab en laat geduwde schermen staan.
+  async function weerVerbonden() {
+    const r = await laadIk();
+    if (r.status === 403) { window.Aanmelden.toon(r.fout); return; }
+    if (!r.ok) return; // 401: api() toonde het inlogscherm al; 0: nog steeds geen verbinding
+    tekenInstallkaart();
+    await doe(laadHome);
+    const t = N.huidigeTab();
+    if (t === 'ik') tekenIk();
+    else if (t === 'postvak') laadPostvak();
+    openStroom(); // Het Kanaal haalt bij 'tempel:verbonden' zelf op wat het miste
+    window.Aanmelden.misschienFaceIdVragen(ik);
+  }
+
   // ── Tikken ──
   const DOE = {
     terug: () => N.terug(),
@@ -632,7 +646,7 @@
   document.addEventListener('click', (ev) => {
     const t = ev.target.closest('button');
     if (!t || t.disabled || t.closest('#aanmelden')) return;
-    if (t.classList.contains('tabknop')) { N.kiesTab(t.dataset.tab); return; }
+    if (t.classList.contains('tabknop')) { N.kiesTab(t.dataset.tab, { tik: true }); return; }
     if (t.dataset.doe && Object.hasOwn(DOE, t.dataset.doe)) { DOE[t.dataset.doe](t); return; }
     const v = vellen.find((x) => x.el.contains(t));
     if (t.classList.contains('vel-sluit')) sluitVel(v);
@@ -666,7 +680,7 @@
     misschienVerversen();
   });
   setInterval(misschienVerversen, 60_000);
-  addEventListener('online', () => { if (!$('tempel').hidden && !$('offline').hidden) binnen(); });
+  addEventListener('online', () => { if (!$('tempel').hidden && !$('offline').hidden) weerVerbonden(); });
   document.addEventListener('tempel:binnen', () => binnen());
   document.addEventListener('tempel:installeerbaar', tekenInstallkaart);
   document.addEventListener('tempel:geinstalleerd', () => { $('installkaart').hidden = true; });

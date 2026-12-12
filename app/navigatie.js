@@ -1,5 +1,5 @@
 // De Tempel: bewegen als iOS (spec §9). Alleen de mechaniek, zonder netwerk:
-// - tabs, met een View Transition waar de browser die kent (geen flits)
+// - tabs die meteen wisselen, zoals de tabbalk van iOS; een View Transition (metOvergang) voor wie hem wil
 // - per tab een stapel schermen: duw schuift er een van rechts in, terug haalt hem weg; terugvegen vanaf de linkerrand
 // - grote titels die bij scrollen klein worden in de navigatiebalk
 // - vellen van onderen die je omlaag wegveegt (aan de kop, of aan de inhoud als die bovenaan staat)
@@ -11,6 +11,26 @@
 'use strict';
 
 (function () {
+  // ── Welke tab ──
+  // Puur, zodat Node hem kan testen (lib/appnavigatie.test.js). bestaat(naam) zegt of er zo'n tab is; een onbekende
+  // wordt het Heiligdom. Alleen een tik van het lid op de tab die al open is, is een herhaling (terug naar het begin,
+  // naar boven). Kiest de code een tab (na inloggen, bij het starten), dan wordt hij altijd getekend, ook als hij al
+  // de huidige was. vergeet() hoort bij uitloggen: daarna is er geen huidige tab meer.
+  function maakTabkeuze(bestaat, standaard = 'heiligdom') {
+    let huidig = null;
+    return {
+      huidig: () => huidig,
+      kies(gevraagd, { tik = false } = {}) {
+        const naam = bestaat(gevraagd) ? gevraagd : standaard;
+        if (tik && naam === huidig) return { naam, herhaal: true };
+        huidig = naam;
+        return { naam, herhaal: false };
+      },
+      vergeet() { huidig = null; },
+    };
+  }
+  if (typeof window === 'undefined') { module.exports = { maakTabkeuze }; return; }
+
   const I = window.TempelInstellingen;
   const $ = (id) => document.getElementById(id);
   const VEER = 'cubic-bezier(.2,.85,.25,1)'; // ongeveer de veer van iOS
@@ -26,22 +46,22 @@
   }
 
   // ── Tabs ──
-  let tab = null;
   let opTab = () => {};
-  const tabEl = (naam) => document.querySelector(`.tab[data-tab="${naam}"]`);
+  const tabEl = (naam) => (naam ? document.querySelector(`.tab[data-tab="${naam}"]`) : null);
+  const tabkeuze = maakTabkeuze((naam) => typeof naam === 'string' && !!tabEl(naam));
   const schermen = (naam) => [...(tabEl(naam)?.children || [])].filter((x) => x.classList.contains('scherm'));
-  const bovenste = (naam = tab) => schermen(naam).at(-1);
+  const bovenste = (naam = tabkeuze.huidig()) => schermen(naam).at(-1);
 
   // Wisselen is meteen, zoals de tabbalk van iOS: geen overgang die een tik later pas klaar is.
-  function kiesTab(naam) {
-    if (!tabEl(naam)) naam = 'heiligdom';
-    if (naam === tab) {
+  // tik: true alleen vanuit de tabbalk (zie maakTabkeuze); dan is dezelfde tab nog eens kiezen een herhaling.
+  function kiesTab(gevraagd, { tik = false } = {}) {
+    const { naam, herhaal } = tabkeuze.kies(gevraagd, { tik });
+    if (herhaal) {
       // Nog eens op de tab: terug naar het begin, en dan naar boven (zoals iOS).
       if (schermen(naam).length > 1) { while (schermen(naam).length > 2) schermen(naam).at(-2).remove(); terug(); }
       else bovenste()?.querySelector('.rol')?.scrollTo({ top: 0, behavior: kalm() ? 'auto' : 'smooth' });
       return;
     }
-    tab = naam;
     for (const t of document.querySelectorAll('.tab')) t.hidden = t.dataset.tab !== naam;
     for (const k of document.querySelectorAll('.tabknop')) k.setAttribute('aria-selected', String(k.dataset.tab === naam));
     opTab(naam);
@@ -74,7 +94,7 @@
   // ── Stapels ──
   // Een scherm van rechts in de huidige tab. scherm: { titel, inhoud: Node, opTerug?: () => void }. Geeft het element.
   function duw({ titel = '', inhoud, opTerug } = {}) {
-    const sectie = tabEl(tab);
+    const sectie = tabEl(tabkeuze.huidig());
     const onder = bovenste();
     const nieuw = $('sjabloon-scherm').content.firstElementChild.cloneNode(true);
     nieuw.querySelector('.navbalk-titel').textContent = titel;
@@ -94,7 +114,7 @@
 
   // Het bovenste scherm van de huidige tab weg (niet het eerste). van: waar de veeg hem losliet (px).
   async function terug(van = 0) {
-    const lijst = schermen(tab);
+    const lijst = schermen(tabkeuze.huidig());
     if (lijst.length < 2) return;
     const boven = lijst.at(-1);
     const onder = lijst.at(-2);
@@ -115,7 +135,7 @@
     let g = null;
     document.addEventListener('pointerdown', (ev) => {
       if (!ev.isPrimary || ev.button > 0 || ev.clientX > I.randVeeg || $('vellen').childElementCount || $('tempel').hidden) return;
-      const lijst = schermen(tab);
+      const lijst = schermen(tabkeuze.huidig());
       if (lijst.length < 2) return;
       g = { id: ev.pointerId, x0: ev.clientX, y0: ev.clientY, boven: lijst.at(-1), onder: lijst.at(-2), aan: false, dx: 0, v: 0, t: performance.now() };
     });
@@ -307,8 +327,14 @@
   window.Navigatie = {
     metOvergang,
     init, kiesTab, duw, terug, toonVel, weg, trekOmTeVerversen,
-    huidigeTab: () => tab,
+    huidigeTab: () => tabkeuze.huidig(),
     bovenste,
-    naarBegin(naam) { const lijst = schermen(naam); for (const s of lijst.slice(1)) s.remove(); if (lijst[0]) { lijst[0].inert = false; lijst[0].style.transform = ''; } },
+    // Bij uitloggen: alleen het eerste scherm blijft, en de huidige tab is vergeten (de volgende kiesTab tekent hem).
+    naarBegin(naam) {
+      const lijst = schermen(naam);
+      for (const s of lijst.slice(1)) s.remove();
+      if (lijst[0]) { lijst[0].inert = false; lijst[0].style.transform = ''; }
+      if (naam === tabkeuze.huidig()) tabkeuze.vergeet();
+    },
   };
 }());
