@@ -594,7 +594,7 @@ systeem:`<div class="kpis" id="kp-systeem"></div>
 ${panel('Stand','met of zonder Slack, en de overstap',`<div id="r-stand"><div class="muted">Laden…</div></div>
   <div class="h4">Overstappen</div>
   <p class="hint">De knop zet de stand in de instellingen en stopt de bot netjes; Docker start hem opnieuw, in de nieuwe stand. Naar de app: is Slack bereikbaar, dan plaatst de Kroket God eerst een afscheid met de link naar De Tempel. Terug naar Slack: wie in de app geweerd is, gaat bij de start ook uit het Slack-kanaal. Typ OVERSTAPPEN om de knop vrij te geven.</p>
-  <div class="row"><input type="text" id="st_bevestig" maxlength="20" autocomplete="off" spellcheck="false" placeholder="OVERSTAPPEN" aria-label="Typ OVERSTAPPEN ter bevestiging"><button class="btn gold" id="st_knop" data-do="overstap" disabled>Overstappen</button><span id="st_status" class="muted" role="status"></span></div>`,'h-stand')}
+  <div class="row"><input type="text" id="st_bevestig" maxlength="20" autocomplete="off" spellcheck="false" placeholder="OVERSTAPPEN" aria-label="Typ OVERSTAPPEN ter bevestiging"><button class="btn gold" id="st_knop" data-do="overstap" disabled>Overstappen</button><button class="btn" id="st_vastleg" data-do="vastleggen" disabled style="display:none">Vastleggen</button><span id="st_status" class="muted" role="status"></span></div>`,'h-stand')}
 ${panel('Emojikluis','eigen emoji van het kanaal',`<p class="hint">Zonder Slack beantwoordt de bot emoji.list uit deze kluis; met Slack vult de spiegel hem elke nacht aan. Een plaatje is png of gif, hoogstens 128 KB. Een naam heeft alleen kleine letters, cijfers, _, + of -.</p>
   <div class="row"><input type="text" id="ek_naam" maxlength="64" autocomplete="off" spellcheck="false" placeholder="naam, bv. kroketdans" aria-label="Naam van de emoji"><input type="file" id="ek_bestand" accept="image/png,image/gif" aria-label="Plaatje (png of gif)"><button class="btn gold" data-do="kluisUpload">Toevoegen</button><span id="ek_status" class="muted" role="status"></span></div>
   <div id="r-kluis"><div class="muted">Laden…</div></div>`,'h-kluis')}
@@ -1141,6 +1141,7 @@ let _verhuis=false;
 function standPaneel(s){
   const kv=(l,v)=>`<div class="kv"><span>${l}</span><b>${v}</b></div>`,im=s.import||{},pk=s.passkeys||{},o=s.opslag||{},ukg=s.ukgLeden||[];
   return kv('Stand',s.stand==='app'?'app, zonder Slack':'slack')
+    +kv('Instelling kanaalModus',esc(s.instelling||'')+(s.naWeghalen?' <span class="bad">(wijkt af van .env)</span>':''))
     +kv('Geschiedenis uit Slack',(im.klaar?'klaar':'bezig')+' · '+fmtN(im.berichten)+' berichten')
     +kv('Emoji in de kluis',fmtN(s.emoji))+kv("Profielfoto's",fmtN(s.avatars))
     +kv('Inloggen zonder Slack',`${fmtN(pk.met)} van ${fmtN(pk.totaal)} hebben een passkey`)
@@ -1155,7 +1156,18 @@ function verversStand(){return haalJson('/api/stand').then(function(s){if(!s)ret
   zetAlsAnders($('#r-stand'),standPaneel(s));
   const h=$('#h-stand');if(h)h.textContent=s.stand==='app'?'app, zonder Slack':'slack';
   const k=$('#st_knop'),i=$('#st_bevestig');
-  if(k&&!_verhuis){k.textContent=s.naar==='app'?'Overstappen op de app':'Terug naar Slack';k.dataset.naar=s.naar;k.disabled=!i||i.value!=='OVERSTAPPEN'}})}
+  if(k&&!_verhuis){k.textContent=s.naar==='app'?'Overstappen op de app':'Terug naar Slack';k.dataset.naar=s.naar;k.disabled=!i||i.value!=='OVERSTAPPEN'}
+  // Vastleggen alleen als .env een andere stand afdwingt dan de instelling (zie lib/overstap.js, legVast).
+  const v=$('#st_vastleg');if(v&&!_verhuis){v.style.display=s.naWeghalen?'':'none';v.textContent='Stand '+(s.omgeving||'')+' vastleggen';v.disabled=!i||i.value!=='OVERSTAPPEN'}})}
+function vastleggen(b){
+  const i=$('#st_bevestig'),st=$('#st_status');
+  if(!i||i.value!=='OVERSTAPPEN'||_verhuis)return;
+  b.disabled=true;st.textContent='…';
+  postJson('/api/stand/vastleggen',{bevestiging:i.value}).then(function(r){
+    if(r.status!==200||!r.j.ok){st.textContent='Fout: '+(r.j.error||r.status);b.disabled=i.value!=='OVERSTAPPEN';return}
+    i.value='';st.textContent=r.j.bericht;say('Vastgelegd ✓');verversStand()})
+  .catch(function(){st.textContent='Fout: geen antwoord';b.disabled=i.value!=='OVERSTAPPEN'});
+}
 function overstappen(b){
   const i=$('#st_bevestig'),st=$('#st_status'),naar=b.dataset.naar;
   if(!i||i.value!=='OVERSTAPPEN'||!naar||_verhuis)return;
@@ -1442,7 +1454,7 @@ function personaVerwijder(id){
 
 // ── één gedelegeerde listener per soort gebeurtenis; knoppen dragen hun gegevens in data-* ──
 const DOE={effectStop:x=>regieStop(x.id),verrassingStop:()=>regieVerrassingStop(),zaakStop:()=>regieZaakStop(),niveau:x=>nbNiveau(x.v),
-  score:x=>scoreDelta(x.id,+x.delta),ban:x=>banActie(x.id,x.wat),appOntkoppel:x=>appOntkoppel(x.id,x.naam),appUitnodig:x=>appUitnodig(x.id,x.naam),appIntrekken:x=>appIntrekken(x.id,x.naam),appToelaten:x=>appToelaten(x.id,x.naam),appNieuwLid:()=>appNieuwLid(),appKopieer:()=>appKopieer(),overstap:(x,b)=>overstappen(b),kluisUpload:()=>kluisUpload(),kluisOpnemen:(x,b)=>kluisOpnemen(x.naam,b),winkelWeg:x=>winkelVerwijder(x.id,x.item),gokpauze:x=>gokpauzeOpheffen(x.id,x.naam),
+  score:x=>scoreDelta(x.id,+x.delta),ban:x=>banActie(x.id,x.wat),appOntkoppel:x=>appOntkoppel(x.id,x.naam),appUitnodig:x=>appUitnodig(x.id,x.naam),appIntrekken:x=>appIntrekken(x.id,x.naam),appToelaten:x=>appToelaten(x.id,x.naam),appNieuwLid:()=>appNieuwLid(),appKopieer:()=>appKopieer(),overstap:(x,b)=>overstappen(b),vastleggen:(x,b)=>vastleggen(b),kluisUpload:()=>kluisUpload(),kluisOpnemen:(x,b)=>kluisOpnemen(x.naam,b),winkelWeg:x=>winkelVerwijder(x.id,x.item),gokpauze:x=>gokpauzeOpheffen(x.id,x.naam),
   bonus:()=>casinoBonus(),skip:x=>skip(x.soort,x.key,+x.ts||0,x.id||''),
   memeNu:()=>memeNu(),emojiKoppel:x=>emojiKoppel(x.id),egTab:x=>{EG.filter=x.v;EG.meer=false;EG.open='';tekenEmoji()},egOpen:x=>{EG.open=EG.open===x.id?'':x.id;tekenEmoji(EG.open)},egMeer:()=>{EG.meer=true;tekenEmoji()},emojiOpnemen:x=>emojiOpnemen(x.id),emojiSchrappen:x=>emojiSchrappen(x.naam),pTerug:x=>gastTerug(x.id),pBewerk:x=>personaBewerk(x.id),pSchakel:x=>personaSchakel(x.id),pVerwijder:x=>personaVerwijder(x.id)};
 document.addEventListener('click',e=>{
@@ -1467,7 +1479,7 @@ document.addEventListener('click',e=>{
 document.addEventListener('change',e=>{const id=e.target.id;
   if(id==='i_regieNiveau')nbNiveau(e.target.value);else if(id==='g_bestand')gastBestandGekozen();else if(id==='p_bestand')personaBestandGekozen()});
 document.addEventListener('input',e=>{const id=e.target.id;
-  if(id==='st_bevestig'){const k=$('#st_knop');if(k)k.disabled=_verhuis||!k.dataset.naar||e.target.value!=='OVERSTAPPEN'}
+  if(id==='st_bevestig'){const ok=e.target.value==='OVERSTAPPEN',k=$('#st_knop'),v=$('#st_vastleg');if(k)k.disabled=_verhuis||!k.dataset.naar||!ok;if(v)v.disabled=_verhuis||!ok}
   else if(id==='i_decreetInt'){const p=$('#i_decreetIntPct');if(p)p.textContent=e.target.value+'%'}else if(id==='p_icoon')updateIconPreview();else if(id==='logzoek')filterLogs()});
 
 show(location.hash.slice(1)||(()=>{try{return localStorage.getItem('dash_sec')}catch(_){return null}})()||'live');

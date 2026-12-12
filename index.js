@@ -171,7 +171,7 @@ const { normaliseerOndertekening, splitsVoorBlokken, kiesKlasse, ontschreeuw, is
 const { commandoRegister, promptOverzicht, SUGGESTIES: commandoSuggesties } = require('./lib/commandoregister.js');
 const { bouwCommandoMenus, bouwMenuBlocks, bouwCommandoModal, bouwCommandoTekst, leesModalWaarden, heeftVelden } = require('./lib/homecommandos.js');
 const { hpBalk, homeTabel, homeBalken, homeVoortgang, homeVoortgangInline, ladingMeter, METER_MAX, homeKaartKop } = require('./lib/blocks.js');
-const { loadInstellingen, instelling, saveInstellingen } = require('./lib/instellingen.js');
+const { loadInstellingen, instelling, saveInstellingen, dashboardPatchFout } = require('./lib/instellingen.js');
 const { maakRegister } = require('./lib/appregister.js');
 const { startAppServer, USER_SCOPE: APP_USER_SCOPE, leesBody: leesBegrensd } = require('./lib/appserver.js');
 const { vangtOp } = require('./lib/appclient.js');
@@ -441,6 +441,13 @@ const app = maakApp({
         if (!dashboardAuth(req, res)) return;
         try {
           const patch = await leesBody(req);
+          // kanaalModus alleen via de kaart Stand (OVERSTAPPEN, blokkades, geweerden): hier een 400.
+          const verboden = dashboardPatchFout(patch);
+          if (verboden) {
+            res.writeHead(400, { 'Content-Type': 'application/json' });
+            res.end(JSON.stringify({ ok: false, error: verboden }));
+            return;
+          }
           const bordVelden = () => ['decreetVanDeDag', 'decreetIntensiteit', 'stemmingOverride'].map(k => instelling(k)).join('|');
           const bordVoor = bordVelden();
           const homeVoor = instelling('homeVersie');
@@ -656,6 +663,8 @@ const app = maakApp({
     // De kaart Stand (lib/overstap.js, spec §10). Body van de overstap: { naar: 'app'|'slack', bevestiging }.
     dashboardJsonRoute('GET', '/api/stand', () => [200, overstap.overzicht()]),
     dashboardJsonRoute('POST', '/api/stand/overstappen', (b) => overstap.stapOver(b)),
+    // Bij een override in .env: de instelling op de afgedwongen stand, zonder herstart. Body: { bevestiging }.
+    dashboardJsonRoute('POST', '/api/stand/vastleggen', (b) => overstap.legVast(b)),
     // De kaart Emojikluis (spec §4). Body: { naam, data (base64), type } of { naam } (een gegoten emoji opnemen).
     dashboardJsonRoute('GET', '/api/emojikluis', () => [200, emojiKluisOverzicht()]),
     dashboardJsonRoute('POST', '/api/emojikluis', (b) => voegEmojiToe(b), { max: 256 * 1024 }), // base64 van 128 KB, plus de rest
@@ -24342,6 +24351,7 @@ const overstap = maakOverstap({
   stand: STAND.stand,
   omgeving: OMGEVING,
   basisUrl: process.env.APP_BASIS_URL,
+  instelling: () => instelling('kanaalModus'), // kan afwijken van STAND bij een override in .env (KROKET_MODUS)
   kanaalLeden: kanaalLedenApp,
   passkeyLeden: () => appPasskeys.leden(),
   naam: (id) => loadMembers()[id]?.bijnaam || appSessies.lidZonderSlack(id)?.naam || id,
@@ -24547,7 +24557,8 @@ if (spiegelTaken) planCron('30 4 * * *', () => spiegelTaken.syncAlles(() => Obje
   if (spiegelTaken) {
     try { kanaalOpslag.zetMeta({ kanaalId: STAND.kanaalId, ...(BOT_USER_ID && { botUserId: BOT_USER_ID }) }); }
     catch (err) { console.error('⚠️ Kanaal-meta vastleggen mislukt:', err.message); }
-    spiegelTaken.voerGeweerdUit((user) => slackLimiter.schedule(() => app.client.conversations.kick({ channel: STAND.kanaalId, user })));
+    // nogGeweerd() vlak voor de kick: wie intussen weer is toegelaten, wordt niet alsnog gekickt.
+    spiegelTaken.voerGeweerdUit((user, nogGeweerd) => slackLimiter.schedule(() => (nogGeweerd() ? app.client.conversations.kick({ channel: STAND.kanaalId, user }) : null)));
   }
   startIPhoneApp(); // na auth.test: de app heeft het team-ID nodig
   laadPersistenteTestKanalen(); // eerder geleerde test-ID's van disk (overleeft herstart)

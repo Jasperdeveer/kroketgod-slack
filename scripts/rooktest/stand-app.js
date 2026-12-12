@@ -163,7 +163,20 @@ require('./harnas.js')(async (h) => {
   const terug = await dash('/api/stand/overstappen', { naar: 'slack', bevestiging: 'OVERSTAPPEN' });
   const terugData = await terug.json();
   h.ok(terug.status === 409 && terugData.namen?.includes('Frikandel'), `terug naar Slack met een lid zonder Slack: 409 met zijn naam (${terug.status})`);
+  // kanaalModus gaat niet via de gewone instellingen-route: die zou de bevestiging en de blokkades overslaan.
+  const viaInstellingen = await dash('/api/instellingen', { kanaalModus: 'slack' });
+  h.ok(viaInstellingen.status === 400 && /kaart Stand/.test((await viaInstellingen.json()).error), `POST /api/instellingen met kanaalModus geeft 400 (${viaInstellingen.status})`);
   h.ok((h.lees('instellingen.json').kanaalModus ?? 'slack') === 'slack', 'de instelling kanaalModus is niet veranderd');
+  // De harnas heeft geen Slack-tokens: .env dwingt app af, terwijl de instelling nog op slack staat. Zet iemand de
+  // tokens terug, dan start de bot zonder controles in Slack. De kaart zegt dat; Vastleggen zet de instelling op app.
+  h.ok(metUkg.instelling === 'slack' && metUkg.naWeghalen === 'slack' && /dan start de bot na de herstart in stand slack/.test(metUkg.omgevingUitleg),
+    `GET /api/stand meldt dat de instelling (${metUkg.instelling}) afwijkt van wat .env afdwingt`);
+  const vastFout = await dash('/api/stand/vastleggen', { bevestiging: 'ja' });
+  h.ok(vastFout.status === 400, `vastleggen met een verkeerde bevestiging geeft 400 (${vastFout.status})`);
+  const vast = await dash('/api/stand/vastleggen', { bevestiging: 'OVERSTAPPEN' });
+  const naVast = await (await dash('/api/stand')).json();
+  h.ok(vast.status === 200 && h.lees('instellingen.json').kanaalModus === 'app' && naVast.naWeghalen === null && naVast.instelling === 'app',
+    `vastleggen zet kanaalModus op app, zonder herstart (${vast.status}, instelling ${naVast.instelling})`);
 
   // ── Het dashboard: de emojikluis ──
   const up = await dash('/api/emojikluis', { naam: 'proefgif', data: GIF.toString('base64'), type: 'image/gif' });
@@ -191,6 +204,7 @@ require('./harnas.js')(async (h) => {
   h.ok(op.status === 200 && Object.hasOwn((await h.client.emoji.list()).emoji, 'kroketdans') && !naOp.kandidaten.some((k) => k.naam === 'kroketdans'),
     `opnemen zet de gegoten emoji in de kluis, en emoji.list kent hem (${op.status})`);
   const audit = h.lees('auditlog.json').items || [];
-  h.ok(audit.some((a) => a.endpoint === 'emojikluis' && a.samenvatting.includes(':proefgif:')) && audit.some((a) => a.endpoint === 'stand' && a.samenvatting.includes('geweigerd')),
-    'de auditlog noemt de emojikluis en de geweigerde overstap');
+  h.ok(audit.some((a) => a.endpoint === 'emojikluis' && a.samenvatting.includes(':proefgif:')) && audit.some((a) => a.endpoint === 'stand' && a.samenvatting.includes('geweigerd'))
+    && audit.some((a) => a.endpoint === 'stand' && a.samenvatting.includes('vastgelegd')),
+    'de auditlog noemt de emojikluis, de geweigerde overstap en het vastleggen');
 }, { stand: 'app', voorStart, env: { APP_BASIS_URL: 'http://localhost:3002' } });
