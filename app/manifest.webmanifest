@@ -1,14 +1,18 @@
 {
-  "name": "Kroketgod",
-  "short_name": "Kroketgod",
+  "name": "De Tempel",
+  "short_name": "De Tempel",
+  "description": "Het heiligdom van het Genootschap van de Kroket God",
   "lang": "nl",
-  "start_url": "/app/",
-  "scope": "/app/",
+  "dir": "ltr",
+  "id": "./",
+  "start_url": "./",
+  "scope": "./",
   "display": "standalone",
+  "orientation": "portrait",
   "background_color": "#120c06",
   "theme_color": "#120c06",
   "icons": [
-    { "src": "/app/icoon-180.png", "sizes": "180x180", "type": "image/png" },
-    { "src": "/app/icoon-512.png", "sizes": "512x512", "type": "image/png" }
+    { "src": "icoon-180.png", "sizes": "180x180", "type": "image/png" },
+    { "src": "icoon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" }
   ]
 }

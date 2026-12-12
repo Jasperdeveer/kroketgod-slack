@@ -1,53 +1,174 @@
 <!doctype html>
-<html lang="nl">
+<html lang="nl" class="schil">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-<meta name="apple-mobile-web-app-title" content="Kroketgod">
-<meta name="theme-color" content="#120c06">
-<title>Kroketgod</title>
-<link rel="manifest" href="/app/manifest.webmanifest">
-<link rel="apple-touch-icon" href="/app/icoon-180.png">
-<link rel="stylesheet" href="/app/app.css">
-<script src="/app/blokken.js" defer></script>
-<script src="/app/app.js" defer></script>
+<meta name="apple-mobile-web-app-title" content="De Tempel">
+<meta name="application-name" content="De Tempel">
+<meta name="color-scheme" content="light dark">
+<meta name="theme-color" content="#f3e9d2" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#120c06" media="(prefers-color-scheme: dark)">
+<meta name="format-detection" content="telephone=no">
+<title>De Tempel</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" type="image/png" href="icoon-180.png">
+<link rel="apple-touch-icon" href="icoon-180.png">
+<!-- Opstartschermen per iPhone-formaat: node scripts/maak-opstartschermen.js -->
+<link rel="apple-touch-startup-image" href="opstart/1320x2868.png" media="(device-width: 440px) and (device-height: 956px) and (-webkit-device-pixel-ratio: 3) and (orientation: portrait)">
+<link rel="apple-touch-startup-image" href="opstart/1206x2622.png" media="(device-width: 402px) and (device-height: 874px) and (-webkit-device-pixel-ratio: 3) and (orientation: portrait)">
+<link rel="apple-touch-startup-image" href="opstart/1260x2736.png" media="(device-width: 420px) and (device-height: 912px) and (-webkit-device-pixel-ratio: 3) and (orientation: portrait)">
+<link rel="apple-touch-startup-image" href="opstart/1290x2796.png" media="(device-width: 430px) and (device-height: 932px) and (-webkit-device-pixel-ratio: 3) and (orientation: portrait)">
+<link rel="apple-touch-startup-image" href="opstart/1179x2556.png" media="(device-width: 393px) and (device-height: 852px) and (-webkit-device-pixel-ratio: 3) and (orientation: portrait)">
+<link rel="apple-touch-startup-image" href="opstart/1284x2778.png" media="(device-width: 428px) and (device-height: 926px) and (-webkit-device-pixel-ratio: 3) and (orientation: portrait)">
+<link rel="apple-touch-startup-image" href="opstart/1170x2532.png" media="(device-width: 390px) and (device-height: 844px) and (-webkit-device-pixel-ratio: 3) and (orientation: portrait)">
+<link rel="apple-touch-startup-image" href="opstart/1125x2436.png" media="(device-width: 375px) and (device-height: 812px) and (-webkit-device-pixel-ratio: 3) and (orientation: portrait)">
+<link rel="apple-touch-startup-image" href="opstart/828x1792.png" media="(device-width: 414px) and (device-height: 896px) and (-webkit-device-pixel-ratio: 2) and (orientation: portrait)">
+<link rel="preload" href="fonts/DMSerifDisplay-Italic.ttf" as="font" type="font/ttf" crossorigin>
+<link rel="stylesheet" href="app.css">
+<script src="instellingen.js" defer></script>
+<script src="blokken.js" defer></script>
+<script src="navigatie.js" defer></script>
+<script src="installeren.js" defer></script>
+<script src="app.js" defer></script>
+<script src="aanmelden.js" defer></script>
 </head>
 <body>
 
-<main id="login" class="login" hidden>
-  <img class="login-icoon" src="/app/icoon-180.png" alt="">
-  <h1 class="wm">KROKET GOD<small>Het Heilig Genootschap</small></h1>
-  <p>Alleen wie in Slack is gedoopt, mag de frituurmand naderen.</p>
-  <button id="login-knop" type="button" class="kg-knop kg-knop--primary">Log in met Slack</button>
-  <div id="login-wacht" hidden>
-    <p>Geef in Slack uw zegen. Deze app wacht op het teken.</p>
-    <a id="login-link" class="kg-knop" target="_blank" rel="noopener">Open Slack opnieuw</a>
-  </div>
-  <form id="code-form" class="kg-veld" hidden>
-    <label class="kg-label"><span>Tik de heilige code van zes cijfers in</span>
-      <input id="code" class="kg-invoer code" inputmode="numeric" autocomplete="one-time-code" maxlength="6" pattern="[0-9]*" required>
-    </label>
-    <button type="submit" class="kg-knop kg-knop--primary">Bevestig</button>
-  </form>
-  <p id="login-fout" class="kg-fout" hidden></p>
-</main>
+<!-- ── Inloggen ── -->
+<div id="aanmelden" class="aanmelden" hidden>
+  <section id="poort" class="poort" aria-labelledby="poort-titel">
+    <div class="poort-boven">
+      <div class="poort-icoon"><img src="icoon-180.png" alt="" width="128" height="128"></div>
+      <h1 id="poort-titel" class="poort-titel">De Tempel</h1>
+      <p class="poort-sub">Het heiligdom van het Genootschap van de Kroket God</p>
+    </div>
+    <div class="poort-onder">
+      <div id="login-keuze" class="knoppen knoppen--stapel">
+        <button type="button" class="knop knop--hoofd knop--breed knop--groot" data-doe="faceid">
+          <span id="faceid-glyph" class="faceid" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M3 8V5.5A2.5 2.5 0 0 1 5.5 3H8M16 3h2.5A2.5 2.5 0 0 1 21 5.5V8M21 16v2.5a2.5 2.5 0 0 1-2.5 2.5H16M8 21H5.5A2.5 2.5 0 0 1 3 18.5V16"/><path d="M8.5 9v1.5M15.5 9v1.5M12 9v4h-1M8.8 16.2c1.9 1.5 4.5 1.5 6.4 0"/></svg></span>
+          Log in met Face ID
+        </button>
+        <button type="button" id="slack-knop" class="knop knop--breed knop--groot" data-doe="slack" hidden>Log in met Slack</button>
+      </div>
+      <div id="login-wacht" class="knoppen knoppen--stapel" hidden>
+        <p class="poort-sub">Geef in Slack uw zegen. De Tempel wacht op het teken.</p>
+        <a id="login-link" class="knop knop--breed" target="_blank" rel="noopener">Open Slack opnieuw</a>
+      </div>
+      <form id="code-form" class="code-form" hidden>
+        <label class="veld-label"><span>Tik de heilige code van zes cijfers in</span>
+          <input id="code" class="invoer code" inputmode="numeric" autocomplete="one-time-code" maxlength="6" pattern="[0-9]*" required>
+        </label>
+        <button type="submit" class="knop knop--hoofd knop--breed knop--groot">Bevestig</button>
+      </form>
+      <p id="poort-fout" class="poort-fout" role="alert" hidden></p>
+      <p class="poort-hint">Nog geen sleutel? Vraag de Opperkroket om een uitnodiging.</p>
+    </div>
+  </section>
 
-<div id="app" hidden>
-  <header class="balk">
-    <span class="wm">KROKET GOD</span>
-    <button id="ververs" type="button" class="balk-knop" aria-label="Ververs">&#8635;</button>
-    <button id="postvak-knop" type="button" class="balk-knop" aria-label="Postvak">&#9993;<span id="teller" class="teller" hidden></span></button>
-    <button id="menu-knop" type="button" class="balk-knop" aria-label="Menu">&#9776;</button>
-  </header>
-  <main id="home" class="scherm"></main>
+  <section id="welkom" class="poort" aria-labelledby="welkom-titel" hidden>
+    <div class="poort-boven">
+      <div class="poort-icoon"><img src="icoon-180.png" alt="" width="128" height="128"></div>
+      <h1 id="welkom-titel" class="poort-titel">Welkom</h1>
+      <p class="poort-sub">De Kroket God heeft u geroepen. Smeed uw sleutel: daarna opent de Tempel met één blik.</p>
+    </div>
+    <div class="poort-onder">
+      <button type="button" id="welkom-knop" class="knop knop--hoofd knop--breed knop--groot" data-doe="welkom">Maak mijn sleutel</button>
+      <p id="welkom-fout" class="poort-fout" role="alert" hidden></p>
+      <div id="welkom-klaar" class="welkom-klaar" hidden>
+        <p class="welkom-gezegend">Gezegend. Uw sleutel is gesmeed.</p>
+        <div id="welkom-installeren"></div>
+        <button type="button" class="knop knop--breed knop--groot" data-doe="naar-binnen">Betreed de Tempel hier</button>
+      </div>
+    </div>
+  </section>
+</div>
+
+<!-- ── De Tempel: vier tabs ── -->
+<div id="tempel" class="tempel" hidden>
+  <div id="offline" class="offline" role="status" hidden>Geen verbinding met de Tempel</div>
+
+  <section class="tab" id="tab-kanaal" data-tab="kanaal" role="tabpanel" aria-labelledby="tabknop-kanaal" hidden>
+    <div class="scherm">
+      <header class="navbalk"><div class="navbalk-links"></div><h2 class="navbalk-titel">Het Kanaal</h2><div class="navbalk-rechts"></div></header>
+      <div class="rol">
+        <h1 class="groot">Het Kanaal</h1>
+        <div id="kanaal" class="kanaal inhoud">
+          <div class="leeg perkament"><p class="leeg-titel">Het Kanaal wordt nog ingewijd</p><p>Spoedig spreekt het Genootschap hier met elkaar, en met de Kroket God zelf.</p></div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="tab" id="tab-heiligdom" data-tab="heiligdom" role="tabpanel" aria-labelledby="tabknop-heiligdom" hidden>
+    <div class="scherm">
+      <header class="navbalk"><div class="navbalk-links"></div><h2 class="navbalk-titel">Het Heiligdom</h2><div class="navbalk-rechts"></div></header>
+      <div class="rol">
+        <h1 class="groot">Het Heiligdom</h1>
+        <div id="installkaart" class="inhoud" hidden></div>
+        <div id="home" class="home"></div>
+      </div>
+    </div>
+  </section>
+
+  <section class="tab" id="tab-postvak" data-tab="postvak" role="tabpanel" aria-labelledby="tabknop-postvak" hidden>
+    <div class="scherm">
+      <header class="navbalk"><div class="navbalk-links"></div><h2 class="navbalk-titel">Voor uw ogen alleen</h2><div class="navbalk-rechts"></div></header>
+      <div class="rol">
+        <h1 class="groot">Voor uw ogen alleen</h1>
+        <div id="postvak" class="postvak inhoud"></div>
+      </div>
+    </div>
+  </section>
+
+  <section class="tab" id="tab-ik" data-tab="ik" role="tabpanel" aria-labelledby="tabknop-ik" hidden>
+    <div class="scherm">
+      <header class="navbalk"><div class="navbalk-links"></div><h2 class="navbalk-titel">Ik</h2><div class="navbalk-rechts"></div></header>
+      <div class="rol">
+        <h1 class="groot">Ik</h1>
+        <div id="ik" class="ik"></div>
+      </div>
+    </div>
+  </section>
+
+  <nav class="tabbalk" role="tablist" aria-label="De Tempel">
+    <button type="button" role="tab" class="tabknop" id="tabknop-kanaal" data-tab="kanaal" aria-controls="tab-kanaal" aria-selected="false">
+      <span class="tabknop-icoon"><svg viewBox="0 0 28 28" aria-hidden="true"><path d="M5.5 5.5h12a3 3 0 0 1 3 3v5.5a3 3 0 0 1-3 3h-5.5L7.5 20.5v-3.5h-2a3 3 0 0 1-3-3V8.5a3 3 0 0 1 3-3z"/><path d="M20.5 10.5h2a3 3 0 0 1 3 3V19a3 3 0 0 1-3 3h-1v3l-3.5-3H13a3 3 0 0 1-2.4-1.2"/></svg><span class="teller" hidden></span></span>
+      <span class="tabknop-naam">Het Kanaal</span>
+    </button>
+    <button type="button" role="tab" class="tabknop" id="tabknop-heiligdom" data-tab="heiligdom" aria-controls="tab-heiligdom" aria-selected="false">
+      <span class="tabknop-icoon"><svg viewBox="0 0 28 28" aria-hidden="true"><path d="M3.5 10.5 14 4l10.5 6.5z"/><path d="M6.5 13.5v8M11 13.5v8M17 13.5v8M21.5 13.5v8M4.5 24h19"/></svg><span class="teller" hidden></span></span>
+      <span class="tabknop-naam">Het Heiligdom</span>
+    </button>
+    <button type="button" role="tab" class="tabknop" id="tabknop-postvak" data-tab="postvak" aria-controls="tab-postvak" aria-selected="false">
+      <span class="tabknop-icoon"><svg viewBox="0 0 28 28" aria-hidden="true"><path d="M2.5 14S7 6.5 14 6.5 25.5 14 25.5 14 21 21.5 14 21.5 2.5 14 2.5 14z"/><circle cx="14" cy="14" r="3.6"/></svg><span class="teller" hidden></span></span>
+      <span class="tabknop-naam">Voor uw ogen alleen</span>
+    </button>
+    <button type="button" role="tab" class="tabknop" id="tabknop-ik" data-tab="ik" aria-controls="tab-ik" aria-selected="false">
+      <span class="tabknop-icoon"><svg viewBox="0 0 28 28" aria-hidden="true"><circle cx="14" cy="9.5" r="4.5"/><path d="M4.5 24c1.2-4.6 5-7.5 9.5-7.5s8.3 2.9 9.5 7.5"/></svg><span class="teller" hidden></span></span>
+      <span class="tabknop-naam">Ik</span>
+    </button>
+  </nav>
 </div>
 
 <div id="laag" class="laag" hidden></div>
-<div id="vellen"></div>
-<div id="meldingen" class="meldingen"></div>
+<div id="vellen" class="vellen"></div>
+<div id="meldingen" class="meldingen" aria-live="polite"></div>
+<div id="toasts" class="toasts" aria-live="polite"></div>
+
+<!-- Een scherm dat van rechts inschuift (Tempel.duw) -->
+<template id="sjabloon-scherm">
+  <div class="scherm scherm--geduwd">
+    <header class="navbalk navbalk--klein">
+      <div class="navbalk-links"><button type="button" class="terug" data-doe="terug"><svg viewBox="0 0 12 20" aria-hidden="true"><path d="M10 2 2 10l8 8"/></svg><span class="terug-naam"></span></button></div>
+      <h2 class="navbalk-titel"></h2>
+      <div class="navbalk-rechts"></div>
+    </header>
+    <div class="rol"></div>
+  </div>
+</template>
 
 </body>
 </html>

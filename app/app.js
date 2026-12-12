@@ -1,407 +1,728 @@
-// De iPhone-app: inloggen met Slack, de Home, vensters als vellen van onderen, meldingen en het postvak.
+// De Tempel: de app-schil. Vier tabs (Het Kanaal, Het Heiligdom, Voor uw ogen alleen, Ik), de Home en de vensters van
+// fase 1 als vellen van onderen, het postvak met teller, de live stroom, de bewaarde Home voor zonder netwerk, en
+// window.Tempel voor de andere schermen. Inloggen staat in aanmelden.js, bewegen in navigatie.js, de installatiehulp
+// in installeren.js en de paden in instellingen.js.
 // Alles van de server gaat door window.Blokken (die escapet); hier alleen DOM, fetch en effecten.
-// Eén plek voor fetch (haal), één voor fouten (api), één voor effecten (pasToe).
+// Eén plek voor fetch (haal), één voor foutteksten (fout), één voor effecten (pasToe).
 
 'use strict';
 
-const $ = (id) => document.getElementById(id);
-const GEEN_VERBINDING = 'Geen verbinding met de frituur. Probeer het zo nog eens.';
-const HAPERT = 'De frituur hapert. Probeer het zo nog eens.';
-// Korte foutcodes van de server in de stem van de Kroket God; 403/500/504 sturen al een hele zin.
-const VERTAAL = {
-  bezig: 'De frituur is nog met uw vorige verzoek bezig. Een ogenblik geduld.',
-  te_snel: 'Rustig aan, gelovige. Zelfs de Kroket God tikt niet zo snel. Wacht even.',
-  'niet getoond': 'Die knop staat niet meer op uw scherm. Ververs de Home.',
-};
-const foutTekst = (fout) => VERTAAL[fout] || (/[.!?]$/.test(fout || '') ? fout : HAPERT); // een losse code (herkomst, te groot) zegt het lid niets
-const VERPLICHT = 'Dit veld eist de Kroket God ingevuld.';
+(function () {
+  const I = window.TempelInstellingen;
+  const N = window.Navigatie;
+  const $ = (id) => document.getElementById(id);
+  const ESC = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };
+  const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ESC[c]);
+  const url = (pad) => new URL(pad, I.server || document.baseURI).href;
 
-let ctx = { namen: {}, emoji: {} }; // uit de laatste Home: namen en werkruimte-emoji
-let vellen = []; // open vellen, onderste eerst: { schermId, el, view }; schermId null = eigen vel (postvak, menu)
-let bezig = false;
-let lopend = Promise.resolve(); // de lopende actie uit doe(); sluitVel wacht erop
-let laatsteHome = 0;
-let poging = null; // lopende inlogpoging
+  // ── Foutteksten: de enige vertaling van een foutcode naar de stem van de Kroket God ──
+  // De codes van de server (met spatie of liggend streepje, dat is hetzelfde), plus een paar van de app zelf.
+  const FOUTEN = {
+    bezig: 'De frituur is nog met uw vorige verzoek bezig. Een ogenblik geduld.',
+    te_snel: 'Rustig aan, gelovige. Zelfs de Kroket God tikt niet zo snel. Wacht even.',
+    te_vaak: 'U vraagt te veel in te korte tijd. Wacht even, gelovige.',
+    te_groot: 'Te zwaar voor de frituurmand. Een foto mag hoogstens 10 MB wegen.',
+    te_lang: 'Te veel woorden, gelovige. Een bericht telt hoogstens 4.000 tekens.',
+    leeg: 'Een leeg bericht zegt de Kroket God niets.',
+    onjuist: 'De Kroket God begreep dit verzoek niet. Ververs de Tempel en probeer het opnieuw.',
+    onjuist_verzoek: 'De Kroket God begreep dit verzoek niet. Ververs de Tempel en probeer het opnieuw.',
+    geen_json: 'De Kroket God begreep dit verzoek niet. Ververs de Tempel en probeer het opnieuw.',
+    geen_slack: 'Koppel Slack om mee te praten. Zolang de Tempel Slack volgt, spreekt u daar via uw eigen naam.',
+    niet_van_u: 'Dit bericht is niet van u. Alleen wat u zelf schreef, mag u bewerken of weghalen.',
+    niet_getoond: 'Die knop staat niet meer op uw scherm. Ververs het Heiligdom.',
+    niet_gevonden: 'Dat is er niet (meer). Misschien is het weggehaald.',
+    verlopen: 'Dit is verlopen. De Tempel laadt opnieuw.',
+    ongeldige_naam: 'Die emoji kent de Kroket God niet.',
+    geen_beeld: 'Dit aanvaardt de Kroket God niet als foto. Alleen jpeg, png, gif of webp.',
+    slack: 'Slack gaf geen gehoor. Probeer het zo nog eens.',
+    herkomst: 'Dit verzoek kwam niet uit de Tempel zelf. Open de app opnieuw.',
+    verboden: 'Dit is verboden terrein.',
+    niet_ingelogd: 'Uw sessie is verlopen. Log opnieuw in.',
+    onbekend: 'De Kroket God kent deze sleutel niet (meer). Vraag de Opperkroket om een nieuwe uitnodiging.',
+    niet_geverifieerd: 'De Kroket God kon uw sleutel niet bevestigen. Probeer het nog eens.',
+    intern: 'De frituur hapert. Probeer het zo nog eens.',
+    // van de app zelf
+    hapert: 'De frituur hapert. Probeer het zo nog eens.',
+    geen_verbinding: 'Geen verbinding met de Tempel. Probeer het zo nog eens.',
+    uitnodiging_verlopen: 'Deze uitnodiging is verlopen of al gebruikt. Vraag de Opperkroket om een nieuwe.',
+    te_veel_pogingen: 'Te veel pogingen. Wacht een uur, gelovige.',
+    geen_geheim: 'Deze link is niet compleet. Open de link uit uw uitnodiging opnieuw, in zijn geheel.',
+    geen_sleutels: 'Dit toestel kent geen passkeys. Gebruik een iPhone met iOS 16 of nieuwer, of een recente Android-telefoon.',
+    login_afgebroken: 'U brak het af, of op dit toestel staat nog geen sleutel van de Tempel. Heeft u er nog geen, vraag dan de Opperkroket om een uitnodiging.',
+    slack_poort: 'De poort naar Slack klemt. Probeer het zo nog eens.',
+    code_verlopen: 'Deze inlogpoging is verlopen. Begin opnieuw.',
+    // wat de browser zegt bij een passkey (DOMException.name)
+    NotAllowedError: 'Het ritueel werd afgebroken, of het duurde te lang. Probeer het nog eens.',
+    AbortError: 'Het ritueel werd afgebroken, of het duurde te lang. Probeer het nog eens.',
+    InvalidStateError: 'Dit toestel draagt al een sleutel van u. Log daarmee in met Face ID.',
+    SecurityError: 'Dit is niet het heilige adres van de Tempel. Open de Tempel via zijn eigen link.',
+    NotSupportedError: 'Dit toestel kent geen passkeys. Gebruik een iPhone met iOS 16 of nieuwer, of een recente Android-telefoon.',
+  };
 
-// ── Netwerk ─────────────────────────────────────────────────────────────────────
-// De enige fetch: { status, data }; status 0 als er geen verbinding was. Na 30 s geven we het op
-// (de server zelf stopt al na 20 s): dan hapert de frituur, als bij een 504.
-async function haal(pad, body) {
-  const opties = body === undefined ? {} : { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) };
-  try {
-    const res = await fetch(pad, { ...opties, signal: AbortSignal.timeout(30_000) });
-    const tekst = await res.text();
-    let data;
-    try { data = JSON.parse(tekst); } catch { data = { fout: tekst }; } // een buitenstaander krijgt kale tekst
-    return { status: res.status, data };
-  } catch (err) {
-    return err && err.name === 'TimeoutError' ? { status: 504, data: { fout: HAPERT } } : { status: 0, data: {} };
+  // De zin bij een foutcode. Een hele zin van de server (die eindigt op . ! of ?) blijft zoals hij is; een onbekende
+  // code zegt een lid niets, dan hapert de frituur (of is er geen verbinding, bij status 0).
+  function fout(code, status) {
+    const tekst = typeof code === 'string' ? code.trim() : '';
+    if (/[.!?]$/.test(tekst)) return tekst;
+    const k = tekst.replace(/\s+/g, '_');
+    if (k && Object.hasOwn(FOUTEN, k)) return FOUTEN[k];
+    return status === 0 ? FOUTEN.geen_verbinding : FOUTEN.hapert;
   }
-}
 
-const api = async (pad, body) => verwerk(await haal(pad, body), body);
-
-// De enige foutafhandeling: geeft de data bij 200, anders null (de fout is dan al getoond).
-async function verwerk({ status, data }, body) {
-  if (status === 200) return data;
-  if (status === 401) { toonLogin(); return null; }
-  if (status === 410) { sluitScherm(body && body.schermId); await laadHome(); return null; }
-  meld(status === 0 ? GEEN_VERBINDING : foutTekst(data.fout));
-  return null;
-}
-
-// Tegen dubbeltikken: één verzoek tegelijk; knoppen staan dan uit (.bezig in app.css).
-function doe(werk) {
-  if (bezig) return undefined;
-  bezig = true;
-  document.body.classList.add('bezig');
-  lopend = (async () => {
-    try { await werk(); } catch (err) {
-      console.error(err);
-      meld(HAPERT);
-    } finally {
-      bezig = false;
-      document.body.classList.remove('bezig');
+  // ── Netwerk ──
+  // De enige fetch: { status, data }; status 0 als er geen verbinding was. Na I.wachttijd geven we het op.
+  async function haal(pad, { method, body, koppen } = {}) {
+    const opties = { method: method || (body === undefined ? 'GET' : 'POST'), headers: { ...koppen }, credentials: I.server ? 'include' : 'same-origin' };
+    if (AbortSignal.timeout) opties.signal = AbortSignal.timeout(I.wachttijd);
+    if (body instanceof Blob || body instanceof ArrayBuffer || ArrayBuffer.isView(body)) opties.body = body;
+    else if (body !== undefined) {
+      opties.headers['Content-Type'] = 'application/json';
+      opties.body = JSON.stringify(body);
     }
-  })();
-  return lopend;
-}
-
-// ── Effecten ────────────────────────────────────────────────────────────────────
-// De enige plek die effecten toepast, in de volgorde waarin de handlers ze maakten.
-function pasToe(effecten) {
-  for (const e of effecten || []) {
-    if (e.soort === 'home') teken($('home'), e.view.blocks, 'home');
-    else if (e.soort === 'open' || e.soort === 'push') openVel(e.schermId, e.view);
-    else if (e.soort === 'update') { const v = vellen.find((x) => x.schermId === e.schermId); if (v) vulVel(v, e.view); }
-    else if (e.soort === 'melding') meld(e.text, e.blocks, e.schermId);
-    else if (e.soort === 'dicht') sluitScherm(e.schermId);
-    else if (e.soort === 'allesDicht') while (vellen.length) verwijderVel(vellen[0]);
+    try {
+      const res = await fetch(url(pad), opties);
+      const tekst = await res.text();
+      let data;
+      try { data = JSON.parse(tekst); } catch { data = { fout: tekst }; } // een buitenstaander krijgt kale tekst
+      return { status: res.status, data: data ?? {} };
+    } catch (err) {
+      return err && err.name === 'TimeoutError' ? { status: 504, data: { fout: 'hapert' } } : { status: 0, data: {} };
+    }
   }
-}
 
-function teken(el, blocks, schermId) {
-  el.innerHTML = window.Blokken.blokkenNaarHtml(blocks, { ...ctx, schermId });
-}
+  // Tempel.api: zie het koppelvlak onderaan.
+  async function api(pad, opties = {}) {
+    const { status, data } = await haal(pad, opties);
+    zetOffline(status === 0);
+    if (status === 401 && pad.startsWith('api/')) uitgelogd();
+    const ok = status === 200;
+    return { ok, status, data, fout: ok ? null : fout(data.fout, status) };
+  }
 
-async function laadHome() {
-  const data = await api('/app/api/home');
-  if (!$('login').hidden) return; // 401: het inlogscherm staat er al
-  $('app').hidden = false;
-  if (!data) return;
-  laatsteHome = Date.now();
-  ctx = data.ctx || ctx;
-  zetTeller(data.ongelezen);
-  pasToe(data.effecten);
-}
+  // Voor de knoppen en vensters van de Home: de data bij 200, anders null (en de fout is getoond). Een 410 betekent een
+  // verlopen scherm: dat gaat dicht en de Home laadt opnieuw.
+  async function vraag(pad, body, schermId) {
+    const r = await api(pad, body === undefined ? {} : { body });
+    if (r.ok) return r.data;
+    if (r.status === 410) { sluitScherm(schermId); await laadHome(); return null; }
+    if (r.status !== 401) toast(r.fout);
+    return null;
+  }
 
-function zetTeller(n) {
-  $('teller').textContent = n > 99 ? '99+' : String(n);
-  $('teller').hidden = !n;
-}
+  // Tegen dubbeltikken: één verzoek tegelijk; knoppen staan dan uit (.bezig in app.css).
+  let bezig = false;
+  let lopend = Promise.resolve(); // de lopende actie uit doe(); sluitVel wacht erop
+  function doe(werk) {
+    if (bezig) return undefined;
+    bezig = true;
+    document.body.classList.add('bezig');
+    lopend = (async () => {
+      try { await werk(); } catch (err) {
+        console.error(err);
+        toast(FOUTEN.hapert);
+      } finally {
+        bezig = false;
+        document.body.classList.remove('bezig');
+      }
+    })();
+    return lopend;
+  }
 
-// ── Meldingen: kaart bovenaan tot hij wordt weggetikt; met schermId vervangt hij die kaart ──
-function meld(text, blocks, schermId) {
-  const lijst = $('meldingen');
-  const sleutel = schermId || (blocks ? '' : `tekst:${text}`); // dezelfde foutzin komt er maar één keer
-  const kaart = (sleutel && [...lijst.children].find((k) => k.dataset.sleutel === sleutel)) || document.createElement('section');
-  kaart.className = 'melding';
-  kaart.dataset.sleutel = sleutel;
-  kaart.innerHTML = '<button type="button" class="melding-weg" aria-label="Wegtikken">&times;</button><div class="melding-inhoud"></div>';
-  if (blocks) teken(kaart.lastChild, blocks, schermId || '');
-  else kaart.lastChild.innerHTML = window.Blokken.mrkdwnNaarHtml(text, ctx);
-  lijst.prepend(kaart);
-}
+  // ── Kleine meldingen ──
+  function toast(tekst) {
+    if (!tekst) return;
+    const lijst = $('toasts');
+    if ([...lijst.children].some((t) => t.textContent === tekst)) return;
+    const el = document.createElement('div');
+    el.className = 'toast';
+    el.setAttribute('role', 'status');
+    el.textContent = tekst;
+    lijst.append(el);
+    const weg = () => { el.classList.add('toast--weg'); setTimeout(() => el.remove(), 250); };
+    el.addEventListener('click', weg);
+    setTimeout(weg, Math.min(8000, 2500 + tekst.length * 45));
+  }
 
-// Een venster of een melding weg (effect 'dicht', of verlopen).
-function sluitScherm(schermId) {
-  if (!schermId) return;
-  const v = vellen.find((x) => x.schermId === schermId);
-  if (v) verwijderVel(v);
-  else [...$('meldingen').children].find((k) => k.dataset.sleutel === schermId)?.remove();
-}
+  function zetOffline(aan) {
+    $('offline').hidden = !aan;
+    document.body.classList.toggle('zonder-net', aan);
+  }
 
-// ── Vellen (vensters) ───────────────────────────────────────────────────────────
-function openVel(schermId, view) {
-  const v = { schermId, el: document.createElement('section') };
-  v.el.className = 'vel';
-  $('vellen').append(v.el);
-  vellen.push(v);
-  vulVel(v, view);
-  $('laag').hidden = false;
-  document.body.classList.add('vel-open');
-  return v.el;
-}
+  // ── Tellers: per tab, en kanaal plus postvak samen op het app-icoon ──
+  const tellers = { kanaal: 0, heiligdom: 0, postvak: 0, ik: 0 };
+  function zetTeller(tab, n) {
+    if (!Object.hasOwn(tellers, tab)) return;
+    const getal = Math.max(0, Math.floor(Number(n) || 0));
+    tellers[tab] = getal;
+    const knop = document.querySelector(`.tabknop[data-tab="${tab}"]`);
+    const el = knop.querySelector('.teller');
+    el.textContent = getal > 99 ? '99+' : String(getal);
+    el.hidden = !getal;
+    knop.setAttribute('aria-label', `${knop.querySelector('.tabknop-naam').textContent}${getal ? `, ${getal} nieuw` : ''}`);
+    const totaal = tellers.kanaal + tellers.postvak;
+    if ('setAppBadge' in navigator) (totaal ? navigator.setAppBadge(totaal) : navigator.clearAppBadge()).catch(() => {});
+  }
 
-// Kop zoals Slack: sluiten links, titel, versturen rechts (alleen als de view een submit heeft).
-function vulVel(v, view) {
-  v.view = view;
-  v.el.innerHTML = '<header class="vel-kop"><button type="button" class="vel-sluit"></button><h2></h2>'
-    + '<button type="button" class="vel-verstuur"></button></header><div class="vel-inhoud"></div>';
-  v.el.querySelector('.vel-sluit').textContent = (view.close && view.close.text) || 'Sluiten';
-  v.el.querySelector('h2').textContent = (view.title && view.title.text) || '';
-  const verstuur = v.el.querySelector('.vel-verstuur');
-  verstuur.textContent = (view.submit && view.submit.text) || '';
-  verstuur.hidden = !view.submit;
-  teken(v.el.querySelector('.vel-inhoud'), view.blocks, v.schermId || '');
-}
+  // ── Wie er is ──
+  let ik = null;
+  async function laadIk() {
+    const r = await api('api/ik');
+    if (r.ok) ik = r.data;
+    return r;
+  }
 
-function verwijderVel(v) {
-  v.el.remove();
-  vellen = vellen.filter((x) => x !== v);
-  $('laag').hidden = !vellen.length;
-  document.body.classList.toggle('vel-open', vellen.length > 0);
-}
+  // ── De Home (Het Heiligdom) en zijn kopie voor zonder netwerk ──
+  let ctx = { namen: {}, emoji: {} }; // uit de laatste Home: namen en werkruimte-emoji
+  let laatsteHome = 0;
 
-// Sluiten mag ook tijdens een lopende actie: het vel gaat hier meteen dicht. De server hoort het pas
-// als die actie klaar is (zij houdt het slot, tot 20 s), anders ging view_closed verloren (bijv. de
-// casino-Home). Een 409 kan dan nog door iets anders: nog drie keer, 700 ms ertussen (T7-i).
-// 401/410 zoals overal; andere fouten negeren we, het vel is hier al dicht.
-async function sluitVel(v) {
-  verwijderVel(v);
-  if (!v.schermId) return;
-  while (bezig) await lopend.catch(() => {});
-  await doe(async () => {
-    const body = { schermId: v.schermId };
-    let r = await haal('/app/api/venster/dicht', body);
-    for (let keer = 0; keer < 3 && r.status === 409; keer++) {
-      await new Promise((ok) => setTimeout(ok, 700));
-      r = await haal('/app/api/venster/dicht', body);
+  async function bewaarHome(data) {
+    if (!('caches' in window)) return;
+    const kopie = { userId: ik?.userId ?? null, ctx: data.ctx, effecten: (data.effecten || []).filter((e) => e.soort === 'home') };
+    try {
+      const c = await caches.open(I.homeCache);
+      await c.put(url(I.homeSleutel), new Response(JSON.stringify(kopie), { headers: { 'Content-Type': 'application/json' } }));
+    } catch { /* geen ruimte: dan maar zonder kopie */ }
+  }
+
+  async function leesHome() {
+    if (!('caches' in window) || !(await caches.has(I.homeCache))) return null;
+    try {
+      const r = await (await caches.open(I.homeCache)).match(url(I.homeSleutel));
+      const kopie = r ? await r.json() : null;
+      if (kopie && ik && kopie.userId !== ik.userId) { vergeetHome(); return null; } // van een ander lid
+      return kopie;
+    } catch { return null; }
+  }
+
+  function vergeetHome() {
+    if ('caches' in window) caches.delete(I.homeCache).catch(() => {});
+  }
+
+  async function laadHome() {
+    const r = await api('api/home');
+    if (r.ok) {
+      laatsteHome = Date.now();
+      ctx = r.data.ctx || ctx;
+      zetTeller('postvak', r.data.ongelezen);
+      pasToe(r.data.effecten);
+      bewaarHome(r.data);
+      return;
     }
-    if (![200, 401, 410].includes(r.status)) return;
-    const data = await verwerk(r, body);
+    if (r.status === 0) return toonBewaardeHome();
+    if (r.status !== 401) toast(r.fout);
+  }
+
+  // Zonder netwerk: wat er staat, blijft staan; anders de bewaarde kopie, met de balk "Geen verbinding".
+  async function toonBewaardeHome() {
+    if ($('home').childElementCount) return;
+    const kopie = await leesHome();
+    if (kopie) {
+      ctx = kopie.ctx || ctx;
+      pasToe(kopie.effecten);
+    } else {
+      $('home').innerHTML = leeg('Geen verbinding met de Tempel', 'Zodra het vet weer stroomt, verschijnt hier het Heiligdom.');
+    }
+  }
+
+  function misschienVerversen() {
+    if (document.hidden || $('tempel').hidden || N.huidigeTab() !== 'heiligdom' || vellen.length || bezig) return;
+    if (Date.now() - laatsteHome < I.homeVerversen) return;
+    doe(laadHome);
+  }
+
+  // ── Effecten ──
+  // De enige plek die effecten toepast, in de volgorde waarin de handlers ze maakten.
+  function pasToe(effecten) {
+    for (const e of effecten || []) {
+      if (e.soort === 'home') teken($('home'), e.view.blocks, 'home');
+      else if (e.soort === 'open' || e.soort === 'push') openVel(e.schermId, e.view);
+      else if (e.soort === 'update') { const v = vellen.find((x) => x.schermId === e.schermId); if (v) vulVel(v, e.view); }
+      else if (e.soort === 'melding') meld(e.text, e.blocks, e.schermId);
+      else if (e.soort === 'dicht') sluitScherm(e.schermId);
+      else if (e.soort === 'allesDicht') while (vellen.length) verwijderVel(vellen[0]);
+    }
+  }
+
+  function teken(el, blocks, schermId) {
+    el.innerHTML = window.Blokken.blokkenNaarHtml(blocks, { ...ctx, schermId });
+  }
+
+  const leeg = (titel, tekst) => `<div class="leeg perkament"><p class="leeg-titel">${esc(titel)}</p><p>${esc(tekst)}</p></div>`;
+
+  // ── Meldingen van de server: een kaart bovenaan tot hij wordt weggetikt; met schermId vervangt hij die kaart ──
+  function meld(text, blocks, schermId) {
+    const lijst = $('meldingen');
+    const sleutel = schermId || (blocks ? '' : `tekst:${text}`); // dezelfde zin komt er maar één keer
+    const kaart = (sleutel && [...lijst.children].find((k) => k.dataset.sleutel === sleutel)) || document.createElement('section');
+    kaart.className = 'melding';
+    kaart.dataset.sleutel = sleutel;
+    kaart.innerHTML = '<img class="godicoon" src="icoon-180.png" alt=""><div class="melding-inhoud"></div>'
+      + '<button type="button" class="melding-weg" aria-label="Wegtikken">&times;</button>';
+    const inhoud = kaart.querySelector('.melding-inhoud');
+    if (blocks) teken(inhoud, blocks, schermId || '');
+    else inhoud.innerHTML = window.Blokken.mrkdwnNaarHtml(text, ctx);
+    lijst.prepend(kaart);
+  }
+
+  // Een venster of een melding weg (effect 'dicht', of verlopen).
+  function sluitScherm(schermId) {
+    if (!schermId) return;
+    const v = vellen.find((x) => x.schermId === schermId);
+    if (v) verwijderVel(v);
+    else [...$('meldingen').children].find((k) => k.dataset.sleutel === schermId)?.remove();
+  }
+
+  // ── Vellen (vensters) ──
+  // Open vellen, onderste eerst: { schermId, el, view }; schermId null = een eigen vel (Tempel.toonVel).
+  let vellen = [];
+
+  function openVel(schermId, view) {
+    const v = { schermId, el: document.createElement('section') };
+    v.el.setAttribute('role', 'dialog');
+    v.el.setAttribute('aria-modal', 'true');
+    vellen.push(v);
+    vulVel(v, view);
+    N.toonVel(v.el, { opVeeg: () => sluitVel(v) });
+    return v;
+  }
+
+  // Kop zoals iOS: de greep, sluiten links, titel, versturen rechts (alleen als de view een submit heeft).
+  function vulVel(v, view) {
+    v.view = view;
+    v.el.innerHTML = '<header class="vel-kop"><div class="vel-greep" aria-hidden="true"></div><div class="vel-balk">'
+      + '<button type="button" class="vel-sluit"></button><h2 class="vel-titel"></h2><button type="button" class="vel-verstuur"></button>'
+      + '</div></header><div class="vel-inhoud"></div>';
+    v.el.querySelector('.vel-sluit').textContent = (view.close && view.close.text) || 'Sluiten';
+    v.el.querySelector('.vel-titel').textContent = view.titel || (view.title && (view.title.text ?? view.title)) || '';
+    const verstuur = v.el.querySelector('.vel-verstuur');
+    verstuur.textContent = (view.submit && view.submit.text) || '';
+    verstuur.hidden = !view.submit;
+    const inhoud = v.el.querySelector('.vel-inhoud');
+    if (view.inhoud instanceof Node) inhoud.append(view.inhoud);
+    else teken(inhoud, view.blocks, v.schermId || '');
+  }
+
+  function verwijderVel(v) {
+    vellen = vellen.filter((x) => x !== v);
+    N.weg(v.el);
+  }
+
+  // Sluiten mag ook tijdens een lopende actie: het vel gaat hier meteen dicht. De server hoort het pas als die actie
+  // klaar is (zij houdt het slot, tot 20 s), anders ging view_closed verloren (bijv. de casino-Home). Een 409 kan dan
+  // nog door iets anders: nog drie keer, 700 ms ertussen (T7-i). 401/410 zoals overal; andere fouten negeren we.
+  async function sluitVel(v) {
+    if (!v || !vellen.includes(v)) return;
+    verwijderVel(v);
+    if (!v.schermId) return;
+    while (bezig) await lopend.catch(() => {});
+    await doe(async () => {
+      const body = { schermId: v.schermId };
+      let r = await haal('api/venster/dicht', { body });
+      for (let keer = 0; keer < 3 && r.status === 409; keer++) {
+        await new Promise((ok) => { setTimeout(ok, 700); });
+        r = await haal('api/venster/dicht', { body });
+      }
+      if (r.status === 401) return uitgelogd();
+      if (r.status === 410) { await laadHome(); return undefined; }
+      if (r.status === 200) pasToe(r.data.effecten);
+      return undefined;
+    });
+  }
+
+  // Slack's view.state.values uit de invoervelden (name="<block_id>.<action_id>", geen data-actie).
+  function verzamelState(wortel) {
+    const state = {};
+    for (const el of wortel.querySelectorAll('[data-type]:not([data-actie])')) {
+      const type = el.dataset.type;
+      const naam = el.tagName === 'FIELDSET' ? el.querySelector('input')?.name : el.name;
+      if (!naam) continue;
+      const i = naam.indexOf('.');
+      let w;
+      if (el.tagName === 'FIELDSET') {
+        const aan = [...el.querySelectorAll('input:checked')].map((x) => ({ value: x.value }));
+        w = type === 'checkboxes' ? { selected_options: aan } : { selected_option: aan[0] || null };
+      } else if (type === 'users_select') w = { selected_user: el.value || null };
+      else if (el.multiple) w = { selected_options: [...el.selectedOptions].map((o) => ({ value: o.value })) };
+      else if (el.tagName === 'SELECT') w = { selected_option: el.value ? { value: el.value } : null };
+      else w = { value: el.value === '' ? null : el.value };
+      (state[naam.slice(0, i)] ||= {})[naam.slice(i + 1)] = { type, ...w };
+    }
+    return state;
+  }
+
+  // Slack laat een leeg verplicht veld niet door, en de handlers rekenen daarop.
+  const VERPLICHT = 'Dit veld eist de Kroket God ingevuld.';
+  function verplichtLeeg(view, state) {
+    const fouten = {};
+    for (const b of view.blocks || []) {
+      if (!b || b.type !== 'input' || b.optional || !b.element) continue;
+      const w = (state[b.block_id] || {})[b.element.action_id] || {};
+      const gevuld = (w.value != null && w.value.trim() !== '') || w.selected_option || w.selected_user || (w.selected_options && w.selected_options.length);
+      if (!gevuld) fouten[b.block_id] = VERPLICHT;
+    }
+    return fouten;
+  }
+
+  // Elke fout onder het veld van zijn block_id; zonder zo'n veld als toast.
+  function toonFouten(v, fouten) {
+    for (const [blockId, tekst] of Object.entries(fouten)) {
+      const veld = [...v.el.querySelectorAll('[name]')].find((x) => x.name.startsWith(`${blockId}.`));
+      const p = document.createElement('p');
+      p.className = 'kg-fout';
+      p.textContent = tekst;
+      if (veld) veld.closest('.kg-veld').append(p);
+      else toast(tekst);
+    }
+    v.el.querySelector('.kg-fout')?.scrollIntoView({ block: 'center', behavior: 'smooth' });
+  }
+
+  async function verstuur(v) {
+    v.el.querySelectorAll('.kg-fout').forEach((f) => f.remove());
+    const state = verzamelState(v.el.querySelector('.vel-inhoud'));
+    const leegVeld = verplichtLeeg(v.view, state);
+    if (Object.keys(leegVeld).length) return toonFouten(v, leegVeld);
+    const data = await vraag('api/venster', { schermId: v.schermId, state }, v.schermId);
+    if (!data) return undefined;
+    if (data.fouten) toonFouten(v, data.fouten);
+    pasToe(data.effecten);
+    return undefined;
+  }
+
+  // Een knop, keuzelijst of groep met data-actie; keuze is wat er gekozen is (Slack-vorm, alleen value).
+  async function actie(el, keuze) {
+    const wortel = el.closest('.vel-inhoud, .melding-inhoud, #home');
+    const state = wortel ? verzamelState(wortel) : {};
+    const body = { schermId: el.dataset.scherm, action: { ...JSON.parse(el.dataset.actie), ...keuze } };
+    if (Object.keys(state).length) body.state = state;
+    const data = await vraag('api/actie', body, body.schermId);
     if (data) pasToe(data.effecten);
-  });
-}
+  }
 
-// Slack's view.state.values uit de invoervelden (name="<block_id>.<action_id>", geen data-actie).
-function verzamelState(wortel) {
-  const state = {};
-  for (const el of wortel.querySelectorAll('[data-type]:not([data-actie])')) {
+  // ── Voor uw ogen alleen (het postvak) ──
+  const UUR = { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' };
+
+  async function laadPostvak() {
+    const r = await api('api/postvak');
+    if (!r.ok) { if (r.status !== 401) toast(r.fout); return; }
+    zetTeller('postvak', 0);
+    const doos = $('postvak');
+    const berichten = r.data.berichten || [];
+    if (!berichten.length) {
+      doos.innerHTML = leeg('De Kroket God zwijgt', 'Wat hij u alleen toevertrouwt, verschijnt hier. Nu is er niets.');
+      return;
+    }
+    doos.innerHTML = berichten.map((b) => {
+      const blocks = b.blocks || [{ type: 'section', text: { type: 'mrkdwn', text: b.text } }];
+      return `<article class="postvak-item perkament${b.gelezen ? '' : ' postvak-item--nieuw'}">`
+        + '<header class="postvak-kop"><img class="godicoon" src="icoon-180.png" alt=""><span class="postvak-van">De Kroket God</span>'
+        + `${b.gelezen ? '' : '<span class="nieuw">Nieuw</span>'}<time>${esc(new Date(b.tijd).toLocaleString('nl-NL', UUR))}</time></header>`
+        + `<div class="postvak-tekst">${window.Blokken.blokkenNaarHtml(blocks, { ...ctx, schermId: '' })}</div></article>`;
+    }).join('');
+    doos.querySelectorAll('[data-actie]').forEach((x) => { x.disabled = true; }); // alleen-lezen, zoals in fase 1
+  }
+
+  // ── Ik ──
+  const CHEVRON = '<svg class="rij-door" viewBox="0 0 8 14" aria-hidden="true"><path d="m1.5 1.5 5 5.5-5 5.5"/></svg>';
+  const SLEUTEL = '<svg class="rij-icoon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="8" cy="12" r="4"/><path d="M12 12h9M18 12v3M21 12v2"/></svg>';
+  const initialen = (naam) => String(naam).trim().split(/\s+/).map((w) => w[0]).join('').slice(0, 2).toUpperCase() || '?';
+  const datum = (t) => new Date(t).toLocaleDateString('nl-NL', { day: 'numeric', month: 'long', year: 'numeric' });
+
+  function tekenIk() {
+    const doos = $('ik');
+    if (!ik) { doos.innerHTML = leeg('Geen verbinding met de Tempel', 'Zodra het vet weer stroomt, staat hier wie u bent.'); return; }
+    const naam = ik.naam || 'Gelovige';
+    const sleutels = ik.passkeys.length
+      ? ik.passkeys.map((k) => `<li><div class="rij">${SLEUTEL}<span class="rij-tekst"><span>${esc(k.toestel)}</span>`
+        + `<small>Gesmeed op ${esc(datum(k.gemaakt))}</small></span></div></li>`).join('')
+      : '<li><div class="rij rij--dim">Nog geen sleutel op uw naam.</div></li>';
+    const ontkoppel = ik.slackGekoppeld && ik.stand === 'slack';
+    doos.innerHTML = `<div class="profiel"><span class="paneerbal paneerbal--groot" aria-hidden="true">${esc(initialen(naam))}</span>`
+      + `<div><p class="profiel-naam">${esc(naam)}</p><p class="profiel-sub">Lid van het Heilig Genootschap${ik.stand === 'slack' ? ', ook in Slack' : ''}</p></div></div>`
+      + '<h3 class="groep-kop">Uw sleutels</h3>'
+      + `<ul class="groep">${sleutels}`
+      + '<li><button type="button" class="rij rij--knop" data-doe="sleutel-erbij">Sleutel toevoegen</button></li>'
+      + '<li><button type="button" class="rij rij--knop" data-doe="link">Link voor een ander toestel</button></li></ul>'
+      + '<p class="groep-voet">Met een sleutel opent de Tempel met Face ID of uw vingerafdruk. Een link werkt zeven dagen, en maar één keer.</p>'
+      + '<ul class="groep">'
+      + `<li><button type="button" class="rij rij--door" data-doe="meldingen"><span class="rij-tekst">Meldingen</span>${CHEVRON}</button></li>`
+      + (window.Installeren.losstaand() ? ''
+        : `<li><button type="button" class="rij rij--door" data-doe="installeren"><span class="rij-tekst">Zet De Tempel op uw beginscherm</span>${CHEVRON}</button></li>`)
+      + '</ul>'
+      + '<ul class="groep">'
+      + '<li><button type="button" class="rij rij--knop rij--midden" data-doe="uitloggen">Uitloggen</button></li>'
+      + (ontkoppel ? '<li><button type="button" class="rij rij--knop rij--midden rij--gevaar" data-doe="ontkoppel">Ontkoppel Slack</button></li>' : '')
+      + '</ul>';
+  }
+
+  // Alleen opnieuw tekenen als er iets veranderde: anders verdwijnt de knop onder een vinger die net tikt.
+  async function verversIk() {
+    const voor = JSON.stringify(ik);
+    const r = await laadIk();
+    if (r.ok && JSON.stringify(ik) !== voor) tekenIk();
+    else if (r.status !== 401) toast(r.fout);
+  }
+
+  async function sleutelErbij() {
+    if (await window.Aanmelden.sleutelErbij()) await verversIk();
+  }
+
+  // Een link voor een tweede toestel: in een vel, met kopiëren en het deelmenu van het toestel.
+  async function maakLink() {
+    const r = await api('api/uitnodiging', { body: {} });
+    if (!r.ok) { if (r.status !== 401) toast(r.fout); return; }
+    const { link } = r.data;
+    const inhoud = document.createElement('div');
+    inhoud.className = 'linkvel';
+    inhoud.innerHTML = '<p>Open deze link op uw andere toestel en smeed daar een sleutel. Hij werkt zeven dagen, en maar één keer.</p>'
+      + '<p class="linkvel-waarschuwing">Geef hem aan niemand: wie hem heeft, komt binnen in uw naam.</p>'
+      + '<p class="linkvel-link selecteerbaar"></p><div class="knoppen">'
+      + '<button type="button" class="knop knop--breed" data-link="kopieer">Kopieer</button>'
+      + (navigator.share ? '<button type="button" class="knop knop--hoofd knop--breed" data-link="deel">Deel</button>' : '')
+      + '</div>';
+    inhoud.querySelector('.linkvel-link').textContent = link;
+    inhoud.addEventListener('click', async (ev) => {
+      const k = ev.target.closest('[data-link]');
+      if (!k) return;
+      if (k.dataset.link === 'deel') {
+        try { await navigator.share({ title: 'De Tempel', text: 'Uw sleutel voor De Tempel', url: link }); } catch { /* afgebroken */ }
+        return;
+      }
+      try { await navigator.clipboard.writeText(link); toast('Gekopieerd. Bewaar hem goed.'); }
+      catch {
+        getSelection().selectAllChildren(inhoud.querySelector('.linkvel-link'));
+        toast('Kopiëren lukte niet. De link is geselecteerd: kopieer hem zelf.');
+      }
+    });
+    toonVel({ titel: 'Ander toestel', inhoud });
+  }
+
+  function duwMeldingen() {
+    const inhoud = document.createElement('div');
+    inhoud.id = 'meldingen-instellingen';
+    inhoud.className = 'inhoud';
+    inhoud.innerHTML = leeg('Meldingen komen nog', 'Spoedig kan de Kroket God u roepen, ook als de Tempel dicht is. Op de iPhone kan dat pas als De Tempel op uw beginscherm staat.');
+    duw({ titel: 'Meldingen', inhoud });
+  }
+
+  function duwInstalleren() {
+    const inhoud = document.createElement('div');
+    inhoud.className = 'inhoud';
+    inhoud.append(window.Installeren.hulp());
+    duw({ titel: 'Op uw beginscherm', inhoud });
+  }
+
+  // De installatiekaart bovenaan het Heiligdom: alleen in de browser van een telefoon, en na "Later" een poos niet.
+  const INSTALLKAART = 'kg_installkaart';
+  function tekenInstallkaart() {
+    const plek = $('installkaart');
+    const t = window.Installeren.toestel();
+    const rust = Date.now() - Number(localStorage.getItem(INSTALLKAART) || 0) < I.installKaartRust;
+    plek.hidden = t === 'app' || t === 'anders' || rust;
+    if (plek.hidden) return;
+    plek.innerHTML = '<div class="installkaart perkament"><img class="installkaart-icoon" src="icoon-180.png" alt="">'
+      + '<div class="installkaart-tekst"><strong>Zet De Tempel op uw beginscherm</strong>'
+      + '<span>Dan opent hij als een echte app, op volle grootte en met Face ID.</span></div>'
+      + '<div class="installkaart-knoppen"><button type="button" class="knop knop--klein" data-doe="install-later">Later</button>'
+      + `<button type="button" class="knop knop--hoofd knop--klein" data-doe="install-hoe">${window.Installeren.kanInstalleren() ? 'Installeer' : 'Toon hoe'}</button></div></div>`;
+  }
+
+  async function installHoe() {
+    if (window.Installeren.kanInstalleren()) {
+      if (await window.Installeren.installeer()) $('installkaart').hidden = true;
+      return;
+    }
+    toonVel({ titel: 'Op uw beginscherm', inhoud: window.Installeren.hulp() });
+  }
+
+  // ── Uitloggen en ontkoppelen ──
+  const ONTKOPPEL_VRAAG = 'Ontkoppel Slack op al uw toestellen? De Kroket God vergeet uw Slack-sleutel; daarna logt u opnieuw in.';
+
+  async function uitgaan(pad) {
+    const r = await api(pad, { body: {} });
+    if (r.ok) uitgelogd();
+    else if (r.status !== 401) toast(r.fout);
+  }
+
+  // Na uitloggen, ontkoppelen of een 401: niets van dit lid blijft achter op het toestel.
+  function uitgelogd() {
+    vergeetHome();
+    sluitStroom();
+    ik = null;
+    laatsteHome = 0;
+    for (const t of Object.keys(tellers)) zetTeller(t, 0);
+    $('home').innerHTML = '';
+    $('postvak').innerHTML = '';
+    $('ik').innerHTML = '';
+    $('meldingen').innerHTML = '';
+    while (vellen.length) verwijderVel(vellen[0]);
+    for (const t of document.querySelectorAll('.tab')) N.naarBegin(t.dataset.tab);
+    window.Aanmelden.toon();
+  }
+
+  // ── De live stroom ──
+  // `postvak` zet de teller (en laadt het postvak opnieuw als het in beeld is); `kanaal` en elke (her)verbinding gaan
+  // als document-gebeurtenis door naar Het Kanaal (Taak 11). Op de achtergrond gaat hij dicht.
+  let stroom = null;
+  const lees = (ev) => { try { return JSON.parse(ev.data); } catch { return null; } };
+  function openStroom() {
+    if (stroom || !window.EventSource || document.hidden || $('tempel').hidden || !ik) return;
+    stroom = new EventSource(url(I.stroom), { withCredentials: !!I.server });
+    stroom.addEventListener('open', () => {
+      zetOffline(false);
+      document.dispatchEvent(new Event('tempel:verbonden'));
+    });
+    stroom.addEventListener('postvak', (ev) => {
+      const d = lees(ev);
+      if (!d) return;
+      zetTeller('postvak', d.ongelezen);
+      if (d.ongelezen && N.huidigeTab() === 'postvak' && !document.hidden) laadPostvak();
+    });
+    stroom.addEventListener('kanaal', (ev) => document.dispatchEvent(new CustomEvent('tempel:kanaal', { detail: lees(ev) })));
+    stroom.addEventListener('error', () => {
+      if (stroom && stroom.readyState === EventSource.CLOSED) stroom = null; // bijv. een 401; de volgende keer opnieuw
+    });
+  }
+  function sluitStroom() {
+    if (stroom) stroom.close();
+    stroom = null;
+  }
+
+  // ── De schil ──
+  function toonTempel() {
+    const wissel = () => { $('aanmelden').hidden = true; $('tempel').hidden = false; };
+    if (!$('aanmelden').hidden) N.metOvergang(wissel);
+    else wissel();
+  }
+
+  function bijTab(tab) {
+    localStorage.setItem('kg_tab', tab);
+    if (tab === 'postvak') laadPostvak();
+    else if (tab === 'ik') { tekenIk(); verversIk(); }
+    else if (tab === 'heiligdom') misschienVerversen();
+  }
+
+  // Binnen: wie er is, de schil, de Home en de stroom. Zonder sessie het inlogscherm; zonder netwerk de bewaarde Home.
+  async function binnen() {
+    const r = await laadIk();
+    if (r.status === 401) return;
+    if (r.status === 403) { window.Aanmelden.toon(r.fout); return; } // buitenstaander, of de poort is dicht
+    toonTempel();
+    if (!r.ok && r.status !== 0) toast(r.fout);
+    tekenInstallkaart();
+    N.kiesTab(localStorage.getItem('kg_tab') || 'heiligdom');
+    await doe(laadHome);
+    openStroom();
+    if (ik) window.Aanmelden.misschienFaceIdVragen(ik);
+  }
+
+  // ── Tikken ──
+  const DOE = {
+    terug: () => N.terug(),
+    'sleutel-erbij': () => doe(sleutelErbij),
+    link: () => doe(maakLink),
+    meldingen: duwMeldingen,
+    installeren: duwInstalleren,
+    installeer: () => window.Installeren.installeer(),
+    'install-hoe': () => installHoe(),
+    'install-later': () => { localStorage.setItem(INSTALLKAART, String(Date.now())); $('installkaart').hidden = true; },
+    uitloggen: () => doe(() => uitgaan('api/uitloggen')),
+    ontkoppel: () => { if (confirm(ONTKOPPEL_VRAAG)) doe(() => uitgaan('api/ontkoppel')); },
+  };
+
+  document.addEventListener('click', (ev) => {
+    const t = ev.target.closest('button');
+    if (!t || t.disabled || t.closest('#aanmelden')) return;
+    if (t.classList.contains('tabknop')) { N.kiesTab(t.dataset.tab); return; }
+    if (t.dataset.doe && Object.hasOwn(DOE, t.dataset.doe)) { DOE[t.dataset.doe](t); return; }
+    const v = vellen.find((x) => x.el.contains(t));
+    if (t.classList.contains('vel-sluit')) sluitVel(v);
+    else if (t.classList.contains('vel-verstuur')) doe(() => verstuur(v));
+    else if (t.classList.contains('melding-weg')) t.closest('.melding').remove();
+    else if (t.dataset.actie && t.dataset.scherm) {
+      if (t.dataset.bevestig && !confirm(t.dataset.bevestig)) return;
+      doe(() => actie(t, {}));
+    }
+  });
+
+  // Keuzelijsten en groepen in een actions-blok: meteen versturen, zoals in Slack.
+  document.addEventListener('change', (ev) => {
+    const el = ev.target.closest('[data-actie]');
+    if (!el || !el.dataset.scherm) return;
     const type = el.dataset.type;
-    const naam = el.tagName === 'FIELDSET' ? el.querySelector('input')?.name : el.name;
-    if (!naam) continue;
-    const i = naam.indexOf('.');
-    let w;
+    let keuze;
     if (el.tagName === 'FIELDSET') {
       const aan = [...el.querySelectorAll('input:checked')].map((x) => ({ value: x.value }));
-      w = type === 'checkboxes' ? { selected_options: aan } : { selected_option: aan[0] || null };
-    } else if (type === 'users_select') w = { selected_user: el.value || null };
-    else if (el.multiple) w = { selected_options: [...el.selectedOptions].map((o) => ({ value: o.value })) };
-    else if (el.tagName === 'SELECT') w = { selected_option: el.value ? { value: el.value } : null };
-    else w = { value: el.value === '' ? null : el.value };
-    (state[naam.slice(0, i)] ||= {})[naam.slice(i + 1)] = { type, ...w };
-  }
-  return state;
-}
-
-// Slack laat een leeg verplicht veld niet door, en de handlers rekenen daarop.
-function verplichtLeeg(view, state) {
-  const fouten = {};
-  for (const b of view.blocks || []) {
-    if (!b || b.type !== 'input' || b.optional || !b.element) continue;
-    const w = (state[b.block_id] || {})[b.element.action_id] || {};
-    const gevuld = (w.value != null && w.value.trim() !== '') || w.selected_option || w.selected_user || (w.selected_options && w.selected_options.length);
-    if (!gevuld) fouten[b.block_id] = VERPLICHT;
-  }
-  return fouten;
-}
-
-// Elke fout onder het veld van zijn block_id; zonder zo'n veld als melding.
-function toonFouten(v, fouten) {
-  for (const [blockId, tekst] of Object.entries(fouten)) {
-    const veld = [...v.el.querySelectorAll('[name]')].find((x) => x.name.startsWith(`${blockId}.`));
-    const p = document.createElement('p');
-    p.className = 'kg-fout';
-    p.textContent = tekst;
-    if (veld) veld.closest('.kg-veld').append(p);
-    else meld(tekst);
-  }
-  v.el.querySelector('.kg-fout')?.scrollIntoView({ block: 'center', behavior: 'smooth' });
-}
-
-async function verstuur(v) {
-  v.el.querySelectorAll('.kg-fout').forEach((f) => f.remove());
-  const state = verzamelState(v.el.querySelector('.vel-inhoud'));
-  const leeg = verplichtLeeg(v.view, state);
-  if (Object.keys(leeg).length) return toonFouten(v, leeg);
-  const data = await api('/app/api/venster', { schermId: v.schermId, state });
-  if (!data) return;
-  if (data.fouten) toonFouten(v, data.fouten);
-  pasToe(data.effecten);
-}
-
-// Een knop, keuzelijst of groep met data-actie; keuze is wat er gekozen is (Slack-vorm, alleen value).
-async function actie(el, keuze) {
-  const wortel = el.closest('.vel-inhoud, .melding-inhoud, #home');
-  const state = wortel ? verzamelState(wortel) : {};
-  const body = { schermId: el.dataset.scherm, action: { ...JSON.parse(el.dataset.actie), ...keuze } };
-  if (Object.keys(state).length) body.state = state;
-  const data = await api('/app/api/actie', body);
-  if (data) pasToe(data.effecten);
-}
-
-// ── Postvak en menu: eigen vellen, zonder server-scherm ──────────────────────────
-const UUR = { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' };
-
-async function openPostvak() {
-  const data = await api('/app/api/postvak');
-  if (!data) return;
-  zetTeller(0);
-  const blocks = data.berichten.flatMap((b) => [
-    { type: 'context', elements: [{ type: 'mrkdwn', text: `${b.gelezen ? '' : '*Nieuw* · '}${new Date(b.tijd).toLocaleString('nl-NL', UUR)}` }] },
-    ...(b.blocks || [{ type: 'section', text: { type: 'mrkdwn', text: b.text } }]),
-    { type: 'divider' },
-  ]);
-  const el = openVel(null, {
-    title: { text: 'Voor uw ogen alleen' },
-    blocks: blocks.length ? blocks : [{ type: 'section', text: { type: 'plain_text', text: 'Geen berichten. De Kroket God zwijgt.' } }],
+      keuze = type === 'checkboxes' ? { selected_options: aan } : { selected_option: aan[0] };
+    } else if (type === 'users_select') keuze = { selected_user: el.value };
+    else if (el.multiple) keuze = { selected_options: [...el.selectedOptions].map((o) => ({ value: o.value })) };
+    else if (el.value) keuze = { selected_option: { value: el.value } };
+    else return; // de lege plaatshouder
+    doe(() => actie(el, keuze));
   });
-  el.querySelectorAll('[data-actie]').forEach((x) => { x.disabled = true; }); // alleen-lezen: geen scherm om op te tikken
-}
 
-function openMenu() {
-  const el = openVel(null, { title: { text: 'Menu' } });
-  el.querySelector('.vel-inhoud').innerHTML = '<div class="menu">'
-    + '<button type="button" class="kg-knop" data-menu="uitloggen">Uitloggen op dit toestel</button>'
-    + '<button type="button" class="kg-knop kg-knop--danger" data-menu="ontkoppel">Ontkoppel Slack op alle toestellen</button></div>';
-}
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) { sluitStroom(); return; }
+    openStroom();
+    misschienVerversen();
+  });
+  setInterval(misschienVerversen, 60_000);
+  addEventListener('online', () => { if (!$('tempel').hidden && !$('offline').hidden) binnen(); });
+  document.addEventListener('tempel:binnen', () => binnen());
+  document.addEventListener('tempel:installeerbaar', tekenInstallkaart);
+  document.addEventListener('tempel:geinstalleerd', () => { $('installkaart').hidden = true; });
 
-const ONTKOPPEL_VRAAG = 'Ontkoppel Slack op al uw toestellen? De Kroket God vergeet uw sleutel; daarna logt u opnieuw in.';
-
-async function uitgaan(pad) {
-  if (await api(pad, {})) toonLogin();
-}
-
-// ── Inloggen ────────────────────────────────────────────────────────────────────
-const POGING = 'kg_poging'; // { id, url, tijd } in localStorage; niet geheim (het geheim zit in een HttpOnly-cookie)
-
-function toonLogin() {
-  poging = null;
-  $('app').hidden = true;
-  $('login').hidden = false;
-  $('login-wacht').hidden = true;
-  $('code-form').hidden = true;
-  $('login-fout').hidden = true;
-  $('home').innerHTML = '';
-  $('meldingen').innerHTML = '';
-  while (vellen.length) verwijderVel(vellen[0]);
-  // iOS laadt een beginscherm-app soms opnieuw terwijl het lid in Safari inlogt: dan peilen we gewoon verder.
-  let p = null;
-  try { p = JSON.parse(localStorage.getItem(POGING)); } catch { /* kapot: opnieuw beginnen */ }
-  if (p && Date.now() - p.tijd < 10 * 60_000) wachtOp(p);
-}
-
-function stopPoging() {
-  poging = null;
-  localStorage.removeItem(POGING);
-}
-
-function loginFout(tekst, opnieuw) {
-  if (opnieuw) { stopPoging(); $('login-wacht').hidden = true; $('code-form').hidden = true; }
-  $('login-fout').textContent = tekst;
-  $('login-fout').hidden = false;
-}
-
-// Slack opent in Safari (of een los venster); deze app vraagt intussen elke 2 s of de poging klaar is.
-async function startLogin() {
-  $('login-fout').hidden = true;
-  const { status, data } = await haal('/app/oauth/start', {});
-  if (status !== 200) return loginFout(status === 429 ? 'Te veel pogingen. Wacht een uur, gelovige.' : 'De poort naar Slack klemt. Probeer het zo nog eens.');
-  wachtOp({ id: data.poging, url: data.url, tijd: Date.now() });
-  window.open(data.url, '_blank');
-}
-
-function wachtOp(p) {
-  poging = p.id;
-  localStorage.setItem(POGING, JSON.stringify(p));
-  $('login-link').href = p.url; // houdt iOS het venster tegen, dan tikt het lid hier zelf
-  $('login-wacht').hidden = false;
-  $('code-form').hidden = true;
-  peil(p.id);
-}
-
-async function peil(id) {
-  if (id !== poging) return; // een nieuwere poging peilt zelf
-  const { status, data } = await haal(`/app/oauth/status?poging=${encodeURIComponent(id)}`);
-  if (id !== poging) return;
-  if (data.status === 'klaar') return ingelogd();
-  if (data.status === 'code') { // de callback landde buiten deze app: het lid tikt de code over
-    $('login-wacht').hidden = true;
-    $('code-form').hidden = false;
-    $('code').focus();
-    return;
+  // Het toetsenbord: --toetsenbord is zijn hoogte, zodat vellen (en straks het invoerveld van Het Kanaal) erboven blijven.
+  if (window.visualViewport) {
+    const vv = window.visualViewport;
+    const meet = () => document.documentElement.style.setProperty('--toetsenbord', `${Math.max(0, Math.round(innerHeight - vv.height - vv.offsetTop))}px`);
+    vv.addEventListener('resize', meet);
+    vv.addEventListener('scroll', meet);
   }
-  if (status === 200 && data.status === 'onbekend') return loginFout('Deze inlogpoging is verlopen. Begin opnieuw.', true);
-  setTimeout(() => peil(id), 2000);
-}
 
-async function stuurCode() {
-  const { status, data } = await haal('/app/oauth/code', { poging, code: $('code').value });
-  if (data.status === 'klaar') return ingelogd();
-  if (data.status === 'fout') return loginFout(`Die code klopt niet. Nog ${data.over} ${data.over === 1 ? 'poging' : 'pogingen'}.`);
-  if (status === 200) return loginFout('Deze inlogpoging is verlopen. Begin opnieuw.', true);
-  return loginFout(status === 0 ? GEEN_VERBINDING : HAPERT);
-}
-
-async function ingelogd() {
-  stopPoging();
-  $('login').hidden = true;
-  $('code').value = '';
-  await laadHome();
-}
-
-// ── Verversen: trek omlaag, de knop, of vanzelf; nooit op de achtergrond of met een vel open ──
-function misschienVerversen() {
-  if (document.hidden || $('app').hidden || vellen.length || bezig || Date.now() - laatsteHome < 50_000) return;
-  doe(laadHome);
-}
-
-let trekVan = null;
-addEventListener('touchstart', (ev) => { trekVan = !vellen.length && scrollY <= 0 ? ev.touches[0].clientY : null; }, { passive: true });
-addEventListener('touchend', (ev) => {
-  if (trekVan !== null && ev.changedTouches[0].clientY - trekVan > 80 && !$('app').hidden) doe(laadHome);
-  trekVan = null;
-}, { passive: true });
-document.addEventListener('visibilitychange', misschienVerversen);
-setInterval(misschienVerversen, 60_000);
-
-// ── Tikken ──────────────────────────────────────────────────────────────────────
-document.addEventListener('click', (ev) => {
-  const t = ev.target.closest('button');
-  if (!t || t.disabled) return;
-  const v = vellen.find((x) => x.el.contains(t));
-  if (t.id === 'login-knop') doe(startLogin);
-  else if (t.id === 'ververs') doe(laadHome);
-  else if (t.id === 'postvak-knop') doe(openPostvak);
-  else if (t.id === 'menu-knop') openMenu();
-  else if (t.classList.contains('vel-sluit')) sluitVel(v);
-  else if (t.classList.contains('vel-verstuur')) doe(() => verstuur(v));
-  else if (t.classList.contains('melding-weg')) t.closest('.melding').remove();
-  else if (t.dataset.menu === 'uitloggen') doe(() => uitgaan('/app/api/uitloggen'));
-  else if (t.dataset.menu === 'ontkoppel') { if (confirm(ONTKOPPEL_VRAAG)) doe(() => uitgaan('/app/api/ontkoppel')); }
-  else if (t.dataset.actie && t.dataset.scherm) {
-    if (t.dataset.bevestig && !confirm(t.dataset.bevestig)) return;
-    doe(() => actie(t, {}));
+  // ── window.Tempel: het koppelvlak voor de andere schermen (Taak 11, Het Kanaal) ──
+  //   Tempel.api(pad, { method, body, koppen }) → Promise<{ ok, status, data, fout }>
+  //       pad is relatief aan de app-map, bv. 'api/kanaal/berichten?voor=…'. body: een object gaat als JSON (en maakt
+  //       er een POST van), een Blob/ArrayBuffer/Uint8Array gaat zoals hij is. ok is status 200; anders is fout de zin
+  //       van de Kroket God bij data.fout (Tempel.fout). Status 0 = geen netwerk: dan staat de balk "Geen verbinding
+  //       met de Tempel" er. Een 401 op api/* toont het inlogscherm en wist de bewaarde Home. De aanroeper toont zelf
+  //       een fout (bv. met Tempel.toast(r.fout)).
+  //   Tempel.fout(code, status?) → tekst: de enige vertaling van een foutcode (van de server, of een eigen zoals
+  //       'geen_verbinding') naar de stem van de Kroket God. Een hele zin van de server blijft zoals hij is.
+  //   Tempel.toonVel(view) → { el, inhoud, sluit() }: een vel van onderen. view: { titel, inhoud: Node } of de
+  //       Slack-vorm { title: { text }, blocks } (via blokken.js). Omlaag vegen, op de laag tikken of Sluiten sluit hem.
+  //   Tempel.duw({ titel, inhoud: Node, opTerug? }) → het scherm (element), van rechts in de huidige tab, met een
+  //       terugknop en terugvegen vanaf de linkerrand. Tempel.terug() haalt het bovenste scherm weer weg.
+  //   Tempel.toast(tekst): een korte melding onderaan, die vanzelf verdwijnt (of weggetikt wordt).
+  //   Tempel.zetTeller(tab, n): het rode getal op een tab ('kanaal', 'heiligdom', 'postvak', 'ik'); kanaal plus
+  //       postvak samen staat ook op het app-icoon (setAppBadge).
+  //   Tempel.ik: het laatste antwoord van api/ik ({ userId, naam, passkeys, stand, slackGekoppeld }), of null.
+  // Verder: #kanaal is de container van Het Kanaal, en de live stroom komt als document-gebeurtenissen binnen:
+  // 'tempel:kanaal' (detail: { volg }) en 'tempel:verbonden' (na elk (her)verbinden: haal op wat er sindsdien is).
+  function toonVel(view = {}) {
+    const v = openVel(null, view);
+    return { el: v.el, inhoud: v.el.querySelector('.vel-inhoud'), sluit: () => sluitVel(v) };
   }
-});
+  const duw = (scherm) => N.duw(scherm);
 
-// Keuzelijsten en groepen in een actions-blok: meteen versturen, zoals in Slack.
-document.addEventListener('change', (ev) => {
-  const el = ev.target.closest('[data-actie]');
-  if (!el || !el.dataset.scherm) return;
-  const type = el.dataset.type;
-  let keuze;
-  if (el.tagName === 'FIELDSET') {
-    const aan = [...el.querySelectorAll('input:checked')].map((x) => ({ value: x.value }));
-    keuze = type === 'checkboxes' ? { selected_options: aan } : { selected_option: aan[0] };
-  } else if (type === 'users_select') keuze = { selected_user: el.value };
-  else if (el.multiple) keuze = { selected_options: [...el.selectedOptions].map((o) => ({ value: o.value })) };
-  else if (el.value) keuze = { selected_option: { value: el.value } };
-  else return; // de lege plaatshouder
-  doe(() => actie(el, keuze));
-});
+  window.Tempel = Object.freeze({
+    api, fout, toonVel, duw, terug: () => N.terug(), toast, zetTeller,
+    get ik() { return ik; },
+  });
 
-$('code-form').addEventListener('submit', (ev) => { ev.preventDefault(); doe(stuurCode); });
-
-doe(laadHome);
+  // ── Start ──
+  // Deferred scripts draaien vóór DOMContentLoaded, dus dan staan Aanmelden en de rest er allemaal.
+  document.addEventListener('DOMContentLoaded', () => {
+    if ('serviceWorker' in navigator && !I.server) navigator.serviceWorker.register(I.serviceWorker, { scope: './' }).catch(() => {});
+    N.init({ opTab: bijTab });
+    for (const [tab, ververs] of [['heiligdom', () => doe(laadHome)], ['postvak', laadPostvak]]) {
+      N.trekOmTeVerversen(document.querySelector(`.tab[data-tab="${tab}"] .scherm`), () => ververs() || Promise.resolve());
+    }
+    if (/\/welkom$/.test(location.pathname)) {
+      const geheim = location.hash.slice(1);
+      history.replaceState(null, '', location.pathname); // het geheim meteen uit de adresbalk en de geschiedenis
+      window.Aanmelden.welkom(geheim);
+      return;
+    }
+    binnen();
+  });
+}());
