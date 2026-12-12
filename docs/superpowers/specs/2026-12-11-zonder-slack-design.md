@@ -75,7 +75,7 @@ Uit het onderzoek van de live code (branch `emoji-live`, `index.js` 24.105 regel
 - `slackLimiter` (Bottleneck, `minTime` 1200, `maxConcurrent` 1) zet bijna alle Slack-aanroepen achter elkaar.
 - **Het rooktest-harnas** (`scripts/rooktest/harnas.js`) draait de echte `index.js` al met een nep-Slack. Het idee werkt dus.
 - **Fase 1** (branch `iphone-app`, 994 tests groen) heeft:
-  - app-server op 3002 achter Tailscale Funnel
+  - app-server op 3002, toen gepland achter Tailscale Funnel; nu achter een Cloudflare Tunnel (§13)
   - Slack-login
   - nep-client en register voor `app.action`/`app.view`
   - controle op getoonde acties
@@ -204,7 +204,7 @@ Dit alles loopt via `slackLimiter`, zodat het niet botst met het gewone verkeer.
 | `conversations.setTopic` / `kick` / `pins.add` | Naar `meta.json`. `already_pinned` werkt zoals in Slack. Na een kick is het lid buitenstaander. |
 | `files.uploadV2` | Het bestand komt in de opslag, met een bericht met `initial_comment`. Antwoord in de vorm die de bot uitpakt (`files[0].files[0]`). |
 | `files.info` | Met `url_private(_download)` naar een interne route op 127.0.0.1:3002 met een procesgeheim. |
-| `emoji.list` | De emojikluis, met interne URL's (`http://127.0.0.1:3002/app/emoji/<naam>`). De gokkast haalt emoji-plaatjes binnen de container op, en via de Funnel zou dat naar buiten en weer terug gaan. De app herschrijft zulke URL's naar `/app/emoji/<naam>`. |
+| `emoji.list` | De emojikluis, met interne URL's (`http://127.0.0.1:3002/app/emoji/<naam>`). De gokkast haalt emoji-plaatjes binnen de container op, en via de tunnel zou dat naar buiten en weer terug gaan. De app herschrijft zulke URL's naar `/app/emoji/<naam>`. |
 | `users.info` | Uit `members.json` of de uitnodiging. Anders `user_not_found`. |
 | `auth.test` | `{ok, user_id: botUserId, bot_id}`, met lege scopes. Het gastvenster biedt dan geen upload aan, en de app kan dat veld toch niet tonen. |
 | `views.publish` | Doet niets en geeft `ok`, want de app bouwt de Home zelf. `views.open`/`push`/`update` buiten een app-tik geven `expired_trigger_id`. Binnen een tik vangt de nep-client uit fase 1 ze op, zoals nu. |
@@ -407,6 +407,29 @@ Daarbovenop:
   - ephemeral-args die laat veranderen
   - `respond()` in actiehandlers
 
+### 13. Bereikbaar via een Cloudflare Tunnel
+
+Besluit van de eigenaar (11 dec): De Tempel draait op jsprsuperserver in hetzelfde proces als de bot (poort 3002). Telefoons bereiken hem via een Cloudflare Tunnel op een eigen (sub)domein, bijvoorbeeld `tempel.<domein>`. Dit vervangt Tailscale Funnel uit fase 1.
+
+- **`cloudflared` is een container in `compose.yml`**, naast de bot en de waakhond:
+  - een vaste image-versie
+  - `tunnel --no-autoupdate run`
+  - `TUNNEL_TOKEN` uit `~/docker/kroketgod/.env` (nooit in git)
+  - `restart: unless-stopped`
+  - het compose-profiel `tempel`, zodat hij pas start als de eigenaar dat profiel in die `.env` aanzet. Zonder token draait er dus geen container die steeds opnieuw opstart.
+
+  De tunnel stuurt de hostnaam over het compose-netwerk naar `http://kroketgod:3002`.
+- **Poort 3002 blijft op de host aan `127.0.0.1`.** Alleen `cloudflared` en de host zelf bereiken de app-server. Het dashboard (3001) gaat niet door de tunnel en blijft alleen via Tailscale bereikbaar.
+- **`APP_BASIS_URL` is `https://tempel.<domein>`.** De RP-ID van de passkeys is die hostnaam. Het domein kiezen we bij de deploy, want de code hangt er verder niet van af.
+- **Het IP van de bezoeker** komt uit `CF-Connecting-IP`. Cloudflare zet die header zelf en overschrijft wat de bezoeker stuurt. Ontbreekt hij, dan het laatste adres in `X-Forwarded-For`, en anders het socketadres. Dat is veilig omdat alleen `cloudflared` de poort bereikt.
+- **Niets van leden in de cache van Cloudflare.** Cloudflare bewaart bestanden met een statische extensie (`.js`, `.css`, `.jpg` en dergelijke) standaard aan de rand. Daarom krijgt elk antwoord van de app-server een expliciete `Cache-Control`:
+  - `private, no-store` voor alles achter een sessie of van een lid: API, stroom, foto's, avatars en postvak
+  - `no-cache` voor de app-schil (`/app/`, `index.html`, `sw.js` en het manifest), zodat een deploy meteen doorkomt
+  - `public, max-age=86400` alleen voor openbare, vaste bestanden: lettertypen, iconen en `/app/emoji/<naam>`
+- **De live verbinding:** de SSE-hartslag van 25 seconden blijft ruim onder de 100 seconden waarna Cloudflare een stille verbinding sluit.
+- **Uploads** tot 10 MB blijven ver onder de grens van Cloudflare (100 MB per verzoek).
+- **In het Cloudflare-dashboard** staan Rocket Loader en Email Obfuscation uit voor deze hostnaam. Die herschrijven HTML en scripts. De strikte CSP blokkeert dat toch, en dan werkt de app niet meer.
+
 ## Bouwvolgorde
 
 1. **Basis:** de live branch `emoji-live` samenvoegen in `zonder-slack`. Conflicten in `index.js`, `dashboard.html`, `deploy.sh` en `lib/instellingen*.js` oplossen. Alle tests groen.
@@ -456,7 +479,12 @@ Daarbovenop:
    - de app **niet** verspreiden ("Manage Distribution" uit laten), want een verspreide app krijgt van Slack strengere grenzen op de geschiedenis
    - opnieuw installeren
    - de punten uit fase 1 die nog openstaan: redirect-URL, `chat:write` en `reactions:write`, `groups:history`, `emoji:read`, client-ID en -secret
-2. Tailscale Funnel en `.env` (`SLACK_CLIENT_ID`, `SLACK_CLIENT_SECRET`, `APP_BASIS_URL`) uit fase 1.
+2. **De Cloudflare Tunnel (§13)**, in plaats van Tailscale Funnel uit fase 1:
+   - in Cloudflare Zero Trust een tunnel aanmaken, met een public hostname (bijvoorbeeld `tempel.<domein>`) naar `http://kroketgod:3002`
+   - in `~/docker/kroketgod/.env` op de server: `TUNNEL_TOKEN=<token>` en `COMPOSE_PROFILES=tempel`
+   - Rocket Loader en Email Obfuscation uitzetten voor die hostnaam
+   - in de `.env` van de bot: `APP_BASIS_URL=https://tempel.<domein>`, en uit fase 1 `SLACK_CLIENT_ID` en `SLACK_CLIENT_SECRET`
+   - als redirect-URL in de Slack-app: `https://tempel.<domein>/app/oauth/callback`
 3. Deployen met `bash deploy.sh` (de eerste keer in stand `slack`). De spiegel start, en de import loopt op de achtergrond. Controleren of de rclone-taak op de server `kanaal/` buiten de server bewaart (§11).
 4. Op een echte iPhone en een Android-toestel inloggen, een passkey maken, meldingen aanzetten en praten. Daarna `appToegang: iedereen`, zodat de leden hun passkey klaarzetten.
 5. Overstappen als het moet, of als oefening op een rustige dag en weer terug.
@@ -466,6 +494,9 @@ Daarbovenop:
 Een reviewer las dit ontwerp als bouwer, met de live code ernaast. Dit is daaruit beslist:
 
 - **Besluit van de eigenaar:** een PWA die als app voelt, gebouwd zodat er later een native schil omheen kan (§9).
+- **Besluit van de eigenaar:** bereikbaar via een Cloudflare Tunnel op een eigen domein, niet via Tailscale Funnel (§13).
+- *Claude:* `cloudflared` staat achter het compose-profiel `tempel`, zodat een deploy vóór het instellen van de tunnel niets breekt (§13).
+- *Claude:* elk antwoord van de app-server heeft een expliciete `Cache-Control`, zodat Cloudflare nooit iets van een lid aan de rand bewaart (§13).
 - *Claude:* na "Terug naar Slack" blijven berichten uit de app-periode in de app staan. De bot werkt ze bij, post in hun draad en verwerkt reacties via één `ts`-regel in het schrijfpunt. Zo is er geen code per bord nodig (§3, §10). Borden opnieuw in Slack plaatsen zou voor elk bord eigen code vragen.
 - *Claude:* in stand `app` volgen de kanaalleden uit `members.json`, uitnodigingen en `geweerd` (§4). Zo kan een lege of halve lijst uit Slack niemand buitensluiten.
 - *Claude:* "Terug naar Slack" is geblokkeerd zolang er leden zonder Slack zijn. Wie in stand `app` geweerd is, wordt daarna ook uit het Slack-kanaal gehaald (§10).
@@ -493,6 +524,7 @@ Een reviewer las dit ontwerp als bouwer, met de live code ernaast. Dit is daarui
 - **Het omwikkelen van `WebClient.prototype`** hangt af van de interne opbouw van `@slack/web-api` 7.15.2. Een test controleert met een echte `WebClient` dat het schrijfpunt elke aanroep ziet. Een upgrade van Bolt moet die test halen.
 - **Kleine verschillen tussen echte en nagebootste gebeurtenissen** kunnen een handler anders laten lopen. Daarom de veldenlijst in §4 en de rooktests van begin tot eind.
 - **iOS en passkeys of push in een beginscherm-app** gedragen zich per versie anders. Dit moet op echte toestellen getest worden.
-- **Het adres van de app** is de RP-ID van de passkeys. Een nieuw domein betekent nieuwe uitnodigingen.
+- **Het adres van de app** (`tempel.<domein>`) is de RP-ID van de passkeys. Een nieuw domein betekent nieuwe uitnodigingen.
+- **De cache van Cloudflare.** Een antwoord zonder `Cache-Control` kan aan de rand blijven staan, en dan ziet de volgende bezoeker het ook. Een test loopt daarom alle routes af (Taak 14).
 - **Opslaggroei.** Foto's en GIF's vullen de schijf. De begrenzing per bestand en de dashboardkaart met de grootte maken dat zichtbaar.
 - **Andere sessies in `index.js`.** De wijzigingen blijven klein en staan op vaste plekken. Samenvoegen gebeurt per stap.

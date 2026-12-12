@@ -65,6 +65,14 @@
 **Live**
 - SSE-hartslag elke 25 seconden. De app valt terug op vragen elke 5 seconden, alleen als hij zichtbaar is.
 
+**Bereikbaarheid (spec §13)**
+- De app-server staat achter een Cloudflare Tunnel: `cloudflared` in `compose.yml`, profiel `tempel`. Poort 3002 is op de host alleen `127.0.0.1`.
+- Elk antwoord van de app-server, ook een fout of 404, heeft een expliciete `Cache-Control`:
+  - `private, no-store`: alles achter een sessie of van een lid (API, `stroom`, bestanden, avatars, postvak)
+  - `no-cache`: de app-schil (`/app/`, `index.html`, `sw.js`, manifest)
+  - `public, max-age=86400`: alleen openbare, vaste bestanden (lettertypen, iconen, `/app/emoji/<naam>`)
+- Het IP van de bezoeker: `CF-Connecting-IP`, anders het laatste adres in `X-Forwarded-For`, anders `req.socket.remoteAddress`.
+
 **Tekst en uiterlijk**
 - Alle tekst die gebruikers zien is Nederlands, in de toon van de Kroket God ("U", plechtig). Het dashboard is gewoon Nederlands.
 - Lettertypen staan in de repo. Geen externe fonts, scripts of CDN's.
@@ -833,7 +841,8 @@
 ### Task 14: De uitgestelde punten van fase 1
 
 **Files:**
-- Modify: `lib/appserver.js`, `lib/appsessies.js`, `lib/appschermen.js`, `lib/appclient.js`, `app/app.js`, `index.js` (`appEmoji`) en de bijbehorende tests
+- Modify: `lib/appserver.js`, `lib/appsessies.js`, `lib/appschermen.js`, `lib/appclient.js`, `app/app.js`, `index.js` (`appEmoji`), `compose.yml` en de bijbehorende tests
+- Create: `lib/compose.test.js`
 
 **Interfaces:**
 - Consumes: alles van fase 1. Er komen geen nieuwe koppelvlakken bij.
@@ -862,8 +871,36 @@ Repareer elk punt met een test die eerst faalt:
    - Fix: in stand `slack` stuurt `respond` in de app-server ook een ephemeral naar Slack (`slackRij`), net als bij een commando. In stand `app` alleen naar de app.
    - Test: `respond` geeft in stand `slack` één melding in de app plus één aanroep op de `slackRij`.
 
-- [ ] **Step 1:** Write the 8 failing tests in de bestaande testbestanden.
-- [ ] **Step 2:** Run `npm test`. Verwacht: de 8 nieuwe tests falen.
+De Cloudflare Tunnel (spec §13, besluit van de eigenaar na het plan):
+
+9. **`cloudflared` in `compose.yml`.**
+   - Een nieuwe service `cloudflared`:
+     - image `cloudflare/cloudflared:<tag>`, met de nieuwste release van https://github.com/cloudflare/cloudflared/releases als vaste tag, nooit `latest`. Noteer de tag in het rapport.
+     - `container_name: kroketgod-tunnel` en `restart: unless-stopped`
+     - `profiles: ["tempel"]`
+     - `command: tunnel --no-autoupdate run`
+     - `environment: - TUNNEL_TOKEN=${TUNNEL_TOKEN:-}`
+     - `mem_limit: 128m` en `logging: *logging`
+   - Het commentaar bij `127.0.0.1:3002:3002` zegt dat `cloudflared` de poort over het compose-netwerk bereikt, en niet meer dat het via Tailscale Funnel gaat. Het commentaar bovenaan noemt de tunnel en het profiel. `deploy.sh` hoeft niet te veranderen: `docker compose up -d` leest `COMPOSE_PROFILES` uit de `.env` naast `compose.yml`.
+   - Test (`lib/compose.test.js`, tekstcontroles zonder YAML-dependency):
+     - `cloudflared` heeft `profiles:` met `tempel`
+     - de image-tag is niet `latest`
+     - `TUNNEL_TOKEN` komt alleen als `${TUNNEL_TOKEN...}` voor en heeft nergens een letterlijke waarde
+     - `127.0.0.1:3002:3002` staat er nog
+     - `3002` staat nergens zonder `127.0.0.1:` ervoor
+10. **Het IP van de bezoeker achter Cloudflare.**
+    - Fix: `clientIp` in `lib/appserver.js` neemt `CF-Connecting-IP`, anders het laatste adres in `X-Forwarded-For`, anders het socketadres. Het commentaar noemt Cloudflare, niet Tailscale.
+    - Test: met `CF-Connecting-IP: 203.0.113.7` en `X-Forwarded-For: 198.51.100.1, 198.51.100.9` telt de grens per IP op `203.0.113.7`. Zonder `CF-Connecting-IP` geldt `198.51.100.9`.
+11. **`Cache-Control` op elk antwoord** (Global Constraints, Bereikbaarheid).
+    - Fix: één plek in `lib/appserver.js` die de header zet voordat een antwoord vertrekt, per routeklasse.
+    - Test: een tabel van routes met hun klasse loopt alles af en vergelijkt de header exact:
+      - schil: `/app/`, `/app/sw.js` en het manifest
+      - openbaar: een lettertype, een icoon en `/app/emoji/<naam>`
+      - privé: `/app/api/kanaal/berichten`, `/app/api/stroom`, `/app/api/bestand/<id>`, `/app/api/avatar/<userId>` en de postvak-route van fase 1
+      - ook een 401 en een 404
+
+- [ ] **Step 1:** Write the 11 failing tests in de bestaande testbestanden (en `lib/compose.test.js`).
+- [ ] **Step 2:** Run `npm test`. Verwacht: de 11 nieuwe tests falen.
 - [ ] **Step 3:** Repareer.
 - [ ] **Step 4:** Run `npm test`. Verwacht: groen.
 - [ ] **Step 5:** Commit: `Zonder Slack: uitgestelde punten van fase 1 opgelost`.
