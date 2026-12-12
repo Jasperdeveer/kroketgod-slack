@@ -100,6 +100,7 @@ const eigenClient = require('./lib/eigenclient.js').maakEigenClient({
     });
     vergeetAppLid(userId);
     appServer?.sluitStromen({ userId });
+    appPush.vergeet(userId);
   },
   emojiKluis,
   standaardEmoji: require('./lib/standaardemoji.js'),
@@ -121,7 +122,9 @@ if (!ZONDER_SLACK) {
 // vóór alle andere registraties, dus de handlers zien hetzelfde als vroeger.
 function maakApp(opties) {
   if (ZONDER_SLACK) {
-    return new (require('./lib/lokaleapp.js').LokaleApp)({ client: eigenClient, port: opties.port, customRoutes: opties.customRoutes, botUserId: botUserIdZonderSlack });
+    const lokaleApp = new (require('./lib/lokaleapp.js').LokaleApp)({ client: eigenClient, port: opties.port, customRoutes: opties.customRoutes, botUserId: botUserIdZonderSlack });
+    lokaleApp.use(pushTikken.middleware);
+    return lokaleApp;
   }
   spiegel.installeerSchrijfpunt(webApi.WebClient, {
     opslag: kanaalOpslag,
@@ -134,6 +137,7 @@ function maakApp(opties) {
   });
   const slackApp = new App({ ...opties, ignoreSelf: false });
   slackApp.use(spiegel.maakSpiegelMiddleware({ opslag: kanaalOpslag, kanaalId: STAND.kanaalId, verwachting: spiegelVerwachting, emojiKluis }));
+  slackApp.use(pushTikken.middleware); // een eigen knop, commando of bericht: het antwoord erop is geen pushmelding
   slackApp.use(ignoreSelf);
   return slackApp;
 }
@@ -165,6 +169,23 @@ const { startAppServer, USER_SCOPE: APP_USER_SCOPE } = require('./lib/appserver.
 const { vangtOp } = require('./lib/appclient.js');
 const { maakSchermen } = require('./lib/appschermen.js');
 const appPostvak = require('./lib/apppostvak.js');
+// Pushmeldingen voor De Tempel (lib/apppush.js): VAPID-sleutels, abonnementen en voorkeuren in apppush.json (0o600,
+// niet in git en niet in de backup). web-push 4 is een ES-module: import() werkt in elke Node 20, require niet.
+// stuurPush gooit nooit en wacht nergens op; zonder abonnement gebeurt er niets.
+const { maakPush, maakTikken, koppelPersoonlijk, vapidOnderwerp } = require('./lib/apppush.js');
+const pushTikken = maakTikken();
+const appPush = maakPush({
+  webpush: import('web-push'),
+  lees: () => readJSON('apppush.json', {}),
+  schrijf: (data) => writeJSON('apppush.json', data, 0o600),
+  onderwerp: vapidOnderwerp(process.env.PUSH_CONTACT),
+});
+function stuurPush(userId, soort, tekst, scherm) {
+  Promise.resolve()
+    .then(() => appPush.stuur(userId, soort, tekst, scherm))
+    .catch((err) => console.error(`⚠️ Push (${soort}) mislukt:`, err?.message || err));
+}
+koppelPersoonlijk({ stuur: stuurPush, opslag: kanaalOpslag, postvak: appPostvak, tikken: pushTikken });
 const { ARCHIEF_BESTAND, laadArchief, voegToeAanArchief, zoekArchief, entriesTussen, willekeurigCitaat, herschrijfArchief, archiefOmvang } = require('./lib/archief.js');
 // Een anoniem gelegde vloek blijft anoniem, ook in het archief en de kroniek.
 const { vloekGelegdTekst, anonimiseerVloekRegel, anonimiseerKroniek } = require('./lib/anoniem.js');
@@ -1683,6 +1704,7 @@ function zorgVoorZakgeld(week = getMondayOfWeek()) {
 // alleen een nieuwkomer het, dan blijft het stil — "ieder lid kreeg zakgeld" zou dan niet kloppen.
 async function deelZakgeldUit(client) {
   const ids = zorgVoorZakgeld();
+  for (const id of ids) stuurPush(id, 'winst', `U ontving uw zakgeld: ${ZAKGELD} punten`, 'heiligdom');
   const kampeerders = Object.keys(loadMembers()).filter(id => isAfwezig(id)).length;
   if (ids.length && ids.length + kampeerders === Object.keys(loadMembers()).length) {
     await postToChannel(client, process.env.SLACK_CHANNEL_ID,
@@ -15284,6 +15306,7 @@ planCron('2 9 * * 1', async () => {
     pasScoreAan(uitslag.winnaar, uitslag.pot);
     const bijnaam = loadMembers()[uitslag.winnaar]?.bijnaam || 'een volgeling';
     logGebeurtenis('loterij', uitslag.winnaar, `${bijnaam} won de Frituurloterij: ${uitslag.pot} punten`);
+    stuurPush(uitslag.winnaar, 'winst', `U won de Frituurloterij: ${uitslag.pot} punten`, 'kanaal');
     await postToChannel(app.client, KANAAL(),
       `🎟️ *TREKKING VAN DE FRITUURLOTERIJ* 🎟️\n\n` +
       `> De Kroket God steekt zijn hand in de frituurmand: ${uitslag.loten} loten van ${uitslag.deelnemers} volgelingen.\n` +
@@ -16504,7 +16527,10 @@ async function voerOffer(client, userId, inzet, channelId) {
   if (delta !== 0) pasScoreAan(userId, delta);
   logGebeurtenis('offer', userId, `${bijnaam} offerde ${inzet} aan het Vetbad → ${delta >= 0 ? '+' : ''}${delta}`);
   const naspel = maakNaspel([userId], userId);
-  if (uitkomst === 'vetpot') await telActie(client, userId, 'jackpot', 1, naspel);
+  if (uitkomst === 'vetpot') {
+    stuurPush(userId, 'winst', `U won de Vetpot: ${delta} punten`, 'kanaal');
+    await telActie(client, userId, 'jackpot', 1, naspel);
+  }
   const nieuweStand = loadScores()[userId] || 0;
   // Na elke winst één kans op dubbel of niks: een knop onder het bericht, alleen voor de winnaar.
   let knoppen = null;
@@ -22169,6 +22195,7 @@ async function weekvijandBeurt(client) {
   writeJSON('bamischijf.json', raid);
   if (!feit) return null; // volle HP en niemand gemist, of niemand met punten om te beroven
   logGebeurtenis('bamischijf', beurt.doelwitten[0] || null, feit.replace(/\*/g, '').replace(/\n> /g, ' '));
+  for (const uid of beurt.doelwitten) stuurPush(uid, 'weekvijand', `${vijandNaam} nam wraak op u: −1 kroketpunt naar zijn buit.`, 'kanaal');
   await updateRaidBericht(client, raid);
   const kanaal = raid.kanaal || process.env.SLACK_CHANNEL_ID;
   if (!(await vijandSpreekt(client, kanaal, opdracht, 160, null, `\n\n> ${feit}`))) {
@@ -24240,6 +24267,7 @@ const appBeheer = maakAppBeheer({
   zetGeweerd: (geweerd) => kanaalOpslag.zetMeta({ geweerd }),
   sluitStromen: (welke) => appServer?.sluitStromen(welke),
   vergeet: vergeetAppLid,
+  vergeetPush: (userId) => appPush.vergeet(userId),
   audit: (tekst) => logAudit('app', tekst),
 });
 
@@ -24312,6 +24340,9 @@ function startIPhoneApp() {
         // Inloggen zonder Slack (lib/applogin.js).
         passkeys: appPasskeys,
         uitnodigingen: appUitnodigingen,
+        // Pushmeldingen (Taak 12): de routes, en een tik in de app telt als eigen actie.
+        push: appPush,
+        tik: pushTikken.tik,
       },
     });
     appServer = server;

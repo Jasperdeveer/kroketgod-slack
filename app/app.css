@@ -443,6 +443,41 @@ button.rij:active { background: var(--vlak-2); }
 .rij-icoon { flex: none; width: 22px; height: 22px; color: var(--mosterd); }
 .rij-door { flex: none; width: 8px; height: 14px; color: var(--zacht); stroke-width: 2; }
 
+/* ── Pushmeldingen (meldingen.js; .meldingen is iets anders: de kaarten van de server) ── */
+.pushinstellingen { padding-bottom: 8px; }
+.pushinstellingen > .leeg { margin: 0 var(--rechts) 18px var(--links); }
+label.rij { cursor: pointer; }
+.schakel {
+  flex: none;
+  position: relative;
+  width: 51px;
+  height: 31px;
+  margin: 0;
+  border-radius: 16px;
+  background: var(--lijn);
+  appearance: none;
+  -webkit-appearance: none;
+  cursor: pointer;
+  transition: background .2s;
+}
+.schakel::after {
+  content: '';
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 27px;
+  height: 27px;
+  border-radius: 50%;
+  background: #fff;
+  box-shadow: 0 2px 4px rgba(0, 0, 0, .25);
+  transition: transform .2s;
+}
+.schakel:checked { background: var(--groen); }
+.schakel:checked::after { transform: translateX(20px); }
+.schakel:disabled { opacity: .5; cursor: default; }
+.schakel:focus-visible { outline: 2px solid var(--tint); outline-offset: 2px; }
+@media (prefers-reduced-motion: reduce) { .schakel, .schakel::after { transition: none; } }
+
 /* ── Installatiehulp ── */
 .installhulp { display: flex; flex-direction: column; gap: 14px; }
 .installhulp-uitleg { margin: 0; color: var(--dim); }

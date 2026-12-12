@@ -530,12 +530,9 @@
     toonVel({ titel: 'Ander toestel', inhoud });
   }
 
+  // Het scherm staat in meldingen.js.
   function duwMeldingen() {
-    const inhoud = document.createElement('div');
-    inhoud.id = 'meldingen-instellingen';
-    inhoud.className = 'inhoud';
-    inhoud.innerHTML = leeg('Meldingen komen nog', 'Spoedig kan de Kroket God u roepen, ook als de Tempel dicht is. Op de iPhone kan dat pas als De Tempel op uw beginscherm staat.');
-    duw({ titel: 'Meldingen', inhoud });
+    duw({ titel: 'Meldingen', inhoud: window.Meldingen.scherm() });
   }
 
   function duwInstalleren() {
@@ -571,7 +568,9 @@
   // ── Uitloggen en ontkoppelen ──
   const ONTKOPPEL_VRAAG = 'Ontkoppel Slack op al uw toestellen? De Kroket God vergeet uw Slack-sleutel; daarna logt u opnieuw in.';
 
+  // Eerst dit toestel afmelden voor de meldingen: daarna is de sessie weg.
   async function uitgaan(pad) {
+    await window.Meldingen.afmelden();
     const r = await api(pad, { body: {} });
     if (r.ok) uitgelogd();
     else if (r.status !== 401) toast(r.fout);
@@ -639,6 +638,25 @@
     else if (tab === 'heiligdom') misschienVerversen();
   }
 
+  // ── Een tik op een pushmelding ──
+  // De service worker opent /app/#scherm of /app/#kanaal/<ts>, of stuurt een open Tempel { soort: 'tempel:scherm',
+  // scherm, ts }. Het Kanaal opent dan de draad ('tempel:scherm', detail { scherm, ts }). Is het lid (nog) niet
+  // binnen, dan wacht het doel tot binnen().
+  const SCHERMEN = ['kanaal', 'heiligdom', 'postvak', 'ik'];
+  const TS = /^\d{10}\.\d{6}$/;
+  let gevraagd = null;
+  function doelUit(scherm, ts) {
+    if (!SCHERMEN.includes(scherm)) return null;
+    return { scherm, ts: scherm === 'kanaal' && TS.test(ts || '') ? ts : null };
+  }
+  function naarDoel() {
+    const d = gevraagd;
+    gevraagd = null;
+    if (!d) return;
+    if (N.huidigeTab() !== d.scherm) N.kiesTab(d.scherm);
+    document.dispatchEvent(new CustomEvent('tempel:scherm', { detail: d }));
+  }
+
   // Binnen: wie er is, de schil, de Home en de stroom. Zonder sessie het inlogscherm; zonder netwerk de bewaarde Home.
   async function binnen() {
     const r = await laadIk();
@@ -648,9 +666,11 @@
     if (!r.ok && r.status !== 0) toast(r.fout);
     tekenInstallkaart();
     document.dispatchEvent(new Event('tempel:klaar')); // Het Kanaal laadt (ook voor het getal op zijn tab)
-    N.kiesTab(localStorage.getItem('kg_tab') || 'heiligdom');
+    N.kiesTab((gevraagd && gevraagd.scherm) || localStorage.getItem('kg_tab') || 'heiligdom');
+    naarDoel();
     await doe(laadHome);
     openStroom();
+    window.Meldingen.synchroniseer();
     if (ik) window.Aanmelden.misschienFaceIdVragen(ik);
   }
 
@@ -787,6 +807,19 @@
       history.replaceState(null, '', location.pathname); // het geheim meteen uit de adresbalk en de geschiedenis
       window.Aanmelden.welkom(geheim);
       return;
+    }
+    if (location.hash) {
+      const [scherm, ts] = location.hash.slice(1).split('/');
+      gevraagd = doelUit(scherm, ts);
+      history.replaceState(null, '', location.pathname);
+    }
+    if ('serviceWorker' in navigator) {
+      navigator.serviceWorker.addEventListener('message', (ev) => {
+        const d = ev.data || {};
+        if (d.soort !== 'tempel:scherm') return;
+        gevraagd = doelUit(d.scherm, d.ts);
+        if (!$('tempel').hidden && ik) naarDoel();
+      });
     }
     binnen();
   });

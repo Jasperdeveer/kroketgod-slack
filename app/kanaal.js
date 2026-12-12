@@ -868,6 +868,8 @@
   }
 
   document.addEventListener('tempel:tab', (ev) => { if (ev.detail === 'kanaal') toon(); });
+  // Een tik op een pushmelding over een draad (app.js zette de tab al op Het Kanaal).
+  document.addEventListener('tempel:scherm', (ev) => { if (ev.detail && ev.detail.scherm === 'kanaal' && ev.detail.ts) openDraad(ev.detail.ts); });
   // Binnen (na inloggen): op de achtergrond laden, voor het getal op de tab.
   // Ook na koppelSlack: dan mag het lid weer praten en reageren (invoerveld en reactieknoppen opnieuw).
   document.addEventListener('tempel:klaar', () => {
