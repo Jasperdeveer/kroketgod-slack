@@ -1,6 +1,7 @@
 // Rooktest: de bot in stand 'app', zonder Slack (LokaleApp, de eigen client en het eigen kanaal).
 // Een mention, een reactie, een commando, een knop op een raidbord, het postvak, en de overstap:
-// een bord dat nog in stand 'slack' is geplaatst, wordt in stand 'app' bijgewerkt.
+// een bord dat nog in stand 'slack' is geplaatst, wordt in stand 'app' bijgewerkt. Daarna de kanaal-API van de
+// app-server (poort 3002): een mention via de kanaalacties en een knop onder het raidbord via /app/api/actie.
 // Draaien: `node scripts/rooktest/stand-app.js` (vanuit de repo-root).
 'use strict';
 
@@ -22,7 +23,8 @@ function voorStart({ schrijf }) {
   schrijf('bamischijf.json', raid(SLACK_TS));
   // kortafKans 1: een mention van één woord krijgt altijd het vaste korte antwoord (geen LLM). Gaat een
   // mention wel naar de LLM, dan valt die om (geen netwerk) en komt de vaste terugvaltekst privé, in het postvak.
-  schrijf('instellingen.json', { weekendRust: false, stilModus: false, kortafKans: 1 });
+  // appToegang 'iedereen': de app-server laat elk lid toe, niet alleen de Opperkroket.
+  schrijf('instellingen.json', { weekendRust: false, stilModus: false, kortafKans: 1, appToegang: 'iedereen' });
 }
 
 require('./harnas.js')(async (h) => {
@@ -96,4 +98,38 @@ require('./harnas.js')(async (h) => {
   await h.klik('wapen_kies', 'UB', { selected_option: { value: 'frietvork' } });
   const naApp = h.opslag.haal(appBord.ts);
   h.ok(naApp.bron === 'app' && naApp.text !== tekstVoorApp && /HP/.test(naApp.text), `wapen_kies werkt ook een bord uit de app bij (${naApp.text})`);
-}, { stand: 'app', voorStart });
+
+  // ── De kanaal-API: een mention zoals de app hem plaatst (kanaalActies.plaats), en het antwoord van de bot ──
+  const voorApi = new Set(h.botBerichten().map((m) => m.ts));
+  const startApi = Date.now();
+  const geplaatst = await h.index.kanaalActies.plaats('UD', { tekst: `<@${h.botUserId}> hallo` });
+  h.ok(geplaatst.ok && h.opslag.haal(geplaatst.ts)?.user === 'UD' && h.opslag.haal(geplaatst.ts).bron === 'app',
+    'kanaalActies.plaats zet het bericht van het lid in de opslag');
+  let antwoordApi;
+  while (!antwoordApi && Date.now() - startApi < 10_000) {
+    antwoordApi = h.botBerichten().find((m) => !voorApi.has(m.ts) && Number(m.ts) > Number(geplaatst.ts));
+    if (!antwoordApi) await h.wacht(200);
+  }
+  h.ok(!!antwoordApi, `de bot antwoordt op een mention via de kanaalacties binnen 10 s (${antwoordApi ? `${Date.now() - startApi} ms` : 'niets'})`);
+
+  // ── Een knop onder het raidbord, via de route van de app-server, met een sessie van UC ──
+  const { sessie } = require('../../lib/appsessies.js').maakSessie('UC');
+  const druk = (action) => fetch('http://127.0.0.1:3002/app/api/actie', {
+    method: 'POST',
+    headers: { origin: 'http://localhost:3002', cookie: `kg_sessie=${sessie}`, 'content-type': 'application/json' },
+    body: JSON.stringify({ bron: 'bericht', ts: appBord.ts, action }),
+  });
+  const elementen = (h.opslag.haal(appBord.ts).blocks || []).flatMap((b) => [b.accessory, ...(b.elements || [])]).filter(Boolean);
+  const kanon = elementen.find((e) => e.action_id === 'kanon_inleg');
+  h.ok(!!kanon?.options?.length, 'het raidbord uit de app toont de keuze voor het Frituurkanon');
+  const keuze = kanon?.options?.[0]?.value;
+  const scoreVoor = h.lees('scores.json').UC;
+  const r = await druk({ action_id: 'kanon_inleg', type: 'static_select', selected_option: { value: keuze } });
+  const data = await r.json().catch(() => ({}));
+  const melding = (data.effecten || []).find((e) => e.soort === 'melding');
+  h.ok(r.status === 200 && /kanon/i.test(melding?.text || ''), `de knop onder het bord geeft een melding (${r.status}: ${melding?.text || JSON.stringify(data)})`);
+  h.ok(h.lees('bamischijf.json').kanon?.inleg?.UC === Number(keuze) && h.lees('scores.json').UC === scoreVoor - Number(keuze),
+    `UC legde ${keuze} pt in het kanon`);
+  const nep = await druk({ action_id: 'kanon_inleg', type: 'static_select', selected_option: { value: '3' } });
+  h.ok(nep.status === 403, `een waarde die het bord niet toont, wordt geweigerd (${nep.status})`);
+}, { stand: 'app', voorStart, env: { APP_BASIS_URL: 'http://localhost:3002' } });

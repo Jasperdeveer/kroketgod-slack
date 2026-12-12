@@ -62,6 +62,9 @@ if (ZONDER_SLACK) {
 // standen. In stand 'app' is de eigen client app.client.
 const kanaalOpslag = require('./lib/kanaalopslag.js').maakKanaalOpslag({ kanaalId: STAND.kanaalId });
 const emojiKluis = require('./lib/emojikluis.js').maakEmojiKluis();
+// Het procesgeheim van de interne routes van de app-server (/app/intern/*): bestanden voor de bot en de
+// response_url van een knop in de app. Per start nieuw; het verlaat het proces nooit.
+const PROCES_GEHEIM = require('crypto').randomBytes(16).toString('hex');
 const botUserIdZonderSlack = () => kanaalOpslag.meta().botUserId || 'UKROKETGOD';
 const eigenClient = require('./lib/eigenclient.js').maakEigenClient({
   opslag: kanaalOpslag,
@@ -81,7 +84,7 @@ const eigenClient = require('./lib/eigenclient.js').maakEigenClient({
   }),
   emojiKluis,
   standaardEmoji: require('./lib/standaardemoji.js'),
-  procesGeheim: require('crypto').randomBytes(16).toString('hex'),
+  procesGeheim: PROCES_GEHEIM,
 });
 // De spiegel in stand 'slack' (lib/spiegel.js, spec §3). De verwachting deelt hij met de app (namens een lid posten).
 const spiegel = require('./lib/spiegel.js');
@@ -850,6 +853,27 @@ const app = maakApp({
 // Register van alle app.action/app.view-handlers, zodat de iPhone-app ze kan aanroepen.
 const appRegister = maakRegister();
 appRegister.spiegel(app);
+
+// Wat een lid in de app met het kanaal doet (lib/kanaalacties.js). In stand 'app' hoort de bot het via de LokaleApp;
+// in stand 'slack' gaat het met de user token van het lid naar Slack, en wat alleen in de app staat lokaal, door
+// dezelfde gespiegelde handlers.
+const kanaalActies = require('./lib/kanaalacties.js').maakKanaalActies({
+  stand: STAND.stand,
+  opslag: kanaalOpslag,
+  kanaalId: STAND.kanaalId,
+  botUserId: () => (ZONDER_SLACK ? botUserIdZonderSlack() : BOT_USER_ID),
+  gebeurtenis: ZONDER_SLACK
+    ? (naam, event) => app.gebeurtenis(naam, event)
+    : (naam, event) => require('./lib/appregister.js').draaiGebeurtenis(appRegister, naam, event, { client: app.client, botUserId: BOT_USER_ID }),
+  // Een eigen WebClient met de token van het lid: geen retries (de app meldt het meteen) en via het schrijfpunt.
+  slackAlsLid: (userId) => {
+    if (ZONDER_SLACK) return null;
+    const token = appSessies.userToken(userId);
+    return token ? new webApi.WebClient(token, { rejectRateLimitedCalls: true, retryConfig: { retries: 0 }, timeout: 10_000 }) : null;
+  },
+  verwachting: spiegelVerwachting,
+  emojiBestaat: (naam) => require('./lib/standaardemoji.js').bestaat(naam) || emojiKluis.bestaat(naam),
+});
 
 // Globale Bolt error handler — vangt errors op die door handlers bubblelen
 app.error(async ({ error }) => {
@@ -16234,7 +16258,7 @@ async function voerRitueelUit(client, { userId, ritueel, rest, channelId, respon
 // De rooktests (scripts/rooktest/) komen zo bij de regisseur.
 if (process.env.KROKET_ROOKTEST) module.exports = { maakBeeldBytes, herstelKaartbeelden, startStilleMissie, dagSleutel, stadKeuzes, voegToeAanArchief, regieKlok, voerOffer, voerBamischijfAanval, bouwDashboardData, voerDashboardActie, saveInstellingen, casinoOpen, regieTik, bouwRegieStand, voerIngreepUit, UITVOERDERS, regieStaat, bewaarRegie, stemZaak, sluitZaak, mogAutonoomPosten, werkdagenStil, casinoToegangReden, casinoMax, casinoPlafond, boekCasinoUitslag, sluitGeleKaartPoll, startGeleKaartPoll, voerDuel, voerEer, winkelPrijs, prijsRedenen, prijsToelichting, CRON_LABELS, geplandeCronMeta, BINGO_POOL, bouwDossierBlok, voerRitueelUit, raadpleegStaat, bewaarRaadpleeg, bouwAppHomeBlocks, bouwNaslagVenster, kapHomeBlocks, stemTribunaal, vollooiMissie, telActie, getMondayOfWeek, kiesOpdrachten, opdrachtHaalbaar, opdrachtTekst, opdrachtPool, alleOpdrachten, kenAlliantiePuntenBonus, draagBijAanSeizoen, bedelUitkomst, legDagstandVast, OPPERKROKET_ID, bouwAppHome2Blocks, publiceerHome, homeKrijgt2, homeKaart, homeBeelden, zorgVoorKaartbeelden, voerTrekkingUit, rotteKroketTik, rkStaat, rkBewaar, rkSaboteer, rotteKroketDashboard, rotteKroketAfblazen, memeVanDeDag, memeStaat, memeBewaar, memeDashboard, laadNederlandseFeestdagen, isFeestdagOp,
   emojiLijst, vergeetEmojiLijst: () => { _werkruimteEmoji = null; _emojiOnderweg = null; }, emojiGieterijDashboard, slimmeEmoji, emojiHaken: _emojiHaken, spotEmoji, spotHaken: _spotHaken,
-  app, kanaalOpslag, appRegister, stand: STAND.stand }; // vergeet: een nieuwe schakel.emoji geldt meteen
+  app, kanaalOpslag, appRegister, kanaalActies, stand: STAND.stand }; // vergeet: een nieuwe schakel.emoji geldt meteen
 
 // Wat het dashboard over het casino laat zien (bouwDashboardData) en kan (/api/casino).
 function casinoDashboardData(naam) {
@@ -24205,6 +24229,18 @@ function startIPhoneApp() {
         botUserId: BOT_USER_ID,
         namen: () => Object.fromEntries(Object.entries(loadMembers()).map(([id, m]) => [id, m.bijnaam])),
         emoji: appEmoji,
+        // Het kanaal (Taak 8): lezen en schrijven, /kroketgod, de interne routes en de ledenlijst voor @.
+        stand: STAND.stand,
+        opslag: kanaalOpslag,
+        kanaalActies,
+        emojiKluis,
+        procesGeheim: PROCES_GEHEIM,
+        kanaalNaam: ALLOWED_CHANNELS[0],
+        lidInfo: (id) => { const m = loadMembers()[id]; return m ? { naam: m.bijnaam || m.naam || id } : null; },
+        kanaalLeden: async () => {
+          const geweerd = kanaalOpslag.meta().geweerd || {};
+          return Object.keys(loadMembers()).filter((id) => !geweerd[id]);
+        },
       },
     });
     server.on('listening', () => {
