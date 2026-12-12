@@ -8,7 +8,7 @@
 // dat met datums rekent. Zie lib/tijdzone.test.js.
 process.env.TZ = 'UTC';
 
-const { App, webApi } = require('@slack/bolt');
+const { App, webApi, ignoreSelf } = require('@slack/bolt');
 const Bottleneck = require('bottleneck');
 const cron = require('node-cron');
 const fs = require('fs');
@@ -83,10 +83,31 @@ const eigenClient = require('./lib/eigenclient.js').maakEigenClient({
   standaardEmoji: require('./lib/standaardemoji.js'),
   procesGeheim: require('crypto').randomBytes(16).toString('hex'),
 });
+// De spiegel in stand 'slack' (lib/spiegel.js, spec §3). De verwachting deelt hij met de app (namens een lid posten).
+const spiegel = require('./lib/spiegel.js');
+const spiegelVerwachting = spiegel.maakVerwachting({ nu: Date.now });
 // De keuze bij `new App`: in stand 'app' een LokaleApp met dezelfde customRoutes op dezelfde poort.
-const maakApp = (opties) => (ZONDER_SLACK
-  ? new (require('./lib/lokaleapp.js').LokaleApp)({ client: eigenClient, port: opties.port, customRoutes: opties.customRoutes, botUserId: botUserIdZonderSlack })
-  : new App(opties));
+// In stand 'slack' eerst het schrijfpunt, want WebClient bindt zijn methodes bij het maken. Bolt draait met
+// ignoreSelf: false zodat de spiegel ook de eigen berichten van de bot ziet; Bolts ignoreSelf komt meteen daarna,
+// vóór alle andere registraties, dus de handlers zien hetzelfde als vroeger.
+function maakApp(opties) {
+  if (ZONDER_SLACK) {
+    return new (require('./lib/lokaleapp.js').LokaleApp)({ client: eigenClient, port: opties.port, customRoutes: opties.customRoutes, botUserId: botUserIdZonderSlack });
+  }
+  spiegel.installeerSchrijfpunt(webApi.WebClient, {
+    opslag: kanaalOpslag,
+    kanaalId: STAND.kanaalId,
+    eigen: eigenClient,
+    botToken: process.env.SLACK_BOT_TOKEN,
+    postvak: (userId, { text, blocks }) => bewaarBericht(userId, { text, blocks }),
+    heeftApp: (id) => !!appSessies.userToken(id), // gekoppelde leden (fase 1); Taak 9: appSessies.heeftApp
+    bewaarBestandVanSlack: (bestand) => kanaalOpslag.bewaarBestand(bestand),
+  });
+  const slackApp = new App({ ...opties, ignoreSelf: false });
+  slackApp.use(spiegel.maakSpiegelMiddleware({ opslag: kanaalOpslag, kanaalId: STAND.kanaalId, verwachting: spiegelVerwachting, emojiKluis }));
+  slackApp.use(ignoreSelf);
+  return slackApp;
+}
 
 // ── Feature-registry ───────────────────────────────────────────────────────────
 // Elke feature declareert naast haar eigen code wat ze nodig heeft; de afgeleide lijsten
@@ -116,7 +137,6 @@ const { vangtOp } = require('./lib/appclient.js');
 const appSessies = require('./lib/appsessies.js');
 const { maakSchermen } = require('./lib/appschermen.js');
 const appPostvak = require('./lib/apppostvak.js');
-let appDraait = false; // pas als de app-server luistert (startIPhoneApp): zonder app geen postvakkopieën
 const { ARCHIEF_BESTAND, laadArchief, voegToeAanArchief, zoekArchief, entriesTussen, willekeurigCitaat, herschrijfArchief, archiefOmvang } = require('./lib/archief.js');
 // Een anoniem gelegde vloek blijft anoniem, ook in het archief en de kroniek.
 const { vloekGelegdTekst, anonimiseerVloekRegel, anonimiseerKroniek } = require('./lib/anoniem.js');
@@ -5551,14 +5571,9 @@ async function postEphemeral(client, channelId, userId, text, options = {}) {
   if (options.thread_ts) payload.thread_ts = options.thread_ts;
   if (Array.isArray(options.blocks) && options.blocks.length) payload.blocks = options.blocks;
   try {
+    // De kopie voor het app-postvak maakt het schrijfpunt van de spiegel (lib/spiegel.js), ook bij een
+    // rechtstreekse client.chat.postEphemeral.
     await viaLimiter(client, userId, () => client.chat.postEphemeral(payload));
-    // Kopie voor het app-postvak, alleen als de app draait en dit lid gekoppeld is, en niet als de app
-    // het dit lid zelf al toont. Gaat het via de app-client naar een ánder lid, dan landt het gewoon in
-    // Slack en hoort het in diens postvak.
-    if (appDraait && !vangtOp(client, userId)) {
-      try { if (appSessies.userToken(userId)) bewaarBericht(userId, { text: payload.text, blocks: payload.blocks }); }
-      catch (e) { console.warn('Postvak-kopie mislukt:', e.message); }
-    }
     return true;
   } catch (err) {
     // user_not_in_channel e.d. — log, maar laat de aanroeper niet crashen. Wél de UITKOMST
@@ -24186,7 +24201,6 @@ function startIPhoneApp() {
       },
     });
     server.on('listening', () => {
-      appDraait = true;
       console.log(`📱 iPhone-app luistert op poort 3002 (${new URL('/app/', basis).href})`);
     });
   } catch (err) {

@@ -67,7 +67,7 @@ module.exports = async function harnas(test, { opstartMs = 2500, stand = 'slack'
   // faalUpload: hetzelfde voor files.uploadV2. historie(fn, args): eigen antwoord voor conversations.history/replies
   // (geef niets terug voor het standaardantwoord: de uploads van het harnas als berichten, nieuwste eerst).
   const faaltUpload = (args) => (typeof schakel.faalUpload === 'function' ? schakel.faalUpload(args) : schakel.faalUpload);
-  const nepClient = new Proxy({}, { get: (_, ns) => new Proxy({}, { get: (_, fn) => async (args = {}) => {
+  const nepSlack = async (ns, fn, args = {}) => {
     if (ns === 'chat' && fn === 'postMessage' && faalt(args)) throw new Error('nep-429: post mislukt');
     if (ns === 'chat' && fn === 'postMessage') posts.push({ text: args.text, blocks: args.blocks, thread: args.thread_ts || null, ts: String(++tsTeller), kanaal: args.channel });
     if (ns === 'chat' && fn === 'update') updates.push(args);
@@ -90,7 +90,29 @@ module.exports = async function harnas(test, { opstartMs = 2500, stand = 'slack'
       return { ok: true, messages, response_metadata: {} };
     }
     return { ok: true, ts: String(tsTeller), channel: 'CKANAAL', user_id: 'UBOT', view: { id: 'V1' }, members: ['UA', 'UB', 'UC', 'UD', 'UE', 'UF'], channels: [], user: { profile: {} }, response_metadata: {} };
-  } }) });
+  };
+  // Zoals de echte WebClient: client.<ns>.<fn>(args) loopt via prototype.apiCall en client.files.uploadV2 via
+  // prototype.filesUploadV2, zodat het schrijfpunt van de spiegel (lib/spiegel.js) elke aanroep ziet. Zonder token
+  // is het de client van de iPhone-app voor inloggen en intrekken: die heeft hier geen netwerk.
+  const naamruimte = (client, ns) => new Proxy({}, { get: (_, fn) => (ns === 'files' && fn === 'uploadV2'
+    ? (args) => client.filesUploadV2(args)
+    : (args) => client.apiCall(`${ns}.${fn}`, args)) });
+  class WebClient {
+    constructor(token) {
+      this.token = token;
+      if (!token) {
+        const nee = async () => { throw new Error('geen netwerk in de rooktest'); };
+        this.auth = { revoke: nee };
+        this.oauth = { v2: { access: nee } };
+        return;
+      }
+      return new Proxy(this, { get: (doel, naam, ontvanger) => (typeof naam !== 'string' || naam in doel
+        ? Reflect.get(doel, naam, ontvanger) : naamruimte(ontvanger, naam)) });
+    }
+    async apiCall(methode, args = {}) { const i = methode.indexOf('.'); return nepSlack(methode.slice(0, i), methode.slice(i + 1), args); }
+    async filesUploadV2(args = {}) { return nepSlack('files', 'uploadV2', args); }
+  }
+  const nepClient = new WebClient(process.env.SLACK_BOT_TOKEN);
   class App {
     constructor() { this.client = nepClient; }
     action(id, fn) { handlers.action.push([id, fn]); }
@@ -100,20 +122,14 @@ module.exports = async function harnas(test, { opstartMs = 2500, stand = 'slack'
     shortcut() {} options() {} message() {} use() {} error() {}
     async start() {} async stop() {}
   }
-  // De iPhone-app maakt bij het laden een eigen WebClient (inloggen, token intrekken); hier zonder netwerk.
-  class WebClient {
-    constructor() {
-      const nee = async () => { throw new Error('geen netwerk in de rooktest'); };
-      this.auth = { revoke: nee };
-      this.oauth = { v2: { access: nee } };
-    }
-  }
   // Stand 'app': wie toch een Bolt-App of WebClient maakt, laat de opstart falen (er hoort geen Slack te zijn).
   const verboden = (wat) => class { constructor() { throw new Error(`${wat} in stand app: daar hoort geen Slack-verbinding te zijn`); } };
   const boltPad = require.resolve('@slack/bolt', { paths: [repo] });
+  // ignoreSelf: Bolts eigen middleware (index.js zet hem na de spiegel); de nep-App draait geen middleware.
+  const ignoreSelf = async ({ next }) => next();
   require.cache[boltPad] = { id: boltPad, filename: boltPad, loaded: true, exports: zonderSlack
-    ? { App: verboden('new App'), LogLevel: {}, webApi: { WebClient: verboden('new WebClient') } }
-    : { App, LogLevel: {}, webApi: { WebClient } } };
+    ? { App: verboden('new App'), LogLevel: {}, webApi: { WebClient: verboden('new WebClient') }, ignoreSelf }
+    : { App, LogLevel: {}, webApi: { WebClient }, ignoreSelf } };
 
   const lees = (f) => JSON.parse(fs.readFileSync(path.join(state, f), 'utf8'));
   const schrijf = (f, d) => { fs.mkdirSync(path.dirname(path.join(state, f)), { recursive: true }); fs.writeFileSync(path.join(state, f), JSON.stringify(d)); };
