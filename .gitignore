@@ -142,3 +142,6 @@ beeldbudget.json
 appsleutels.json*
 appberichten.json*
 apppush.json*
+
+# Het eigen kanaal (Zonder Slack): berichten, bestanden, emoji en avatars van leden.
+kanaal/
