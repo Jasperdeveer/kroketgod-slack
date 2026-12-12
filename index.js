@@ -24351,13 +24351,14 @@ if (spiegelTaken) planCron('30 4 * * *', () => spiegelTaken.syncAlles(() => Obje
     console.error('Fout bij archief-backfill:', err);
   }
   // De spiegel bijwerken, na de backfills hierboven zodat de history-aanroepen gespreid blijven: eerst het open gat
-  // (meta.herstelOpen; een lege opslag: de laatste 3 uur), dan elke 10 minuten (een gat dat nog open is eerst), en
-  // de import op de achtergrond. De tik komt pas na het eerste herstel, anders zou hij dat overslaan. Los daarvan
-  // één keer de leden, emoji en profielfoto's, tot dat een keer helemaal lukte (niet in de rooktest).
+  // (meta.herstelOpen; een lege opslag: de laatste 3 uur), dan elke 10 minuten (een gat dat nog open is eerst, en een
+  // gestopte import weer op gang), en de import op de achtergrond. De tik komt pas na het eerste herstel, anders zou
+  // hij dat overslaan. Los daarvan één keer de leden, emoji en profielfoto's, tot dat een keer helemaal lukte (niet
+  // in de rooktest).
   if (spiegelTaken) {
     (async () => {
       await spiegelTaken.herstel();
-      planCron('*/10 * * * *', () => spiegelTaken.herstel());
+      planCron('*/10 * * * *', () => spiegelTaken.tik());
       await spiegelTaken.importeer();
     })().catch((err) => console.error('Fout bij de spiegeltaken:', err.message));
     if (!process.env.KROKET_ROOKTEST) {
