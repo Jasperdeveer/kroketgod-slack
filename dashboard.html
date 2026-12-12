@@ -195,6 +195,8 @@ input[type=number]{width:72px}
 .etag{font-size:11px;padding:1px 8px;border-radius:99px;background:#2c2010;color:var(--gold);margin-top:3px}
 .etile.klaar{border-color:var(--gold)}
 .etile.open{grid-column:span 2;border-color:var(--gold)}
+.egrid.kluis{grid-template-columns:repeat(auto-fill,minmax(104px,1fr))}
+.btn:disabled{opacity:.45;cursor:not-allowed}.btn:disabled:hover{border-color:var(--line)}
 .etile input{width:100%;margin-top:6px}
 .etile .row{justify-content:center;gap:6px}
 .seg .n{opacity:.7;font-weight:500;margin-left:2px}
@@ -589,6 +591,13 @@ systeem:`<div class="kpis" id="kp-systeem"></div>
   ${card('llm','LLM-verbruik per dag','geslaagde calls per provider, laatste 14 dagen',1)}
   <section class="card span2"><header class="ch"><div><h3>Providers en quota</h3><p>de keten van slim naar simpel${tip('Bij een fout of limiet valt de bot door naar het volgende model. Groen = vrij, goud = even in cooldown (limiet), grijs = geen key of op de bank. De bank is voor schakels die stuk zijn (401/402/403/404): eerst 30 min, bij herhaling 2 uur en dan 24 uur; een Gemini-sleutel of het beeldquotum met het dagquotum op staat er tot middernacht Pacific-tijd. De bank overleeft een herstart; Reset cooldowns maakt hem leeg. Gemini draait op meerdere keys die roteren. Groq toont de live rate-limit.')}</p></div></header><div id="r-quota"></div></section>
 </div>
+${panel('Stand','met of zonder Slack, en de overstap',`<div id="r-stand"><div class="muted">Laden…</div></div>
+  <div class="h4">Overstappen</div>
+  <p class="hint">De knop zet de stand in de instellingen en stopt de bot netjes; Docker start hem opnieuw, in de nieuwe stand. Naar de app: is Slack bereikbaar, dan plaatst de Kroket God eerst een afscheid met de link naar De Tempel. Terug naar Slack: wie in de app geweerd is, gaat bij de start ook uit het Slack-kanaal. Typ OVERSTAPPEN om de knop vrij te geven.</p>
+  <div class="row"><input type="text" id="st_bevestig" maxlength="20" autocomplete="off" spellcheck="false" placeholder="OVERSTAPPEN" aria-label="Typ OVERSTAPPEN ter bevestiging"><button class="btn gold" id="st_knop" data-do="overstap" disabled>Overstappen</button><span id="st_status" class="muted" role="status"></span></div>`,'h-stand')}
+${panel('Emojikluis','eigen emoji van het kanaal',`<p class="hint">Zonder Slack beantwoordt de bot emoji.list uit deze kluis; met Slack vult de spiegel hem elke nacht aan. Een plaatje is png of gif, hoogstens 128 KB. Een naam heeft alleen kleine letters, cijfers, _, + of -.</p>
+  <div class="row"><input type="text" id="ek_naam" maxlength="64" autocomplete="off" spellcheck="false" placeholder="naam, bv. kroketdans" aria-label="Naam van de emoji"><input type="file" id="ek_bestand" accept="image/png,image/gif" aria-label="Plaatje (png of gif)"><button class="btn gold" data-do="kluisUpload">Toevoegen</button><span id="ek_status" class="muted" role="status"></span></div>
+  <div id="r-kluis"><div class="muted">Laden…</div></div>`,'h-kluis')}
 ${panel('Instellingen','stemming, stil, weekendrust, providers, emoji, decreet','<div id="f-instellingen"></div>')}
 ${panel('Verkondigen','nu of later posten, geplande posts',`<p class="hint">Typ je boodschap in gewone taal. Vertaal herschrijft hem in de tone of voice van de Kroket God (1 LLM-call); je kunt het resultaat nog bijschaven. Verkondig plaatst het in het gekozen kanaal.</p>
   <textarea id="i_v_in" rows="2" placeholder="bv. vergeet niet dat het vrijdag kroketdag is"></textarea>
@@ -1066,7 +1075,7 @@ function tick(){
     .then(r=>{if(r.status===401){showLogin();zetStatus('toegangscode vereist');return null}return r.json()})
     .then(d=>{if(!d)return;if(d.error)throw new Error(d.error);
       if(!ingesteld){const f=formulieren(d);for(const id in f){const e=document.getElementById(id);if(e)e.innerHTML=f[id]}ingesteld=true}
-      render(d)})
+      render(d);verversStand();verversKluis()})
     .catch(e=>{console.error(e);zetStatus('offline')})
     .then(()=>setTimeout(()=>document.body.classList.remove('refreshing'),300));
 }
@@ -1121,6 +1130,81 @@ function appNieuwLid(){var i=$('#app_nieuw'),v=i?i.value.trim():'';if(!v){say('F
   if(!confirm(v+' toevoegen als lid zonder Slack?'))return;appLinkPost('/api/app/lid',{naam:v},v).then(function(ok){if(ok&&i){i.value='';i.defaultValue='';}});}
 function appIntrekken(uid,naam){if(!confirm('Alle sleutels van '+naam+' intrekken? Zijn sessies stoppen ook. Inloggen kan daarna pas weer met een nieuwe uitnodiging.'))return;post('/api/app/passkeys/intrekken',{userId:uid},'Ingetrokken').then(later());}
 function appToelaten(uid,naam){if(!confirm(naam+' weer toelaten? Hij komt uit de geweerden en krijgt een nieuwe uitnodiging. Zijn aanmelding doet hij daarna zelf.'))return;appLinkPost('/api/app/toelaten',{userId:uid},naam);}
+// ── De kaarten Stand en Emojikluis: eigen routes, ververst met de rest (tick). Alles via esc of textContent. ──
+function haalJson(url){var tok=getToken();return fetch(url,{headers:tok?{'Authorization':'Bearer '+tok}:{}}).then(function(r){return r.ok?r.json():null}).catch(function(){return null})}
+function postJson(url,body){var tok=getToken();return fetch(url,{method:'POST',headers:{'Content-Type':'application/json','Authorization':tok?'Bearer '+tok:''},body:JSON.stringify(body)})
+  .then(function(r){return r.json().catch(function(){return{}}).then(function(j){if(j.error&&String(j.error).indexOf('DASHBOARD_TOKEN')!==-1)showLogin();return{status:r.status,j:j}})})}
+// Alleen opnieuw opbouwen als er iets veranderde: dan knippert de lijst niet en laden de plaatjes niet steeds opnieuw.
+function zetAlsAnders(e,html){if(e&&e._html!==html){e._html=html;e.innerHTML=html}}
+const mb=v=>(+v||0).toLocaleString('nl-NL',{maximumFractionDigits:1})+' MB';
+let _verhuis=false;
+function standPaneel(s){
+  const kv=(l,v)=>`<div class="kv"><span>${l}</span><b>${v}</b></div>`,im=s.import||{},pk=s.passkeys||{},o=s.opslag||{},ukg=s.ukgLeden||[];
+  return kv('Stand',s.stand==='app'?'app, zonder Slack':'slack')
+    +kv('Geschiedenis uit Slack',(im.klaar?'klaar':'bezig')+' · '+fmtN(im.berichten)+' berichten')
+    +kv('Emoji in de kluis',fmtN(s.emoji))+kv("Profielfoto's",fmtN(s.avatars))
+    +kv('Inloggen zonder Slack',`${fmtN(pk.met)} van ${fmtN(pk.totaal)} hebben een passkey`)
+    +kv('Laatst gespiegeld uit Slack',s.laatsteSpiegel?esc(datum(s.laatsteSpiegel)):'nog niets')
+    +kv('Opslag',`tekst ${mb(o.tekstMB)} · bestanden ${mb(o.bestandenMB)} · emoji ${mb(o.emojiMB)} · profielfoto's ${mb(o.avatarsMB)}`)
+    +(s.geweerdNogUitSlack?kv('Geweerd, gaat bij de start uit Slack',fmtN(s.geweerdNogUitSlack)):'')
+    +(ukg.length?`<div class="h4">Leden zonder Slack</div><div class="list">${ukg.map(l=>`<div class="li"><b class="grow">${esc(l.naam)}</b><small>${esc(l.id)}</small></div>`).join('')}</div>`:'')
+    +(s.omgevingUitleg?`<p class="hint" style="margin-top:10px"><b class="bad">.env dwingt stand ${esc(s.omgeving)} af.</b> ${esc(s.omgevingUitleg)}</p>`
+      :s.blokkade?`<p class="hint" style="margin-top:10px"><b class="bad">${s.naar==='slack'?'Terug naar Slack':'Overstappen op de app'} kan nu niet.</b> ${esc(s.blokkade)}</p>`:'');
+}
+function verversStand(){return haalJson('/api/stand').then(function(s){if(!s)return;
+  zetAlsAnders($('#r-stand'),standPaneel(s));
+  const h=$('#h-stand');if(h)h.textContent=s.stand==='app'?'app, zonder Slack':'slack';
+  const k=$('#st_knop'),i=$('#st_bevestig');
+  if(k&&!_verhuis){k.textContent=s.naar==='app'?'Overstappen op de app':'Terug naar Slack';k.dataset.naar=s.naar;k.disabled=!i||i.value!=='OVERSTAPPEN'}})}
+function overstappen(b){
+  const i=$('#st_bevestig'),st=$('#st_status'),naar=b.dataset.naar;
+  if(!i||i.value!=='OVERSTAPPEN'||!naar||_verhuis)return;
+  b.disabled=true;st.textContent='…';
+  postJson('/api/stand/overstappen',{naar:naar,bevestiging:i.value}).then(function(r){
+    if(r.status!==200||!r.j.ok){st.textContent='Fout: '+(r.j.error||r.status);say('Fout: overstappen kan nu niet');b.disabled=i.value!=='OVERSTAPPEN';return}
+    _verhuis=true;i.value='';st.textContent='De Kroket God verhuist… de server start opnieuw.';wachtOpStand(naar)})
+  .catch(function(){st.textContent='Fout: geen antwoord';b.disabled=i.value!=='OVERSTAPPEN'});
+}
+// Na een 200 stopt de bot; tot hij in de nieuwe stand antwoordt, elke twee seconden vragen.
+function wachtOpStand(naar){
+  const st=$('#st_status'),start=Date.now();
+  const poging=()=>haalJson('/api/stand').then(function(s){
+    if(s&&s.stand===naar){_verhuis=false;st.textContent='Verhuisd: de Kroket God draait nu in stand '+(naar==='app'?'app, zonder Slack.':'slack.');say('Verhuisd ✓');tick();return}
+    if(Date.now()-start>5*60000){_verhuis=false;st.textContent='Na vijf minuten nog niet terug in stand '+naar+'. Kijk in de logs van de server.';return}
+    setTimeout(poging,2000)});
+  setTimeout(poging,2000);
+}
+function kluisPaneel(k){
+  const beeld=u=>/^(https:\/\/|\/emojikluis\/beeld\?)/.test(u||'')?`<img src="${esc(u)}" alt="" width="48" height="48" loading="lazy">`:'<div class="eleeg" style="width:48px;height:48px">?</div>';
+  const tegel=(e,knop)=>`<div class="etile">${beeld(e.url)}<div class="esub" title=":${esc(e.naam)}:">:${esc(e.naam)}:</div>${knop||''}</div>`;
+  const em=k.emoji||[],kd=k.kandidaten||[];
+  return`<div class="h4">In de kluis (${fmtN(em.length)})</div>`+(em.length?`<div class="egrid kluis">${em.map(e=>tegel(e)).join('')}</div>`:'<div class="muted">nog leeg</div>')
+    +`<div class="h4">Gegoten, nog niet in de kluis${tip('De emoji van de Emojigieterij. Opnemen zet de GIF onder zijn naam in de kluis; zonder Slack kent emoji.list hem dan meteen.')}</div>`
+    +(kd.length?`<div class="egrid kluis">${kd.map(e=>tegel(e,`<button class="btn sm gold" data-do="kluisOpnemen" data-naam="${esc(e.naam)}">Opnemen</button>`)).join('')}</div>`:'<div class="muted">geen</div>');
+}
+function verversKluis(){return haalJson('/api/emojikluis').then(function(k){if(!k)return;
+  zetAlsAnders($('#r-kluis'),kluisPaneel(k));
+  const h=$('#h-kluis');if(h)h.textContent=fmtN((k.emoji||[]).length)+' emoji'+((k.kandidaten||[]).length?' · '+fmtN(k.kandidaten.length)+' op te nemen':'')})}
+function kluisUpload(){
+  const n=$('#ek_naam'),f=$('#ek_bestand'),st=$('#ek_status'),naam=((n&&n.value)||'').trim().replace(/^:|:$/g,'').toLowerCase(),file=f&&f.files&&f.files[0];
+  if(!naam){say('Fout: geef de emoji een naam');return}
+  if(!file){say('Fout: kies een plaatje (png of gif)');return}
+  if(file.size>128*1024){say('Fout: te groot, hoogstens 128 KB');return}
+  st.textContent='…';
+  const rd=new FileReader();
+  rd.onerror=function(){st.textContent='Fout: het bestand kon niet gelezen worden'};
+  rd.onload=function(){const d=String(rd.result);
+    postJson('/api/emojikluis',{naam:naam,data:d.slice(d.indexOf(',')+1),type:file.type}).then(function(r){
+      if(!r.j.ok){st.textContent='Fout: '+(r.j.error||r.status);return}
+      st.textContent=r.j.bericht+' ✓';say('Toegevoegd ✓');n.value='';f.value='';verversKluis();verversStand()})
+    .catch(function(){st.textContent='Fout: geen antwoord'})};
+  rd.readAsDataURL(file);
+}
+function kluisOpnemen(naam,b){
+  if(b)b.disabled=true;
+  postJson('/api/emojikluis/opnemen',{naam:naam}).then(function(r){say(r.j.ok?r.j.bericht+' ✓':'Fout: '+(r.j.error||r.status));if(!r.j.ok&&b)b.disabled=false;verversKluis();verversStand()})
+  .catch(function(){say('Fout');if(b)b.disabled=false});
+}
 function banActie(uid,actie){post('/api/ban',{userId:uid,actie:actie,uren:4},actie==='opheffen'?'Ban opgeheven':'Ban verlengd').then(later());}
 function winkelBeheer(actie){post('/api/winkel',{actie:actie,userId:document.getElementById('w_lid').value,item:document.getElementById('w_item').value,aankondig:document.getElementById('w_aankondig').checked},actie==='geef'?'Gegeven':'Verwijderd').then(later());}
 function winkelVerwijder(uid,item){post('/api/winkel',{actie:'verwijder',userId:uid,item:item},'Verwijderd').then(later());}
@@ -1358,7 +1442,7 @@ function personaVerwijder(id){
 
 // ── één gedelegeerde listener per soort gebeurtenis; knoppen dragen hun gegevens in data-* ──
 const DOE={effectStop:x=>regieStop(x.id),verrassingStop:()=>regieVerrassingStop(),zaakStop:()=>regieZaakStop(),niveau:x=>nbNiveau(x.v),
-  score:x=>scoreDelta(x.id,+x.delta),ban:x=>banActie(x.id,x.wat),appOntkoppel:x=>appOntkoppel(x.id,x.naam),appUitnodig:x=>appUitnodig(x.id,x.naam),appIntrekken:x=>appIntrekken(x.id,x.naam),appToelaten:x=>appToelaten(x.id,x.naam),appNieuwLid:()=>appNieuwLid(),appKopieer:()=>appKopieer(),winkelWeg:x=>winkelVerwijder(x.id,x.item),gokpauze:x=>gokpauzeOpheffen(x.id,x.naam),
+  score:x=>scoreDelta(x.id,+x.delta),ban:x=>banActie(x.id,x.wat),appOntkoppel:x=>appOntkoppel(x.id,x.naam),appUitnodig:x=>appUitnodig(x.id,x.naam),appIntrekken:x=>appIntrekken(x.id,x.naam),appToelaten:x=>appToelaten(x.id,x.naam),appNieuwLid:()=>appNieuwLid(),appKopieer:()=>appKopieer(),overstap:(x,b)=>overstappen(b),kluisUpload:()=>kluisUpload(),kluisOpnemen:(x,b)=>kluisOpnemen(x.naam,b),winkelWeg:x=>winkelVerwijder(x.id,x.item),gokpauze:x=>gokpauzeOpheffen(x.id,x.naam),
   bonus:()=>casinoBonus(),skip:x=>skip(x.soort,x.key,+x.ts||0,x.id||''),
   memeNu:()=>memeNu(),emojiKoppel:x=>emojiKoppel(x.id),egTab:x=>{EG.filter=x.v;EG.meer=false;EG.open='';tekenEmoji()},egOpen:x=>{EG.open=EG.open===x.id?'':x.id;tekenEmoji(EG.open)},egMeer:()=>{EG.meer=true;tekenEmoji()},emojiOpnemen:x=>emojiOpnemen(x.id),emojiSchrappen:x=>emojiSchrappen(x.naam),pTerug:x=>gastTerug(x.id),pBewerk:x=>personaBewerk(x.id),pSchakel:x=>personaSchakel(x.id),pVerwijder:x=>personaVerwijder(x.id)};
 document.addEventListener('click',e=>{
@@ -1373,7 +1457,7 @@ document.addEventListener('click',e=>{
   else if('eer' in ds)eerGeef();
   else if(ds.winkel)winkelBeheer(ds.winkel);
   else if(ds.actie)doeActie(ds.actie);
-  else if(ds.do&&DOE[ds.do])DOE[ds.do](ds);
+  else if(ds.do&&DOE[ds.do])DOE[ds.do](ds,b);
   else if('personaSave' in ds)personaOpslaan();
   else if('personaCancel' in ds)personaAnnuleer();
   else if('personaVragen' in ds)personaVragen();
@@ -1383,7 +1467,8 @@ document.addEventListener('click',e=>{
 document.addEventListener('change',e=>{const id=e.target.id;
   if(id==='i_regieNiveau')nbNiveau(e.target.value);else if(id==='g_bestand')gastBestandGekozen();else if(id==='p_bestand')personaBestandGekozen()});
 document.addEventListener('input',e=>{const id=e.target.id;
-  if(id==='i_decreetInt'){const p=$('#i_decreetIntPct');if(p)p.textContent=e.target.value+'%'}else if(id==='p_icoon')updateIconPreview();else if(id==='logzoek')filterLogs()});
+  if(id==='st_bevestig'){const k=$('#st_knop');if(k)k.disabled=_verhuis||!k.dataset.naar||e.target.value!=='OVERSTAPPEN'}
+  else if(id==='i_decreetInt'){const p=$('#i_decreetIntPct');if(p)p.textContent=e.target.value+'%'}else if(id==='p_icoon')updateIconPreview();else if(id==='logzoek')filterLogs()});
 
 show(location.hash.slice(1)||(()=>{try{return localStorage.getItem('dash_sec')}catch(_){return null}})()||'live');
 setInterval(()=>{fresh++;tel()},1000);

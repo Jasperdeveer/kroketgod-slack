@@ -2,6 +2,8 @@
 // Een mention, een reactie, een commando, een knop op een raidbord, het postvak, en de overstap:
 // een bord dat nog in stand 'slack' is geplaatst, wordt in stand 'app' bijgewerkt. Daarna de kanaal-API van de
 // app-server (poort 3002): een mention via de kanaalacties en een knop onder het raidbord via /app/api/actie.
+// Tot slot het dashboard (poort 3001): de kaart Stand (de overstap wordt alleen geweigerd: een echte overstap stopt
+// het proces) en de emojikluis (uploaden, opnemen, en daarna meteen in emoji.list en reactions.add).
 // Draaien: `node scripts/rooktest/stand-app.js` (vanuit de repo-root).
 'use strict';
 
@@ -14,6 +16,10 @@ const raid = (berichtTs) => ({
   deadlineTs: Date.now() + 2 * 24 * 3600 * 1000, arsenaal: {}, strijders: {}, log: [],
 });
 
+// Een gegoten emoji van de Emojigieterij, met zijn GIF op (nep-)R2: de kandidaat voor de emojikluis.
+const KANDIDAAT_URL = 'https://beeld.voorbeeld.nl/emoji/kroketdans-ab12.gif';
+const GIF = Buffer.from('R0lGODlhAQABAIAAAP///wAAACH5BAEAAAAALAAAAAABAAEAAAICRAEAOw==', 'base64'); // 1×1
+
 function voorStart({ schrijf }) {
   schrijf(`kanaal/${DAG}.json`, { berichten: { [SLACK_TS]: {
     ts: SLACK_TS, kanaal: 'CKANAAL', user: 'UKROKETGOD', bot: { id: 'BKG', naam: 'Kroket God', icoon: null },
@@ -21,6 +27,8 @@ function voorStart({ schrijf }) {
     subtype: null, bewerkt: null, weg: false, bron: 'slack',
   } } });
   schrijf('bamischijf.json', raid(SLACK_TS));
+  schrijf('emojigieterij.json', { voorstellen: [{ id: 'ab12', userId: 'UA', zin: 'kroket dans', naam: 'kroketdans', genre: 'stijl',
+    url: KANDIDAAT_URL, ts: Date.now(), status: 'voorgesteld' }] });
   // kortafKans 1: een mention van één woord krijgt altijd het vaste korte antwoord (geen LLM). Gaat een
   // mention wel naar de LLM, dan valt die om (geen netwerk) en komt de vaste terugvaltekst privé, in het postvak.
   // appToegang 'iedereen': de app-server laat elk lid toe, niet alleen de Opperkroket.
@@ -132,4 +140,57 @@ require('./harnas.js')(async (h) => {
     `UC legde ${keuze} pt in het kanon`);
   const nep = await druk({ action_id: 'kanon_inleg', type: 'static_select', selected_option: { value: '3' } });
   h.ok(nep.status === 403, `een waarde die het bord niet toont, wordt geweigerd (${nep.status})`);
+
+  // ── Het dashboard: de kaart Stand (lib/overstap.js) ──
+  const dash = (pad, body) => fetch(`http://127.0.0.1:3001${pad}`, body === undefined
+    ? { headers: { authorization: 'Bearer nep' } }
+    : { method: 'POST', headers: { authorization: 'Bearer nep', 'content-type': 'application/json' }, body: JSON.stringify(body) });
+  const stand = await (await dash('/api/stand')).json();
+  h.ok(stand.stand === 'app' && stand.naar === 'slack' && stand.omgeving === 'app' && /SLACK_BOT_TOKEN/.test(stand.omgevingUitleg),
+    `GET /api/stand: stand app, en .env dwingt app af (${stand.stand}, omgeving ${stand.omgeving})`);
+  h.ok(stand.import?.klaar === false && typeof stand.passkeys?.totaal === 'number' && typeof stand.opslag?.tekstMB === 'number'
+    && Array.isArray(stand.ukgLeden) && stand.appUrl === 'http://localhost:3002/app/',
+    `GET /api/stand geeft import, passkeys (${stand.passkeys?.met} van ${stand.passkeys?.totaal}), opslag (${stand.opslag?.tekstMB} MB tekst) en de app-link`);
+  h.ok((await fetch('http://127.0.0.1:3001/api/stand')).status === 401, 'GET /api/stand zonder token: 401');
+  const verkeerd = await dash('/api/stand/overstappen', { naar: 'slack', bevestiging: 'overstappen' });
+  h.ok(verkeerd.status === 400, `een verkeerde bevestiging geeft 400 (${verkeerd.status})`);
+  const zelfde = await dash('/api/stand/overstappen', { naar: 'app', bevestiging: 'OVERSTAPPEN' });
+  h.ok(zelfde.status === 409, `naar de stand waarin de bot al staat geeft 409 (${zelfde.status})`);
+  // Een lid zonder Slack (alleen in stand app): de kaart noemt hem, en terug naar Slack weigert met zijn naam.
+  await dash('/api/app/lid', { naam: 'Frikandel' });
+  const metUkg = await (await dash('/api/stand')).json();
+  h.ok(metUkg.ukgLeden.some((l) => l.naam === 'Frikandel' && /^UKG[A-Z0-9]{8}$/.test(l.id)), 'GET /api/stand noemt het lid zonder Slack');
+  const terug = await dash('/api/stand/overstappen', { naar: 'slack', bevestiging: 'OVERSTAPPEN' });
+  const terugData = await terug.json();
+  h.ok(terug.status === 409 && terugData.namen?.includes('Frikandel'), `terug naar Slack met een lid zonder Slack: 409 met zijn naam (${terug.status})`);
+  h.ok((h.lees('instellingen.json').kanaalModus ?? 'slack') === 'slack', 'de instelling kanaalModus is niet veranderd');
+
+  // ── Het dashboard: de emojikluis ──
+  const up = await dash('/api/emojikluis', { naam: 'proefgif', data: GIF.toString('base64'), type: 'image/gif' });
+  h.ok(up.status === 200, `POST /api/emojikluis met een kleine gif (${up.status})`);
+  h.ok(Object.hasOwn((await h.client.emoji.list()).emoji, 'proefgif'), 'emoji.list kent de nieuwe emoji meteen');
+  const doel = await h.client.chat.postMessage({ channel: 'CKANAAL', text: 'Een bericht voor de emoji uit de kluis' });
+  const reactie = await h.client.reactions.add({ channel: 'CKANAAL', timestamp: doel.ts, name: 'proefgif' }).then(() => 'ok', (e) => e.data?.error || e.message);
+  h.ok(reactie === 'ok' && h.opslag.haal(doel.ts).reacties.some((r) => r.name === 'proefgif'), `reactions.add met :proefgif: lukt (${reactie})`);
+  const alsPng = await dash('/api/emojikluis', { naam: 'proefpng', data: GIF.toString('base64'), type: 'image/png' });
+  h.ok(alsPng.status === 400, `een gif die zich png noemt, wordt geweigerd (${alsPng.status})`);
+  const tweede = await dash('/api/emojikluis', { naam: 'proefgif', data: GIF.toString('base64'), type: 'image/gif' });
+  h.ok(tweede.status === 409, `een naam die al in de kluis staat, wordt geweigerd (${tweede.status})`);
+  const groot = await dash('/api/emojikluis', { naam: 'te_groot', data: 'A'.repeat(300 * 1024), type: 'image/gif' });
+  h.ok(groot.status === 413, `een body boven de grens geeft 413 (${groot.status})`);
+  const beeld = await fetch('http://127.0.0.1:3001/emojikluis/beeld?naam=proefgif');
+  h.ok(beeld.status === 200 && beeld.headers.get('content-type') === 'image/gif' && beeld.headers.get('x-content-type-options') === 'nosniff',
+    `het plaatje voor de kaart (${beeld.status}, ${beeld.headers.get('content-type')})`);
+  // Een gegoten emoji opnemen: de GIF komt van R2 (hier een nep-antwoord) in de kluis.
+  h.schakel.fetch = async (url) => (url === KANDIDAAT_URL ? { ok: true, status: 200, buffer: async () => GIF, headers: { get: () => 'image/gif' } } : null);
+  const kluis = await (await dash('/api/emojikluis')).json();
+  h.ok(kluis.emoji.some((e) => e.naam === 'proefgif') && kluis.kandidaten.some((k) => k.naam === 'kroketdans' && k.url === KANDIDAAT_URL),
+    'GET /api/emojikluis toont de kluis en de gegoten kandidaat');
+  const op = await dash('/api/emojikluis/opnemen', { naam: 'kroketdans' });
+  const naOp = await (await dash('/api/emojikluis')).json();
+  h.ok(op.status === 200 && Object.hasOwn((await h.client.emoji.list()).emoji, 'kroketdans') && !naOp.kandidaten.some((k) => k.naam === 'kroketdans'),
+    `opnemen zet de gegoten emoji in de kluis, en emoji.list kent hem (${op.status})`);
+  const audit = h.lees('auditlog.json').items || [];
+  h.ok(audit.some((a) => a.endpoint === 'emojikluis' && a.samenvatting.includes(':proefgif:')) && audit.some((a) => a.endpoint === 'stand' && a.samenvatting.includes('geweigerd')),
+    'de auditlog noemt de emojikluis en de geweigerde overstap');
 }, { stand: 'app', voorStart, env: { APP_BASIS_URL: 'http://localhost:3002' } });
