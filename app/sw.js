@@ -9,11 +9,13 @@
 (function () {
   'use strict';
 
-  const VERSIE = 'tempel-schil-1';
+  const VERSIE = 'tempel-schil-2';
   // Relatief aan de app-map. Houd dit gelijk met app/index.html (de test kijkt of alles bestaat).
+  // app/emoji-namen.json hoort er niet bij: die haalt de emoji-kiezer pas als hij opengaat.
   const SCHIL = [
-    'index.html', 'app.css', 'instellingen.js', 'blokken.js', 'navigatie.js', 'installeren.js', 'app.js',
-    'aanmelden.js', 'manifest.webmanifest', 'icoon-180.png', 'icoon-512.png', 'fonts/DMSerifDisplay-Italic.ttf',
+    'index.html', 'app.css', 'instellingen.js', 'opmaak.js', 'blokken.js', 'navigatie.js', 'installeren.js', 'app.js',
+    'aanmelden.js', 'emojikiezer.js', 'kanaal-invoer.js', 'kanaal.js',
+    'manifest.webmanifest', 'icoon-180.png', 'icoon-512.png', 'fonts/DMSerifDisplay-Italic.ttf',
   ];
   const PAGINAS = ['', 'index.html', 'welkom']; // navigaties die de schil zijn
 

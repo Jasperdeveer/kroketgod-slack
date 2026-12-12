@@ -689,3 +689,114 @@ html:not(.schil) h1 { font: 400 34px/1.15 var(--sier); color: var(--titel); }
   *, *::before, *::after { animation-duration: .01ms !important; transition-duration: .01ms !important; }
   ::view-transition-group(*), ::view-transition-old(*), ::view-transition-new(*) { animation: none !important; }
 }
+
+/* ── Het Kanaal (kanaal.js, kanaal-invoer.js, emojikiezer.js) ── */
+.scherm--kanaal .rol { padding-bottom: calc(max(var(--tabs), var(--toetsenbord, 0px)) + var(--invoer-h, 58px) + 8px); }
+.kanaal-kop { padding: 0 var(--rechts) 8px var(--links); }
+.kanaal-kop-tekst { margin: 0; padding: 8px 0; color: var(--zacht); font-size: 14px; text-align: center; }
+.kanaal-lijst { display: flex; flex-direction: column; }
+/* Lang indrukken opent het menu: geen tekstselectie of callout van iOS (kopiëren staat in het menu). */
+.kanaal-lijst .bericht, .kanaal-lijst .bericht .kg-tekst { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+
+.streep { display: flex; align-items: center; gap: 10px; margin: 14px var(--rechts) 6px var(--links); color: var(--zacht); font-size: 12px; font-weight: 600; }
+.streep::before, .streep::after { content: ''; flex: 1; border-top: 1px solid var(--lijn); }
+.streep:first-child { margin-top: 0; }
+.ongelezen-streep { color: var(--rood); }
+.ongelezen-streep::before, .ongelezen-streep::after { border-top-color: color-mix(in srgb, var(--rood) 55%, transparent); }
+
+.bericht { display: grid; grid-template-columns: 38px minmax(0, 1fr); gap: 0 10px; padding: 7px var(--rechts) 3px var(--links); transition: background-color .15s; }
+.bericht--vervolg { padding-top: 1px; }
+.bericht--vervolg .bericht-kop, .bericht--vervolg .bericht-zij > :not(.bericht-uur-zij) { display: none; }
+.bericht-zij { display: flex; justify-content: center; align-items: flex-start; padding-top: 2px; }
+.bericht-uur-zij { display: none; }
+.bericht--gedrukt { background: var(--vlak-2); }
+.bericht--noemt-mij { background: color-mix(in srgb, var(--mosterd) 12%, transparent); box-shadow: inset 3px 0 0 var(--mosterd); }
+.avatar { width: 36px; height: 36px; border-radius: 50%; object-fit: cover; }
+.avatar--beeld { background: var(--vlak-2); }
+.avatar--emoji { display: grid; place-items: center; font-size: 24px; line-height: 1; background: var(--vlak-2); }
+.bericht-hoofd { min-width: 0; }
+.bericht-kop { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 7px; }
+.bericht-naam { font-weight: 700; font-size: 16px; color: var(--tekst); }
+.bericht--god .bericht-naam { font: 400 18px/1.2 var(--sier); color: var(--titel); }
+.bericht-uur { color: var(--zacht); font-size: 12px; }
+.label { padding: 1px 7px; border-radius: 7px; background: var(--vlak-2); color: var(--dim); font-size: 11px; font-weight: 600; letter-spacing: .2px; }
+.label--zacht { background: none; padding: 0; }
+.bericht-lijf { min-width: 0; font-size: 16px; line-height: 1.4; overflow-wrap: anywhere; }
+.bericht-lijf.perkament { margin-top: 4px; padding: 10px 12px; }
+.bericht-tekst--systeem { color: var(--dim); font-style: italic; }
+.bericht-bewerkt { color: var(--zacht); font-size: 12px; }
+.bericht-weg { margin: 0; color: var(--zacht); font-style: italic; }
+.bericht-blokken { margin-top: 2px; }
+.bericht-blokken > * { margin: 0 0 8px; }
+.bericht-blokken > :last-child { margin-bottom: 0; }
+.bericht-tekst + .bericht-blokken { margin-top: 8px; }
+.foto-knop { display: block; margin-top: 6px; padding: 0; border: 0; background: none; cursor: zoom-in; }
+.kanaal-foto { display: block; max-width: min(100%, 320px); max-height: 320px; border-radius: 12px; background: var(--vlak-2); }
+.foto-vel { display: grid; place-items: center; }
+.foto-groot { max-width: 100%; max-height: 72vh; border-radius: 12px; }
+.bestand { display: inline-flex; align-items: center; gap: 8px; max-width: 100%; margin-top: 6px; padding: 10px 12px; border: 1px solid var(--lijn); border-radius: 12px; background: var(--vlak); color: var(--tekst); text-decoration: none; }
+.bestand-naam { min-width: 0; overflow: hidden; font-weight: 600; white-space: nowrap; text-overflow: ellipsis; }
+.bestand-maat { flex: none; color: var(--dim); font-size: 13px; }
+
+.reacties { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+.reactie { display: inline-flex; align-items: center; gap: 4px; min-height: 32px; padding: 2px 10px; border: 1px solid var(--lijn); border-radius: 16px; background: var(--vlak); color: var(--tekst); font-size: 14px; font-weight: 600; cursor: pointer; }
+span.reactie { cursor: default; }
+.reactie--eigen { border-color: var(--tint); background: color-mix(in srgb, var(--tint) 15%, var(--vlak)); color: var(--tint); }
+.reactie-emoji { font-size: 17px; line-height: 1; }
+.reactie-emoji .kg-emoji, .snel-emoji .kg-emoji, .emoji-knop .kg-emoji { width: 1.25em; height: 1.25em; vertical-align: middle; }
+.reactie-plus { padding: 2px 8px; color: var(--dim); }
+.reactie-plus svg { width: 20px; height: 20px; }
+.draadknop { display: inline-flex; align-items: baseline; gap: 8px; min-height: 32px; margin-top: 4px; padding: 4px 0; border: 0; background: none; color: var(--tint); font-size: 14px; font-weight: 600; cursor: pointer; }
+.draadknop-tijd { color: var(--zacht); font-size: 13px; font-weight: 400; }
+
+/* Het antwoord op /kroketgod: een melding, maar dan als regel in de lijst */
+.kanaal-lijst > .melding { flex-wrap: wrap; margin: 8px var(--rechts) 6px var(--links); border-style: dashed; background: var(--vlak); -webkit-backdrop-filter: none; backdrop-filter: none; box-shadow: none; animation: none; }
+.bericht--prive::before { content: 'Alleen voor u'; flex-basis: 100%; color: var(--dim); font-size: 11px; font-weight: 700; letter-spacing: .4px; text-transform: uppercase; }
+
+.naar-onder { position: absolute; z-index: 14; left: 50%; bottom: calc(max(var(--tabs), var(--toetsenbord, 0px)) + var(--invoer-h, 58px) + 10px); padding: 8px 14px; border: 0; border-radius: 18px; background: var(--knop-hoofd); color: var(--tint-tekst); font-size: 14px; font-weight: 600; box-shadow: var(--schaduw); transform: translateX(-50%); cursor: pointer; }
+
+/* Het invoerveld: boven de tabbalk, of boven het toetsenbord */
+.invoer-balk { display: flex; flex-direction: column; gap: 6px; padding: 8px var(--rechts) 8px var(--links); border-top: .5px solid var(--lijn); background: var(--balk); -webkit-backdrop-filter: saturate(170%) blur(20px); backdrop-filter: saturate(170%) blur(20px); }
+.scherm--kanaal > .invoer-balk { position: absolute; z-index: 15; left: 0; right: 0; bottom: max(var(--tabs), var(--toetsenbord, 0px)); }
+.vel > .invoer-balk { flex: none; padding-bottom: calc(8px + var(--onder)); }
+.invoer-rij { display: flex; align-items: flex-end; gap: 8px; }
+.invoer-tekst { flex: 1; min-height: 40px; max-height: 150px; padding: 8px 14px; border-radius: 20px; line-height: 1.35; resize: none; }
+.invoer-knop { flex: none; display: grid; place-items: center; width: 40px; height: 40px; padding: 0; border: 0; border-radius: 50%; background: none; color: var(--tint); cursor: pointer; }
+.invoer-knop svg { width: 26px; height: 26px; }
+.invoer-stuur { background: var(--knop-hoofd); color: var(--tint-tekst); }
+.invoer-stuur svg { width: 22px; height: 22px; stroke-width: 2.4; }
+.invoer-knop:disabled { opacity: .4; cursor: default; }
+.invoer-tekst:read-only { opacity: .6; }
+.invoer-koppel { display: flex; gap: 8px; }
+.invoer-koppelknop { flex: 1; }
+.invoer-bewerk { display: flex; align-items: center; justify-content: space-between; color: var(--dim); font-size: 14px; }
+.invoer-annuleer { min-height: 32px; border: 0; background: none; color: var(--tint); font-weight: 600; cursor: pointer; }
+.invoer-foto-kaart { display: flex; align-items: center; gap: 10px; }
+.invoer-duim { width: 56px; height: 56px; border-radius: 10px; background: var(--vlak-2); }
+.invoer-foto-naam { flex: 1; min-width: 0; overflow: hidden; color: var(--dim); font-size: 14px; white-space: nowrap; text-overflow: ellipsis; }
+.invoer-foto-weg { width: 36px; height: 36px; border: 0; border-radius: 50%; background: var(--vlak-2); color: var(--dim); font-size: 20px; cursor: pointer; }
+.invoer-status { margin: 0; color: var(--dim); font-size: 14px; }
+.noemlijst { max-height: 220px; margin: 0; padding: 4px; overflow-y: auto; border: 1px solid var(--lijn); border-radius: 12px; background: var(--vlak); list-style: none; }
+.noem { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 44px; padding: 4px 8px; border: 0; border-radius: 8px; background: none; color: var(--tekst); text-align: left; cursor: pointer; }
+.noem:active, .noem:focus-visible { background: var(--vlak-2); }
+.noem-avatar { width: 28px; height: 28px; border-radius: 50%; font-size: 11px; object-fit: cover; }
+
+/* Een draad: een hoog vel met zijn eigen invoerveld onderaan */
+.vel--draad { height: calc(100% - var(--boven) - 12px - var(--toetsenbord, 0px)); }
+.vel--draad .vel-inhoud { flex: 1; padding: 4px 0 12px; }
+
+/* Het menu bij een bericht en de emoji-kiezer */
+.snelreacties { display: flex; justify-content: space-between; gap: 6px; margin-bottom: 14px; }
+.snel { display: grid; place-items: center; width: 48px; height: 48px; padding: 0; border: 0; border-radius: 50%; background: var(--vlak-2); font-size: 26px; line-height: 1; cursor: pointer; }
+.snel:active { opacity: .7; }
+.snel svg { width: 24px; height: 24px; color: var(--dim); }
+.berichtmenu .groep { margin: 0; background: var(--vlak-2); } /* op een vel is --vlak bijna de achtergrond */
+.koppelvel p { margin: 0 0 14px; }
+.vel--emoji .vel-inhoud { min-height: 55vh; padding-top: 0; }
+.emojikiezer { display: flex; flex-direction: column; gap: 8px; }
+.emoji-zoek { position: sticky; z-index: 1; top: 0; min-height: 40px; margin-top: 4px; border-radius: 10px; }
+.emoji-groep-kop { margin: 8px 0 4px; color: var(--dim); font-size: 13px; font-weight: 600; letter-spacing: .4px; text-transform: uppercase; }
+.emoji-raster { display: grid; grid-template-columns: repeat(auto-fill, minmax(44px, 1fr)); gap: 2px; }
+.emoji-knop { display: grid; place-items: center; height: 44px; padding: 0; border: 0; border-radius: 10px; background: none; font-size: 28px; line-height: 1; cursor: pointer; }
+.emoji-knop:active { background: var(--vlak-2); }
+.emoji-wacht { margin: 12px 0; color: var(--dim); text-align: center; }

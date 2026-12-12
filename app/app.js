@@ -28,6 +28,10 @@
     onjuist_verzoek: 'De Kroket God begreep dit verzoek niet. Ververs de Tempel en probeer het opnieuw.',
     geen_json: 'De Kroket God begreep dit verzoek niet. Ververs de Tempel en probeer het opnieuw.',
     geen_slack: 'Koppel Slack om mee te praten. Zolang de Tempel Slack volgt, spreekt u daar via uw eigen naam.',
+    opnieuw_koppelen: 'Uw koppeling met Slack is van vóór de foto’s, gelovige. Koppel Slack opnieuw, dan neemt de Kroket God ook uw beelden aan.',
+    already_reacted: 'Die reactie had u al gegeven.',
+    no_reaction: 'Die reactie stond er al niet meer.',
+    message_not_found: 'Dat bericht is er niet meer. Misschien is het weggehaald.',
     niet_van_u: 'Dit bericht is niet van u. Alleen wat u zelf schreef, mag u bewerken of weghalen.',
     niet_getoond: 'Die knop staat niet meer op uw scherm. Ververs het Heiligdom.',
     niet_gevonden: 'Dat is er niet (meer). Misschien is het weggehaald.',
@@ -43,6 +47,7 @@
     intern: 'De frituur hapert. Probeer het zo nog eens.',
     // van de app zelf
     hapert: 'De frituur hapert. Probeer het zo nog eens.',
+    foto_onzeker: 'Uw foto deed er te lang over. Kijk eerst of hij in Het Kanaal staat, voor u hem opnieuw stuurt.',
     geen_verbinding: 'Geen verbinding met de Tempel. Probeer het zo nog eens.',
     uitnodiging_verlopen: 'Deze uitnodiging is verlopen of al gebruikt. Vraag de Opperkroket om een nieuwe.',
     te_veel_pogingen: 'Te veel pogingen. Wacht een uur, gelovige.',
@@ -70,10 +75,11 @@
   }
 
   // ── Netwerk ──
-  // De enige fetch: { status, data }; status 0 als er geen verbinding was. Na I.wachttijd geven we het op.
-  async function haal(pad, { method, body, koppen } = {}) {
+  // De enige fetch: { status, data }; status 0 als er geen verbinding was. Na I.wachttijd (of de eigen wachttijd van
+  // dit verzoek, bijv. een foto) geven we het op: dan status 504.
+  async function haal(pad, { method, body, koppen, wachttijd } = {}) {
     const opties = { method: method || (body === undefined ? 'GET' : 'POST'), headers: { ...koppen }, credentials: I.server ? 'include' : 'same-origin' };
-    if (AbortSignal.timeout) opties.signal = AbortSignal.timeout(I.wachttijd);
+    if (AbortSignal.timeout) opties.signal = AbortSignal.timeout(wachttijd || I.wachttijd);
     if (body instanceof Blob || body instanceof ArrayBuffer || ArrayBuffer.isView(body)) opties.body = body;
     else if (body !== undefined) {
       opties.headers['Content-Type'] = 'application/json';
@@ -174,6 +180,12 @@
   // ── De Home (Het Heiligdom) en zijn kopie voor zonder netwerk ──
   let ctx = { namen: {}, emoji: {} }; // uit de laatste Home: namen en werkruimte-emoji
   let laatsteHome = 0;
+  // Het Kanaal hoort het als de namen of de kluis veranderen ('tempel:ctx').
+  function zetCtx(nieuw) {
+    if (!nieuw || typeof nieuw !== 'object') return;
+    ctx = { namen: nieuw.namen || {}, emoji: nieuw.emoji || {} };
+    document.dispatchEvent(new Event('tempel:ctx'));
+  }
 
   async function bewaarHome(data) {
     if (!('caches' in window)) return;
@@ -202,7 +214,7 @@
     const r = await api('api/home');
     if (r.ok) {
       laatsteHome = Date.now();
-      ctx = r.data.ctx || ctx;
+      zetCtx(r.data.ctx);
       zetTeller('postvak', r.data.ongelezen);
       pasToe(r.data.effecten);
       bewaarHome(r.data);
@@ -217,7 +229,7 @@
     if ($('home').childElementCount) return;
     const kopie = await leesHome();
     if (kopie) {
-      ctx = kopie.ctx || ctx;
+      zetCtx(kopie.ctx);
       pasToe(kopie.effecten);
     } else {
       $('home').innerHTML = leeg('Geen verbinding met de Tempel', 'Zodra het vet weer stroomt, verschijnt hier het Heiligdom.');
@@ -231,13 +243,14 @@
   }
 
   // ── Effecten ──
-  // De enige plek die effecten toepast, in de volgorde waarin de handlers ze maakten.
-  function pasToe(effecten) {
+  // De enige plek die effecten toepast, in de volgorde waarin de handlers ze maakten. Met plek(kaart) komt een nieuwe
+  // melding daar in plaats van bovenaan (Het Kanaal zet het antwoord op /kroketgod zo in zijn lijst).
+  function pasToe(effecten, { plek } = {}) {
     for (const e of effecten || []) {
       if (e.soort === 'home') teken($('home'), e.view.blocks, 'home');
       else if (e.soort === 'open' || e.soort === 'push') openVel(e.schermId, e.view);
       else if (e.soort === 'update') { const v = vellen.find((x) => x.schermId === e.schermId); if (v) vulVel(v, e.view); }
-      else if (e.soort === 'melding') meld(e.text, e.blocks, e.schermId);
+      else if (e.soort === 'melding') meld(e.text, e.blocks, e.schermId, plek);
       else if (e.soort === 'dicht') sluitScherm(e.schermId);
       else if (e.soort === 'allesDicht') while (vellen.length) verwijderVel(vellen[0]);
     }
@@ -249,19 +262,23 @@
 
   const leeg = (titel, tekst) => `<div class="leeg perkament"><p class="leeg-titel">${esc(titel)}</p><p>${esc(tekst)}</p></div>`;
 
-  // ── Meldingen van de server: een kaart bovenaan tot hij wordt weggetikt; met schermId vervangt hij die kaart ──
-  function meld(text, blocks, schermId) {
-    const lijst = $('meldingen');
+  // ── Meldingen van de server: een kaart bovenaan tot hij wordt weggetikt; met schermId vervangt hij die kaart (waar
+  // hij ook staat, ook in Het Kanaal) op zijn plek. Een nieuwe kaart gaat bovenaan, of naar plek(kaart). ──
+  const meldingMet = (sleutel) => [...document.querySelectorAll('.melding')].find((k) => k.dataset.sleutel === sleutel);
+  function meld(text, blocks, schermId, plek) {
     const sleutel = schermId || (blocks ? '' : `tekst:${text}`); // dezelfde zin komt er maar één keer
-    const kaart = (sleutel && [...lijst.children].find((k) => k.dataset.sleutel === sleutel)) || document.createElement('section');
-    kaart.className = 'melding';
+    const oud = sleutel ? meldingMet(sleutel) : null;
+    const kaart = oud || document.createElement('section');
+    kaart.classList.add('melding');
     kaart.dataset.sleutel = sleutel;
     kaart.innerHTML = '<img class="godicoon" src="icoon-180.png" alt=""><div class="melding-inhoud"></div>'
       + '<button type="button" class="melding-weg" aria-label="Wegtikken">&times;</button>';
     const inhoud = kaart.querySelector('.melding-inhoud');
     if (blocks) teken(inhoud, blocks, schermId || '');
     else inhoud.innerHTML = window.Blokken.mrkdwnNaarHtml(text, ctx);
-    lijst.prepend(kaart);
+    if (oud) return;
+    if (plek) plek(kaart);
+    else $('meldingen').prepend(kaart);
   }
 
   // Een venster of een melding weg (effect 'dicht', of verlopen).
@@ -269,7 +286,7 @@
     if (!schermId) return;
     const v = vellen.find((x) => x.schermId === schermId);
     if (v) verwijderVel(v);
-    else [...$('meldingen').children].find((k) => k.dataset.sleutel === schermId)?.remove();
+    else meldingMet(schermId)?.remove();
   }
 
   // ── Vellen (vensters) ──
@@ -398,6 +415,23 @@
     if (data) pasToe(data.effecten);
   }
 
+  // Een knop onder een kanaalbericht (data-bron="bericht" data-ts) of in het postvak (data-bron="postvak" data-id):
+  // dezelfde actieroute, met { bron, ts | id }. Een 410: het bericht is weg, dus die lijst opnieuw.
+  async function bronActie(el, keuze) {
+    const plek = el.closest('[data-bron]');
+    const body = { bron: plek.dataset.bron, action: { ...JSON.parse(el.dataset.actie), ...keuze } };
+    if (body.bron === 'postvak') body.id = plek.dataset.id;
+    else body.ts = plek.dataset.ts;
+    const state = verzamelState(plek);
+    if (Object.keys(state).length) body.state = state;
+    const r = await api('api/actie', { body });
+    if (r.ok) pasToe(r.data.effecten);
+    else if (r.status === 410) { toast(r.fout); if (body.bron === 'postvak') laadPostvak(); }
+    else if (r.status !== 401) toast(r.fout);
+    // Het postvak toont wat de knop ervan maakte (vervangen of weg); het kanaal hoort het via de stroom.
+    if (body.bron === 'postvak' && r.status !== 401) laadPostvak();
+  }
+
   // ── Voor uw ogen alleen (het postvak) ──
   const UUR = { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' };
 
@@ -413,12 +447,12 @@
     }
     doos.innerHTML = berichten.map((b) => {
       const blocks = b.blocks || [{ type: 'section', text: { type: 'mrkdwn', text: b.text } }];
-      return `<article class="postvak-item perkament${b.gelezen ? '' : ' postvak-item--nieuw'}">`
+      // De knoppen gaan via de actieroute met { bron: 'postvak', id } (bronActie).
+      return `<article class="postvak-item perkament${b.gelezen ? '' : ' postvak-item--nieuw'}" data-bron="postvak" data-id="${esc(b.id)}">`
         + '<header class="postvak-kop"><img class="godicoon" src="icoon-180.png" alt=""><span class="postvak-van">De Kroket God</span>'
         + `${b.gelezen ? '' : '<span class="nieuw">Nieuw</span>'}<time>${esc(new Date(b.tijd).toLocaleString('nl-NL', UUR))}</time></header>`
         + `<div class="postvak-tekst">${window.Blokken.blokkenNaarHtml(blocks, { ...ctx, schermId: '' })}</div></article>`;
     }).join('');
-    doos.querySelectorAll('[data-actie]').forEach((x) => { x.disabled = true; }); // alleen-lezen, zoals in fase 1
   }
 
   // ── Ik ──
@@ -554,14 +588,17 @@
     $('postvak').innerHTML = '';
     $('ik').innerHTML = '';
     $('meldingen').innerHTML = '';
+    ctx = { namen: {}, emoji: {} };
     while (vellen.length) verwijderVel(vellen[0]);
     for (const t of document.querySelectorAll('.tab')) N.naarBegin(t.dataset.tab);
+    document.dispatchEvent(new Event('tempel:uit'));
     window.Aanmelden.toon();
   }
 
   // ── De live stroom ──
-  // `postvak` zet de teller (en laadt het postvak opnieuw als het in beeld is); `kanaal` en elke (her)verbinding gaan
-  // als document-gebeurtenis door naar Het Kanaal (Taak 11). Op de achtergrond gaat hij dicht.
+  // `postvak` zet de teller (en laadt het postvak opnieuw als het in beeld is: ook een vervangen of weggehaald bericht
+  // komt zo door); `kanaal` en elke (her)verbinding gaan als document-gebeurtenis door naar Het Kanaal (kanaal.js).
+  // Op de achtergrond gaat hij dicht.
   let stroom = null;
   const lees = (ev) => { try { return JSON.parse(ev.data); } catch { return null; } };
   function openStroom() {
@@ -574,8 +611,8 @@
     stroom.addEventListener('postvak', (ev) => {
       const d = lees(ev);
       if (!d) return;
-      zetTeller('postvak', d.ongelezen);
-      if (d.ongelezen && N.huidigeTab() === 'postvak' && !document.hidden) laadPostvak();
+      if (N.huidigeTab() === 'postvak' && !document.hidden) laadPostvak();
+      else zetTeller('postvak', d.ongelezen);
     });
     stroom.addEventListener('kanaal', (ev) => document.dispatchEvent(new CustomEvent('tempel:kanaal', { detail: lees(ev) })));
     stroom.addEventListener('error', () => {
@@ -596,6 +633,7 @@
 
   function bijTab(tab) {
     localStorage.setItem('kg_tab', tab);
+    document.dispatchEvent(new CustomEvent('tempel:tab', { detail: tab }));
     if (tab === 'postvak') laadPostvak();
     else if (tab === 'ik') { tekenIk(); verversIk(); }
     else if (tab === 'heiligdom') misschienVerversen();
@@ -609,6 +647,7 @@
     toonTempel();
     if (!r.ok && r.status !== 0) toast(r.fout);
     tekenInstallkaart();
+    document.dispatchEvent(new Event('tempel:klaar')); // Het Kanaal laadt (ook voor het getal op zijn tab)
     N.kiesTab(localStorage.getItem('kg_tab') || 'heiligdom');
     await doe(laadHome);
     openStroom();
@@ -652,16 +691,16 @@
     if (t.classList.contains('vel-sluit')) sluitVel(v);
     else if (t.classList.contains('vel-verstuur')) doe(() => verstuur(v));
     else if (t.classList.contains('melding-weg')) t.closest('.melding').remove();
-    else if (t.dataset.actie && t.dataset.scherm) {
+    else if (t.dataset.actie && (t.dataset.scherm || t.closest('[data-bron]'))) {
       if (t.dataset.bevestig && !confirm(t.dataset.bevestig)) return;
-      doe(() => actie(t, {}));
+      doe(() => (t.dataset.scherm ? actie(t, {}) : bronActie(t, {})));
     }
   });
 
   // Keuzelijsten en groepen in een actions-blok: meteen versturen, zoals in Slack.
   document.addEventListener('change', (ev) => {
     const el = ev.target.closest('[data-actie]');
-    if (!el || !el.dataset.scherm) return;
+    if (!el || (!el.dataset.scherm && !el.closest('[data-bron]'))) return;
     const type = el.dataset.type;
     let keuze;
     if (el.tagName === 'FIELDSET') {
@@ -671,7 +710,7 @@
     else if (el.multiple) keuze = { selected_options: [...el.selectedOptions].map((o) => ({ value: o.value })) };
     else if (el.value) keuze = { selected_option: { value: el.value } };
     else return; // de lege plaatshouder
-    doe(() => actie(el, keuze));
+    doe(() => (el.dataset.scherm ? actie(el, keuze) : bronActie(el, keuze)));
   });
 
   document.addEventListener('visibilitychange', () => {
@@ -685,7 +724,7 @@
   document.addEventListener('tempel:installeerbaar', tekenInstallkaart);
   document.addEventListener('tempel:geinstalleerd', () => { $('installkaart').hidden = true; });
 
-  // Het toetsenbord: --toetsenbord is zijn hoogte, zodat vellen (en straks het invoerveld van Het Kanaal) erboven blijven.
+  // Het toetsenbord: --toetsenbord is zijn hoogte, zodat vellen en het invoerveld van Het Kanaal erboven blijven.
   if (window.visualViewport) {
     const vv = window.visualViewport;
     const meet = () => document.documentElement.style.setProperty('--toetsenbord', `${Math.max(0, Math.round(innerHeight - vv.height - vv.offsetTop))}px`);
@@ -694,12 +733,13 @@
   }
 
   // ── window.Tempel: het koppelvlak voor de andere schermen (Taak 11, Het Kanaal) ──
-  //   Tempel.api(pad, { method, body, koppen }) → Promise<{ ok, status, data, fout }>
+  //   Tempel.api(pad, { method, body, koppen, wachttijd }) → Promise<{ ok, status, data, fout }>
   //       pad is relatief aan de app-map, bv. 'api/kanaal/berichten?voor=…'. body: een object gaat als JSON (en maakt
   //       er een POST van), een Blob/ArrayBuffer/Uint8Array gaat zoals hij is. ok is status 200; anders is fout de zin
   //       van de Kroket God bij data.fout (Tempel.fout). Status 0 = geen netwerk: dan staat de balk "Geen verbinding
   //       met de Tempel" er. Een 401 op api/* toont het inlogscherm en wist de bewaarde Home. De aanroeper toont zelf
-  //       een fout (bv. met Tempel.toast(r.fout)).
+  //       een fout (bv. met Tempel.toast(r.fout)). wachttijd (ms) vervangt I.wachttijd voor dit ene verzoek (een
+  //       foto: I.fotoWachttijd); duurt het langer, dan status 504 en wordt er niets opnieuw geprobeerd.
   //   Tempel.fout(code, status?) → tekst: de enige vertaling van een foutcode (van de server, of een eigen zoals
   //       'geen_verbinding') naar de stem van de Kroket God. Een hele zin van de server blijft zoals hij is.
   //   Tempel.toonVel(view) → { el, inhoud, sluit() }: een vel van onderen. view: { titel, inhoud: Node } of de
@@ -710,8 +750,12 @@
   //   Tempel.zetTeller(tab, n): het rode getal op een tab ('kanaal', 'heiligdom', 'postvak', 'ik'); kanaal plus
   //       postvak samen staat ook op het app-icoon (setAppBadge).
   //   Tempel.ik: het laatste antwoord van api/ik ({ userId, naam, passkeys, stand, slackGekoppeld }), of null.
+  //   Tempel.pasToe(effecten, { plek? }): effecten van de server toepassen (melding, open, update, …); plek(kaart)
+  //       zet een nieuwe melding ergens anders dan bovenaan.
+  //   Tempel.ctx: { namen, emoji } uit de laatste Home. Tempel.verbonden: staat de live stroom open?
   // Verder: #kanaal is de container van Het Kanaal, en de live stroom komt als document-gebeurtenissen binnen:
   // 'tempel:kanaal' (detail: { volg }) en 'tempel:verbonden' (na elk (her)verbinden: haal op wat er sindsdien is).
+  // En: 'tempel:klaar' (binnen), 'tempel:tab' (detail: de tab), 'tempel:ctx' (nieuwe ctx), 'tempel:uit' (uitgelogd).
   function toonVel(view = {}) {
     const v = openVel(null, view);
     return { el: v.el, inhoud: v.el.querySelector('.vel-inhoud'), sluit: () => sluitVel(v) };
@@ -719,8 +763,10 @@
   const duw = (scherm) => N.duw(scherm);
 
   window.Tempel = Object.freeze({
-    api, fout, toonVel, duw, terug: () => N.terug(), toast, zetTeller,
+    api, fout, toonVel, duw, terug: () => N.terug(), toast, zetTeller, pasToe,
     get ik() { return ik; },
+    get ctx() { return ctx; },
+    get verbonden() { return !!stroom && stroom.readyState === EventSource.OPEN; },
   });
 
   // ── Start ──

@@ -118,6 +118,7 @@
     $('login-keuze').hidden = false;
     $('login-wacht').hidden = true;
     $('code-form').hidden = true;
+    $('terug-tempel').hidden = true;
     zetFout('poort-fout', foutTekst);
     $('slack-knop').hidden = (localStorage.getItem('kg_stand') || 'app') !== 'slack';
     const r = await T().api('stand');
@@ -180,9 +181,29 @@
   function stopPoging() {
     poging = null;
     localStorage.removeItem(POGING);
-    $('login-keuze').hidden = false;
+    $('login-keuze').hidden = false; // ook na koppelSlack: "Log in met Slack" is dan opnieuw proberen
     $('login-wacht').hidden = true;
     $('code-form').hidden = true;
+  }
+
+  // Al binnen, maar (nog) niet of niet meer goed gekoppeld (Het Kanaal: geen_slack, opnieuw_koppelen): dezelfde
+  // Slack-poort, met een weg terug naar de Tempel. Klaar: binnen() haalt api/ik opnieuw (slackGekoppeld).
+  function koppelSlack() {
+    $('tempel').hidden = true;
+    $('aanmelden').hidden = false;
+    $('welkom').hidden = true;
+    $('poort').hidden = false;
+    $('login-keuze').hidden = true;
+    $('terug-tempel').hidden = false;
+    zetFout('poort-fout', '');
+    eenTegelijk(startSlack);
+  }
+
+  function terugNaarTempel() {
+    poging = null;
+    localStorage.removeItem(POGING);
+    $('aanmelden').hidden = true;
+    $('tempel').hidden = false;
   }
 
   // Slack opent in Safari (of een los venster); de Tempel vraagt intussen elke 2 s of de poging klaar is.
@@ -267,10 +288,11 @@
   $('aanmelden').addEventListener('click', (ev) => {
     const t = ev.target.closest('button[data-doe]');
     if (!t || t.disabled) return;
+    if (t.dataset.doe === 'terug-tempel') { terugNaarTempel(); return; }
     const werk = { faceid: faceId, slack: startSlack, welkom: maakMijnSleutel, 'naar-binnen': async () => naarBinnen(), installeer: () => window.Installeren.installeer() }[t.dataset.doe];
     if (werk) eenTegelijk(werk);
   });
   $('code-form').addEventListener('submit', (ev) => { ev.preventDefault(); eenTegelijk(stuurCode); });
 
-  window.Aanmelden = { toon, welkom, sleutelErbij, misschienFaceIdVragen };
+  window.Aanmelden = { toon, welkom, sleutelErbij, misschienFaceIdVragen, koppelSlack };
 }());

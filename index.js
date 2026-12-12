@@ -24213,7 +24213,8 @@ function appEmoji() {
     const uit = {};
     for (const [naam, w] of Object.entries(emoji)) {
       const url = String(w).startsWith('alias:') ? emoji[w.slice(6)] : w;
-      if (typeof url === 'string' && url.startsWith('https://')) uit[naam] = url;
+      // https (Slack), of in stand app de kluis van de eigen client: app/opmaak.js maakt daar /app/emoji/<naam> van.
+      if (typeof url === 'string' && (url.startsWith('https://') || /^http:\/\/127\.0\.0\.1:\d+\/app\/emoji\//.test(url))) uit[naam] = url;
     }
     return uit;
   }).catch((err) => {

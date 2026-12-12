@@ -4,6 +4,7 @@
 // - grote titels die bij scrollen klein worden in de navigatiebalk
 // - vellen van onderen die je omlaag wegveegt (aan de kop, of aan de inhoud als die bovenaan staat)
 // - trekken om te verversen
+// - de terugknop van Android (en van een browser): sluit het bovenste vel, of haalt het bovenste scherm weg
 // Het vegen gaat met pointer-events (vinger en muis); de inhoud scrolt verticaal (touch-action: pan-y in app.css), dus
 // een horizontale veeg komt hier aan. Animaties met de Web Animations API: de CSP staat geen inline stijl toe, wel
 // element.style vanuit script.
@@ -49,7 +50,8 @@
   let opTab = () => {};
   const tabEl = (naam) => (naam ? document.querySelector(`.tab[data-tab="${naam}"]`) : null);
   const tabkeuze = maakTabkeuze((naam) => typeof naam === 'string' && !!tabEl(naam));
-  const schermen = (naam) => [...(tabEl(naam)?.children || [])].filter((x) => x.classList.contains('scherm'));
+  // De schermen van een tab, zonder het scherm dat terug() al aan het wegschuiven is.
+  const schermen = (naam) => [...(tabEl(naam)?.children || [])].filter((x) => x.classList.contains('scherm') && !x._weg);
   const bovenste = (naam = tabkeuze.huidig()) => schermen(naam).at(-1);
 
   // Wisselen is meteen, zoals de tabbalk van iOS: geen overgang die een tik later pas klaar is.
@@ -65,6 +67,7 @@
     for (const t of document.querySelectorAll('.tab')) t.hidden = t.dataset.tab !== naam;
     for (const k of document.querySelectorAll('.tabknop')) k.setAttribute('aria-selected', String(k.dataset.tab === naam));
     opTab(naam);
+    volgGeschiedenis();
   }
 
   // Een View Transition waar de browser die kent; anders, of als de pagina niet in beeld is, meteen. Een afgebroken
@@ -109,6 +112,7 @@
       beweeg(onder, 'translateX(0)', 'translateX(-30%)', duur(DUUR));
     }
     beweeg(nieuw, 'translateX(100%)', 'translateX(0)', duur(DUUR));
+    volgGeschiedenis();
     return nieuw;
   }
 
@@ -119,6 +123,8 @@
     const boven = lijst.at(-1);
     const onder = lijst.at(-2);
     const breed = boven.offsetWidth || innerWidth;
+    boven._weg = true;
+    volgGeschiedenis();
     onder.inert = false;
     const ms = duur(Math.max(160, DUUR * (1 - van / breed)));
     await Promise.all([
@@ -197,12 +203,14 @@
     zetLaag();
     beweeg(el, 'translateY(100%)', 'translateY(0)', duur(DUUR));
     volgVelveeg(el);
+    volgGeschiedenis();
     return el;
   }
 
   async function weg(el) {
     if (!el.isConnected || el._weg) return;
     el._weg = true;
+    volgGeschiedenis();
     const van = el.style.transform || 'translateY(0)';
     el.inert = true;
     const laatste = $('vellen').childElementCount === 1;
@@ -314,10 +322,50 @@
     });
   }
 
+  // ── De terugknop van Android ──
+  // Elk open vel en elk geduwd scherm in de huidige tab is één stap in de geschiedenis van de browser (pushState); de
+  // terugknop (popstate) sluit dan het bovenste vel of haalt het bovenste scherm weg. Sluit de app zelf iets, dan gaat
+  // de geschiedenis even ver terug (history.go), en die popstate negeren we. Niet op iOS: daar is terugvegen aan de
+  // rand van ons (volgRandveeg), en in Safari zou dezelfde veeg ook de geschiedenis terug laten gaan.
+  const IOS = /iP(hone|ad|od)/.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
+  let stappen = 0; // onze stappen in de geschiedenis
+  let negeer = 0; // popstates die we zelf veroorzaakten
+  let gepland = false;
+  const openVellen = () => [...$('vellen').children].filter((v) => !v._weg);
+  const lagen = () => openVellen().length + Math.max(0, schermen(tabkeuze.huidig()).length - 1);
+
+  // Na elke verandering (samengenomen per taak: een vel dicht en meteen een ander open telt niet).
+  function volgGeschiedenis() {
+    if (IOS || gepland) return;
+    gepland = true;
+    queueMicrotask(() => {
+      gepland = false;
+      const n = lagen();
+      while (stappen < n) history.pushState({ tempel: ++stappen }, '');
+      if (n < stappen) { negeer += 1; history.go(n - stappen); stappen = n; }
+    });
+  }
+
+  function volgTerugknop() {
+    if (IOS) return;
+    addEventListener('popstate', (ev) => {
+      if (negeer) { negeer -= 1; return; }
+      const doel = Number(ev.state && ev.state.tempel) || 0;
+      if (doel >= stappen) { stappen = doel; volgGeschiedenis(); return; } // vooruit: dat kent de Tempel niet
+      for (let i = stappen - doel; i > 0; i--) {
+        stappen -= 1;
+        const vel = openVellen().at(-1);
+        if (vel) vel._opVeeg();
+        else if (schermen(tabkeuze.huidig()).length > 1) terug();
+      }
+    });
+  }
+
   function init({ opTab: fn }) {
     opTab = fn || opTab;
     for (const t of document.querySelectorAll('.tab')) for (const s of schermen(t.dataset.tab)) volgTitel(s);
     volgRandveeg();
+    volgTerugknop();
     $('laag').addEventListener('click', () => {
       const boven = $('vellen').lastElementChild;
       if (boven) boven._opVeeg();
@@ -335,6 +383,7 @@
       for (const s of lijst.slice(1)) s.remove();
       if (lijst[0]) { lijst[0].inert = false; lijst[0].style.transform = ''; }
       if (naam === tabkeuze.huidig()) tabkeuze.vergeet();
+      volgGeschiedenis();
     },
   };
 }());

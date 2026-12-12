@@ -1,76 +1,22 @@
-// Slack Block Kit -> HTML-tekst voor de iPhone-app. Puur: geen DOM, geen netwerk.
-// Beveiligingsgrens: alle tekst en attributen gaan door esc(); mrkdwn wordt eerst
-// geescaped, daarna pas opgemaakt. Werkt in de browser (window.Blokken) en in Node.
+// Slack Block Kit -> HTML-tekst voor De Tempel. Puur: geen DOM, geen netwerk.
+// Beveiligingsgrens: alle tekst en attributen gaan door esc(); mrkdwn gaat door app/opmaak.js (eerst escapen, dan
+// opmaken), dat ook de URL van een plaatje en een link toetst. Werkt in de browser (window.Blokken, na opmaak.js) en
+// in Node.
 
 (function (root, fabriek) {
   'use strict';
-  const api = fabriek();
-  if (typeof module === 'object' && module.exports) module.exports = api;
+  const node = typeof module === 'object' && module.exports;
+  const api = fabriek(node ? require('./opmaak.js') : root.Opmaak);
+  if (node) module.exports = api;
   else root.Blokken = api;
-}(typeof self !== 'undefined' ? self : this, function () {
+}(typeof self !== 'undefined' ? self : this, function (Opmaak) {
   'use strict';
 
-  const ESC = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };
-  const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ESC[c]);
-  const veiligeUrl = (u) => typeof u === 'string' && /^https?:\/\//i.test(u);
-  const ontEsc = (s) => s.replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&');
+  const { esc } = Opmaak;
   const NIET_IN_SLACK = '<p class="kg-niet-in-slack">Dit kan alleen in Slack.</p>';
 
-  // ── mrkdwn ────────────────────────────────────────────────────────────────────
-  // Stukken die al af zijn (code, links, emoji) gaan als plaatsaanduiding \u0001N\u0002 opzij,
-  // zodat de opmaakregels er niet in kunnen knoeien.
-  function mrkdwnNaarHtml(text, ctx) {
-    const c = ctx || {};
-    const opzij = [];
-    const zet = (html) => `\u0001${opzij.push(html) - 1}\u0002`;
-    let t = String(text == null ? '' : text).replace(/[\u0001\u0002]/g, '');
-
-    t = t.replace(/```([\s\S]*?)```/g, (_, code) => zet(`<pre class="kg-code"><code>${esc(ontEsc(code.replace(/^\n/, '')))}</code></pre>`));
-    t = t.replace(/`([^`\n]+)`/g, (_, code) => zet(`<code>${esc(ontEsc(code))}</code>`));
-
-    t = t.replace(/<([^<>\n]*)>/g, (heel, inhoud) => {
-      const [doel, ...rest] = inhoud.split('|');
-      const label = rest.join('|');
-      if (/^https?:\/\//i.test(doel)) {
-        const url = ontEsc(doel);
-        return zet(`<a href="${esc(url)}" target="_blank" rel="noopener">${esc(ontEsc(label || doel))}</a>`);
-      }
-      if (/^(javascript|data|vbscript):/i.test(doel.trim())) return zet(esc(ontEsc(label || doel)));
-      if (doel[0] === '@') {
-        const id = doel.slice(1);
-        const naam = (c.namen && c.namen[id]) || ontEsc(label || id);
-        return zet(`<span class="kg-noemer">@${esc(naam)}</span>`);
-      }
-      if (doel[0] === '!') return zet(`<span class="kg-noemer">@${esc(doel.slice(1).split('^')[0])}</span>`);
-      if (doel[0] === '#') return zet(`#${esc(ontEsc(label || doel.slice(1)))}`);
-      return zet(esc(heel));
-    });
-
-    t = t.replace(/:([a-z0-9_+-]+):/gi, (heel, naam) => {
-      const url = c.emoji && c.emoji[naam];
-      return veiligeUrl(url) ? zet(`<img class="kg-emoji" src="${esc(url)}" alt="${esc(heel)}">`) : heel;
-    });
-
-    t = esc(ontEsc(t)); // Slack-entiteiten eerst terug naar tekens, esc maakt er weer veilige tekst van (&gt; aan het regelbegin blijft een citaat)
-    t = t.replace(/(^|[^\w*])\*(?!\s)([^*\n]+?)\*(?![\w*])/g, '$1<strong>$2</strong>');
-    t = t.replace(/(^|[^\w])_(?!\s)([^_\n]+?)_(?!\w)/g, '$1<em>$2</em>');
-    t = t.replace(/(^|[^\w~])~(?!\s)([^~\n]+?)~(?![\w~])/g, '$1<del>$2</del>');
-
-    // citaten (een regel die met > begint, na het escapen &gt;) en regeleinden
-    const regels = t.split('\n');
-    const uit = [];
-    for (let i = 0; i < regels.length; i++) {
-      if (/^&gt; ?/.test(regels[i])) {
-        const quote = [];
-        while (i < regels.length && /^&gt; ?/.test(regels[i])) quote.push(regels[i++].replace(/^&gt; ?/, ''));
-        i--;
-        uit.push(`<blockquote class="kg-citaat">${quote.join('<br>')}</blockquote>`);
-      } else uit.push(regels[i]);
-    }
-    t = uit.join('\n').replace(/(<\/blockquote>)\n/g, '$1').replace(/\n(<blockquote)/g, '$1').replace(/\n/g, '<br>');
-
-    return t.replace(/\u0001(\d+)\u0002/g, (_, n) => opzij[Number(n)]);
-  }
+  // mrkdwn: zie app/opmaak.js.
+  const mrkdwnNaarHtml = (text, ctx) => Opmaak.opmaak(text, ctx);
 
   // ── bouwstenen ────────────────────────────────────────────────────────────────
   const platTekst = (t) => String(t && typeof t === 'object' ? t.text : (t == null ? '' : t));
@@ -80,8 +26,10 @@
     if (typeof t === 'object' && t.type === 'mrkdwn') return mrkdwnNaarHtml(t.text, ctx);
     return plat(t);
   };
-  const beeld = (url, alt, klasse) => (veiligeUrl(url)
-    ? `<img class="${klasse}" src="${esc(url)}" alt="${esc(alt)}" loading="lazy">` : '');
+  const beeld = (url, alt, klasse) => {
+    const src = Opmaak.beeldUrl(url);
+    return src ? `<img class="${klasse}" src="${esc(src)}" alt="${esc(alt)}" loading="lazy">` : '';
+  };
 
   function actieAttrs(el, blockId, ctx) {
     const d = { action_id: el.action_id };
@@ -119,7 +67,8 @@
     switch (el.type) {
       case 'button': {
         if (!el.action_id) {
-          return veiligeUrl(el.url) ? `<a class="kg-knop" href="${esc(el.url)}" target="_blank" rel="noopener">${plat(el.text)}</a>` : '';
+          const url = Opmaak.linkUrl(el.url);
+          return url ? `<a class="kg-knop" href="${esc(url)}" target="_blank" rel="noopener noreferrer">${plat(el.text)}</a>` : '';
         }
         const stijl = el.style === 'primary' || el.style === 'danger' ? ` kg-knop--${el.style}` : '';
         const bev = el.confirm && el.confirm.text ? ` data-bevestig="${esc(platTekst(el.confirm.text))}"` : '';

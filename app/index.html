@@ -29,11 +29,15 @@
 <link rel="preload" href="fonts/DMSerifDisplay-Italic.ttf" as="font" type="font/ttf" crossorigin>
 <link rel="stylesheet" href="app.css">
 <script src="instellingen.js" defer></script>
+<script src="opmaak.js" defer></script>
 <script src="blokken.js" defer></script>
 <script src="navigatie.js" defer></script>
 <script src="installeren.js" defer></script>
 <script src="app.js" defer></script>
 <script src="aanmelden.js" defer></script>
+<script src="emojikiezer.js" defer></script>
+<script src="kanaal-invoer.js" defer></script>
+<script src="kanaal.js" defer></script>
 </head>
 <body>
 
@@ -64,6 +68,7 @@
         <button type="submit" class="knop knop--hoofd knop--breed knop--groot">Bevestig</button>
       </form>
       <p id="poort-fout" class="poort-fout" role="alert" hidden></p>
+      <button type="button" id="terug-tempel" class="knop knop--breed" data-doe="terug-tempel" hidden>Terug naar de Tempel</button>
       <p class="poort-hint">Nog geen sleutel? Vraag de Opperkroket om een uitnodiging.</p>
     </div>
   </section>
@@ -91,14 +96,13 @@
   <div id="offline" class="offline" role="status" hidden>Geen verbinding met de Tempel</div>
 
   <section class="tab" id="tab-kanaal" data-tab="kanaal" role="tabpanel" aria-labelledby="tabknop-kanaal" hidden>
-    <div class="scherm">
+    <div class="scherm scherm--kanaal">
       <header class="navbalk"><div class="navbalk-links"></div><h2 class="navbalk-titel">Het Kanaal</h2><div class="navbalk-rechts"></div></header>
       <div class="rol">
         <h1 class="groot">Het Kanaal</h1>
-        <div id="kanaal" class="kanaal inhoud">
-          <div class="leeg perkament"><p class="leeg-titel">Het Kanaal wordt nog ingewijd</p><p>Spoedig spreekt het Genootschap hier met elkaar, en met de Kroket God zelf.</p></div>
-        </div>
+        <div id="kanaal" class="kanaal"></div>
       </div>
+      <!-- kanaal.js zet hier de knop "nieuwe berichten" en het invoerveld (sjabloon-invoer) -->
     </div>
   </section>
 
@@ -157,6 +161,35 @@
 <div id="vellen" class="vellen"></div>
 <div id="meldingen" class="meldingen" aria-live="polite"></div>
 <div id="toasts" class="toasts" aria-live="polite"></div>
+
+<!-- Het invoerveld van Het Kanaal en van een draad (kanaal-invoer.js) -->
+<template id="sjabloon-invoer">
+  <div class="invoer-balk">
+    <ul class="noemlijst" role="listbox" aria-label="Noem een lid" hidden></ul>
+    <div class="invoer-bewerk" hidden><span>Uw bericht bewerken</span><button type="button" class="invoer-annuleer">Annuleer</button></div>
+    <div class="invoer-foto-kaart" hidden>
+      <canvas class="invoer-duim" width="112" height="112"></canvas>
+      <span class="invoer-foto-naam"></span>
+      <button type="button" class="invoer-foto-weg" aria-label="Foto weghalen">&times;</button>
+    </div>
+    <p class="invoer-status" role="status" hidden></p>
+    <div class="invoer-rij">
+      <button type="button" class="invoer-knop invoer-fotoknop" aria-label="Foto toevoegen"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="6" width="18" height="14" rx="3"/><path d="M8.5 6 10 3.5h4L15.5 6"/><circle cx="12" cy="13" r="3.6"/></svg></button>
+      <input type="file" class="invoer-bestand" accept="image/*" hidden>
+      <textarea class="invoer invoer-tekst" rows="1" placeholder="Spreek tot Het Kanaal" aria-label="Bericht" enterkeyhint="send" autocomplete="off"></textarea>
+      <button type="button" class="invoer-knop invoer-stuur" aria-label="Verstuur" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 19V5M5.5 11.5 12 5l6.5 6.5"/></svg></button>
+    </div>
+    <div class="invoer-koppel" hidden>
+      <button type="button" class="knop knop--hoofd invoer-koppelknop">Koppel Slack om mee te praten</button>
+      <button type="button" class="knop invoer-alleen-commando" aria-label="Alleen een /kroketgod-commando">/kroketgod</button>
+    </div>
+  </div>
+</template>
+
+<!-- De knop "+" bij de reacties: een emoji kiezen -->
+<template id="sjabloon-reactie-plus">
+  <button type="button" class="reactie reactie-plus" aria-label="Reageer met een emoji"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 12.5A8 8 0 1 1 11.5 4"/><path d="M9 10.5h.01M14.5 10.5h.01M8.5 14.5c1.9 1.9 5 1.9 6.9 0M19 2.5v5M16.5 5h5"/></svg></button>
+</template>
 
 <!-- Een scherm dat van rechts inschuift (Tempel.duw) -->
 <template id="sjabloon-scherm">
