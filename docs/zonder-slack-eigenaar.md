@@ -124,10 +124,11 @@ het dashboard met `scripts/appmodus-proef.js`.
 
 | Wat | Uitkomst |
 |---|---|
-| `npm test` | 1568 van 1568 groen |
-| Rooktests | 38 scripts: 20 helemaal groen, 18 met fouten. Diezelfde 18 falen vandaag ook op de code van vóór deze bouw, met precies dezelfde fouten. Het was zaterdag (weekendrust), en drie lopen tegen de tijdslimiet van 3 minuten. |
+| `npm test` | 1570 van 1570 groen |
+| Rooktests | 39 scripts: 21 helemaal groen, 18 met fouten. Diezelfde 18 falen vandaag ook op de code van vóór deze bouw, met precies dezelfde fouten. Het was zaterdag (weekendrust), en drie lopen tegen de tijdslimiet van 3 minuten. |
 | Alle knoppen in stand `app` | `stand-app-breed.js`: alle 58 knoppen één keer geklikt, plus de regie en de inhaalslagen bij het opstarten, zonder fouten (68 controles) |
-| Stand `app` van begin tot eind | `stand-app.js`: 48 controles groen |
+| Stand `app` van begin tot eind | `stand-app.js`: 52 controles groen |
+| De weg van een appbericht door Slack terug naar de bot | `spiegel-keten.js`: 26 controles groen, ook dat iemand die uit het kanaal wordt gezet meteen de app kwijt is |
 
 De rondgang door De Tempel, in licht en donker en op iPhone- en Android-formaat: inloggen, de welkomstpagina tot aan
 de vraag om een passkey, berichten, een draad, reacties met de emojikiezer, lang indrukken en bewerken,
