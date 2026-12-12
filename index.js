@@ -86,6 +86,9 @@ const eigenClient = require('./lib/eigenclient.js').maakEigenClient({
 // De spiegel in stand 'slack' (lib/spiegel.js, spec §3). De verwachting deelt hij met de app (namens een lid posten).
 const spiegel = require('./lib/spiegel.js');
 const spiegelVerwachting = spiegel.maakVerwachting({ nu: Date.now });
+// Het herstel bij de start begint bij de laatste Slack-ts van vóór deze start. Nu vastgelegd, vóór new App: zodra
+// de spiegel live meeschrijft, schuift hoogsteSlackTs op en zou het gat van de uitval uit beeld raken.
+const herstelVanaf = kanaalOpslag.hoogsteSlackTs();
 // De keuze bij `new App`: in stand 'app' een LokaleApp met dezelfde customRoutes op dezelfde poort.
 // In stand 'slack' eerst het schrijfpunt, want WebClient bindt zijn methodes bij het maken. Bolt draait met
 // ignoreSelf: false zodat de spiegel ook de eigen berichten van de bot ziet; Bolts ignoreSelf komt meteen daarna,
@@ -24208,6 +24211,29 @@ function startIPhoneApp() {
   }
 }
 
+// ── Spiegeltaken (stand 'slack', lib/spiegeltaken.js, spec §3) ─────────────────
+// Herstel, import, de geweerden en de dagelijkse sync. Alles via de slackLimiter; in stand 'app' niets.
+// Een eigen client met de bot-token (het schrijfpunt ziet hem ook): Bolts client wacht op een 429 zelf, met zijn hele
+// wachtrij stil en binnen de slackLimiter, tot een halfuur lang. Deze geeft retryAfter terug, en de spiegeltaken
+// wachten buiten de rij.
+const spiegelTaken = ZONDER_SLACK ? null : require('./lib/spiegeltaken.js').maakSpiegelTaken({
+  client: new webApi.WebClient(process.env.SLACK_BOT_TOKEN, { rejectRateLimitedCalls: true, retryConfig: { retries: 2 }, timeout: 30_000 }),
+  opslag: kanaalOpslag,
+  kanaalId: STAND.kanaalId,
+  emojiKluis,
+  rij: (fn) => slackLimiter.schedule(fn),
+  download: require('./lib/spiegeltaken.js').maakDownload({ fetch, token: process.env.SLACK_BOT_TOKEN }),
+  audit: (tekst) => logAudit('spiegel', tekst),
+});
+// Elke dag om 04:30: de leden, de emoji en de profielfoto's (zonder groups:read de leden uit members.json).
+if (spiegelTaken) {
+  planCron('30 4 * * *', async () => {
+    const leden = await spiegelTaken.syncLeden();
+    await spiegelTaken.syncEmoji();
+    await spiegelTaken.syncAvatars(leden || Object.keys(loadMembers()));
+  });
+}
+
 // ── Start ──────────────────────────────────────────────────────────────────────
 
 (async () => {
@@ -24238,6 +24264,13 @@ function startIPhoneApp() {
     console.log(`🤖 Bot-user-ID: ${BOT_USER_ID}`);
   } catch (err) {
     console.warn('⚠️ Kon bot-user-ID niet ophalen:', err.message);
+  }
+  // Stand 'slack': kanaal en bot in kanaal/meta.json (stand 'app' leest ze daar; met botUserId legt het schrijfpunt
+  // ook de reacties van de bot vast). Daarna wie tijdens stand 'app' geweerd werd, ook uit Slack, op de achtergrond.
+  if (spiegelTaken) {
+    try { kanaalOpslag.zetMeta({ kanaalId: STAND.kanaalId, ...(BOT_USER_ID && { botUserId: BOT_USER_ID }) }); }
+    catch (err) { console.error('⚠️ Kanaal-meta vastleggen mislukt:', err.message); }
+    spiegelTaken.voerGeweerdUit((user) => slackLimiter.schedule(() => app.client.conversations.kick({ channel: STAND.kanaalId, user })));
   }
   startIPhoneApp(); // na auth.test: de app heeft het team-ID nodig
   laadPersistenteTestKanalen(); // eerder geleerde test-ID's van disk (overleeft herstart)
@@ -24318,6 +24351,16 @@ function startIPhoneApp() {
     await backfillArchiefUitSlack(app.client);
   } catch (err) {
     console.error('Fout bij archief-backfill:', err);
+  }
+  // De spiegel bijwerken, na de backfills hierboven zodat de history-aanroepen gespreid blijven: eerst het gat sinds
+  // de vorige start (een lege opslag: de laatste 3 uur), dan elke 10 minuten de laatste 3 uur, en de import op de
+  // achtergrond. De tik komt pas na het eerste herstel, anders zou hij dat overslaan.
+  if (spiegelTaken) {
+    (async () => {
+      await spiegelTaken.herstel({ vanaf: herstelVanaf });
+      planCron('*/10 * * * *', () => spiegelTaken.herstel());
+      await spiegelTaken.importeer();
+    })().catch((err) => console.error('Fout bij de spiegeltaken:', err.message));
   }
   // Inhaalslag voor het Paarboek: stond de bot maandagochtend uit, dan hoort een wrok niet een
   // week langer te blijven staan. Idempotent op de weeksleutel, dus dit is gratis als de cron
