@@ -26,8 +26,8 @@ const {
 require('dotenv').config();
 
 // ── Stand: met of zonder Slack (spec §1, lib/standen.js) ───────────────────────
-// Eén keer bij het opstarten: zonder Slack-tokens altijd 'app', anders gaat KROKET_MODUS voor de
-// instelling kanaalModus. In stand 'app' wordt Bolt niet gemaakt (zie maakApp hieronder): een LokaleApp
+// Eén keer bij het opstarten: zonder alle drie Slack-tokens altijd 'app', anders gaat KROKET_MODUS voor de
+// instelling kanaalModus (een halve config blijft 'slack' en stopt hieronder op REQUIRED_ENV). In stand 'app' wordt Bolt niet gemaakt (zie maakApp hieronder): een LokaleApp
 // draait dezelfde handlers, app.client is de eigen client, en er gaat niets naar Slack.
 const STAND = require('./lib/standen.js').bepaalStand({
   env: process.env,
