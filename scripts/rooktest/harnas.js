@@ -23,6 +23,7 @@ module.exports = async function harnas(test, { opstartMs = 2500 } = {}) {
     GEMINI_API_KEY: '', GEMINI_API_KEYS: '', GROQ_API_KEY: 'gsk-nep-ongeldig', OPENROUTER_API_KEY: '', CEREBRAS_API_KEY: '',
     SAMBANOVA_API_KEY: '', HF_API_TOKEN: '', IMGBB_API_KEY: '', CLOUDFLARE_API_TOKEN: '', CF_AI_TOKEN: '', DASHBOARD_TOKEN: 'nep',
     R2_ACCOUNT_ID: 'acc', R2_ACCESS_KEY_ID: 'id', R2_SECRET_ACCESS_KEY: 'geheim', R2_BUCKET: 'emmer', R2_PUBLIC_URL: 'https://beeld.voorbeeld.nl',
+    APP_BASIS_URL: '', // de iPhone-app (poort 3002) blijft uit
   });
 
   // Nep-R2: elke PUT naar *.r2.cloudflarestorage.com lukt, en het bestand komt in de uitmap. De rest faalt.
@@ -48,17 +49,39 @@ module.exports = async function harnas(test, { opstartMs = 2500 } = {}) {
   const updates = [];
   const ephemeral = []; // chat.postEphemeral: { user, text }
   const views = []; // client.views.* aanroepen: { fn, args }
-  const handlers = { action: [], command: {}, event: {} };
+  const reactiesGezet = []; // reactions.add aanroepen: { name, timestamp, ... }
+  const uploads = []; // files.uploadV2: { kanaal, thread, filename, buf, tekst, id, ts }
+  const handlers = { action: [], command: {}, event: {}, view: [] };
   let tsTeller = 1000;
-  const schakel = { faalPost: false, reacties: [] }; // reacties: [{ name, users }] voor reactions.get
-  // true: chat.postMessage gooit (een mislukte Slack-post)
+  const schakel = { faalPost: false, faalUpload: false, reacties: [], historie: null, emoji: null }; // reacties: [{ name, users }] voor reactions.get
+  // emoji: wat emoji.list teruggeeft (naam → URL), of een functie die zo'n object geeft of gooit (een kapotte emoji.list).
+  // faalPost true: chat.postMessage gooit (een mislukte Slack-post); een functie: gooit als die voor deze args true geeft.
+  const faalt = (args) => (typeof schakel.faalPost === 'function' ? schakel.faalPost(args) : schakel.faalPost);
+  // faalUpload: hetzelfde voor files.uploadV2. historie(fn, args): eigen antwoord voor conversations.history/replies
+  // (geef niets terug voor het standaardantwoord: de uploads van het harnas als berichten, nieuwste eerst).
+  const faaltUpload = (args) => (typeof schakel.faalUpload === 'function' ? schakel.faalUpload(args) : schakel.faalUpload);
   const client = new Proxy({}, { get: (_, ns) => new Proxy({}, { get: (_, fn) => async (args = {}) => {
-    if (ns === 'chat' && fn === 'postMessage' && schakel.faalPost) throw new Error('nep-429: post mislukt');
-    if (ns === 'chat' && fn === 'postMessage') posts.push({ text: args.text, blocks: args.blocks, thread: args.thread_ts || null, ts: String(++tsTeller) });
+    if (ns === 'chat' && fn === 'postMessage' && faalt(args)) throw new Error('nep-429: post mislukt');
+    if (ns === 'chat' && fn === 'postMessage') posts.push({ text: args.text, blocks: args.blocks, thread: args.thread_ts || null, ts: String(++tsTeller), kanaal: args.channel });
     if (ns === 'chat' && fn === 'update') updates.push(args);
     if (ns === 'chat' && fn === 'postEphemeral') ephemeral.push({ user: args.user, text: args.text });
     if (ns === 'views') views.push({ fn, args });
+    if (ns === 'reactions' && fn === 'add') reactiesGezet.push(args);
     if (ns === 'reactions' && fn === 'get') return { ok: true, message: { reactions: schakel.reacties || [] } };
+    if (ns === 'emoji' && fn === 'list') return { ok: true, emoji: (typeof schakel.emoji === 'function' ? schakel.emoji() : schakel.emoji) || {} };
+    if (ns === 'files' && fn === 'uploadV2') {
+      if (faaltUpload(args)) throw new Error('nep-500: upload mislukt');
+      const u = { kanaal: args.channel_id, thread: args.thread_ts || null, filename: args.filename, buf: args.file, tekst: args.initial_comment || '', id: `F${uploads.length + 1}`, ts: String(++tsTeller) };
+      uploads.push(u);
+      return { ok: true, files: [{ ok: true, files: [{ id: u.id, name: u.filename }] }] };
+    }
+    if (ns === 'conversations' && (fn === 'history' || fn === 'replies')) {
+      const eigen = schakel.historie ? await schakel.historie(fn, args) : null;
+      if (eigen) return eigen;
+      const messages = uploads.filter((u) => u.kanaal === args.channel && (fn === 'replies' ? u.thread === args.ts : !u.thread))
+        .map((u) => ({ ts: u.ts, bot_id: 'BBOT', text: u.tekst, files: [{ id: u.id, name: u.filename }] })).reverse();
+      return { ok: true, messages, response_metadata: {} };
+    }
     return { ok: true, ts: String(tsTeller), channel: 'CKANAAL', user_id: 'UBOT', view: { id: 'V1' }, members: ['UA', 'UB', 'UC', 'UD', 'UE', 'UF'], channels: [], user: { profile: {} }, response_metadata: {} };
   } }) });
   class App {
@@ -66,11 +89,20 @@ module.exports = async function harnas(test, { opstartMs = 2500 } = {}) {
     action(id, fn) { handlers.action.push([id, fn]); }
     command(naam, fn) { handlers.command[naam] = fn; }
     event(naam, fn) { (handlers.event[naam] ||= []).push(fn); }
-    view() {} shortcut() {} options() {} message() {} use() {} error() {}
+    view(id, fn) { handlers.view.push([id, fn]); }
+    shortcut() {} options() {} message() {} use() {} error() {}
     async start() {} async stop() {}
   }
+  // De iPhone-app maakt bij het laden een eigen WebClient (inloggen, token intrekken); hier zonder netwerk.
+  class WebClient {
+    constructor() {
+      const nee = async () => { throw new Error('geen netwerk in de rooktest'); };
+      this.auth = { revoke: nee };
+      this.oauth = { v2: { access: nee } };
+    }
+  }
   const boltPad = require.resolve('@slack/bolt', { paths: [repo] });
-  require.cache[boltPad] = { id: boltPad, filename: boltPad, loaded: true, exports: { App, LogLevel: {} } };
+  require.cache[boltPad] = { id: boltPad, filename: boltPad, loaded: true, exports: { App, LogLevel: {}, webApi: { WebClient } } };
 
   const lees = (f) => JSON.parse(fs.readFileSync(path.join(state, f), 'utf8'));
   const schrijf = (f, d) => fs.writeFileSync(path.join(state, f), JSON.stringify(d));
@@ -78,14 +110,27 @@ module.exports = async function harnas(test, { opstartMs = 2500 } = {}) {
   const body = (user, extra = {}) => ({ user: { id: user }, channel: { id: 'CKANAAL' }, container: { type: 'message' }, actions: [{}], ...extra });
   const klik = (id, user, extra = {}, bodyExtra = {}) => actie(id)({ ack: async () => {}, body: body(user, bodyExtra), action: { action_id: id, ...extra }, client });
   // Draait `/kroketgod <tekst>` als dit lid en geeft het antwoord terug (een commando werkt alleen in kroket-illuminati).
+  // Elk respond-argument komt ook als { text, blocks, response_type } in `antwoorden`.
+  const antwoorden = [];
   async function commando(user, text) {
     let antwoord = '';
     await handlers.command['/kroketgod']({ command: { user_id: user, text, channel_id: 'CKANAAL', channel_name: 'kroket-illuminati', trigger_id: 't' },
-      ack: async () => {}, respond: async (r) => { antwoord += (typeof r === 'string' ? r : r.text) + '\n'; }, client });
+      ack: async () => {}, respond: async (r) => {
+        antwoorden.push(typeof r === 'string' ? { text: r, blocks: undefined, response_type: undefined } : { text: r.text, blocks: r.blocks, response_type: r.response_type });
+        antwoord += (typeof r === 'string' ? r : r.text) + '\n';
+      }, client });
     return antwoord;
   }
   // Draait elke handler die met `app.event(naam, fn)` is geregistreerd, met { event, client, ack } (gebeurtenis('message', { user, text, channel, ts })).
   const gebeurtenis = async (naam, event) => { for (const fn of handlers.event[naam] || []) await fn({ event, client, ack: async () => {} }); };
+  // Dient een modal in als dit lid (`app.view(callbackId, fn)`) en geeft terug waarmee de handler `ack` aanriep, bv. { response_action: 'errors', ... }.
+  async function verstuur(callbackId, user, values) {
+    const fn = handlers.view.find(([k]) => (k instanceof RegExp ? k.test(callbackId) : k === callbackId))[1];
+    let antwoord;
+    await fn({ ack: async (r) => { antwoord = r; return r; }, body: { user: { id: user }, view: { callback_id: callbackId, state: { values }, private_metadata: '' } },
+      view: { callback_id: callbackId, state: { values } }, client });
+    return antwoord;
+  }
   const wacht = (ms) => new Promise((r) => setTimeout(r, ms));
   const ok = (cond, wat) => { console.log(`${cond ? '✔' : '✖'} ${wat}`); if (!cond) process.exitCode = 1; };
 
@@ -93,7 +138,7 @@ module.exports = async function harnas(test, { opstartMs = 2500 } = {}) {
   const index = require(path.join(repo, 'index.js'));
   await wacht(opstartMs);
   try {
-    await test({ klik, commando, lees, schrijf, posts, updates, ephemeral, views, ok, wacht, client, index, state, uitmap, r2, handlers, schakel, gebeurtenis });
+    await test({ klik, verstuur, commando, antwoorden, lees, schrijf, posts, updates, ephemeral, views, reactiesGezet, uploads, ok, wacht, client, index, state, uitmap, r2, handlers, schakel, gebeurtenis });
   } catch (err) { console.error('FOUT', err); process.exitCode = 1; }
   process.exit();
 };

@@ -183,6 +183,24 @@ input[type=number]{width:72px}
 .mh .em{flex:none;font-size:20px;width:40px;height:40px;border-radius:12px;display:grid;place-items:center;background:rgba(240,192,96,.08);border:1px solid rgba(240,192,96,.18)}
 .mh h3{margin:0;font-size:15px}.mh p{margin:0;font-size:12px;color:var(--dim)}
 .mh .badge{align-self:flex-start}
+.egrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:10px;margin-top:12px}
+.etile{display:flex;flex-direction:column;align-items:center;gap:3px;text-align:center;padding:10px 8px;border-radius:12px;background:#1a1208;border:1px solid var(--line);font-size:12px;min-width:0}
+.etile img,.eigen img,.eleeg{border-radius:8px;flex:none}
+.eleeg{display:grid;place-items:center;background:#2a1d0c;color:var(--muted)}
+.etile .ezin{font-weight:650;color:var(--txt);font-size:13px;line-height:1.25;margin-top:4px;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.etile .esub{max-width:100%;font-size:11.5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--dim)}
+.etile .btn{margin-top:5px}
+.elink{background:none;border:0;padding:2px 4px;margin-top:3px;color:var(--muted);font-size:11px;cursor:pointer;text-decoration:underline dotted}
+.elink:hover{color:var(--gold)}
+.etag{font-size:11px;padding:1px 8px;border-radius:99px;background:#2c2010;color:var(--gold);margin-top:3px}
+.etile.klaar{border-color:var(--gold)}
+.etile.open{grid-column:span 2;border-color:var(--gold)}
+.etile input{width:100%;margin-top:6px}
+.etile .row{justify-content:center;gap:6px}
+.seg .n{opacity:.7;font-weight:500;margin-left:2px}
+.eigenl{display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:8px}
+.eigen{display:flex;align-items:center;gap:10px;padding:8px 10px;border-radius:12px;background:#1a1208;border:1px solid var(--line);font-size:13px;min-width:0}
+.eigen .grow{flex:1;min-width:0}.eigen small{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .chip{display:flex;align-items:center;gap:10px;padding:10px 12px;border-radius:12px;background:#1a1208;border:1px solid var(--line);margin-top:8px}
 .chip .em{font-size:18px}
 .chip .grow{flex:1;min-width:0}
@@ -548,7 +566,10 @@ regisseur:`<div class="kpis" id="kp-regisseur"></div>
   ${card('ingrepenPerId','Welke ingrepen','aantal per ingreep, laatste 14 dagen')}
   ${card('verrassingen','Verrassingen deze week','elk bolletje is een verrassing')}
 </div>
-${panel('Niveau en effecten','hoe vaak hij ingrijpt en wat er loopt','<div id="r-effecten"></div>','h-effecten')}`,
+${panel('Niveau en effecten','hoe vaak hij ingrijpt en wat er loopt','<div id="r-effecten"></div>','h-effecten')}
+${panel('De Rotte Kroket','trekking, afblazen en eerdere rondes','<div id="f-rotte"></div><div id="r-rotte"></div>')}
+${panel('Meme van de Dag','werkdagen 15:30, uit het gesprek van vandaag','<div id="f-meme"></div><div id="r-meme"></div>','h-meme')}
+${panel('Emojigieterij','emoji van leden: voorstellen en de eigen lijst','<div id="f-emoji"></div><div id="r-emoji"></div>','h-emoji')}`,
 
 weekvijand:`<div class="kpis" id="kp-weekvijand"></div>
 <div class="grid">
@@ -724,7 +745,50 @@ function renderVandaag(d){
     ||'<li><time></time><span></span><span class="tx muted">nog niets vandaag</span><span></span></li>');
 }
 
-// ── lijsten die elke 15 s opnieuw opgebouwd worden (alleen knoppen, geen invoervelden) ──
+// ── lijsten die elke 15 s opnieuw opgebouwd worden (knoppen; alleen de Emojigieterij heeft invoervelden, zie zetLijst) ──
+// De Emojigieterij: voorgesteld → gevonden (de naam staat in Slack) → opgenomen (de eigen lijst van de Kroket God).
+// Tabbladen per status en een raster van tegels; een knop op een tegel klapt die tegel open voor de actie.
+// EG onthoudt tab, open tegel en 'toon alles' over het verversen heen.
+const EG={filter:null,open:'',meer:false};let _egG={};
+const EG_TABS=[['gevonden','Klaar om op te nemen'],['voorgesteld','Voorgesteld'],['opgenomen','Opgenomen'],['','Alles']];
+const EG_MAX=24;
+function emojiPaneel(g){
+  _egG=g;const vs=g.voorstellen||[],eigen=g.eigen||[];
+  const tel=st=>st?vs.filter(v=>v.status===st).length:vs.length;
+  const f=EG.filter!==null?EG.filter:(tel('gevonden')?'gevonden':'');
+  const zicht=f?vs.filter(v=>v.status===f):vs,toon=EG.meer?zicht:zicht.slice(0,EG_MAX);
+  const beeld=(u,t,px)=>/^https:\/\//.test(u||'')?`<img src="${esc(u)}" alt="" width="${px}" height="${px}" loading="lazy"${t?` title="${esc(t)}"`:''}>`:`<div class="eleeg" style="width:${px}px;height:${px}px">?</div>`;
+  const TAG={gevonden:'🔎 klaar',opgenomen:'⚜️ opgenomen'};
+  const kort=ts=>new Date(ts).toLocaleString('nl-NL',{day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'}).replace(',','');
+  const tegel=v=>{const id=esc(v.id),open=EG.open===v.id;
+    const soort=v.soort==='stijl'?'stijl'+(v.genre?' '+v.genre:''):(v.soort||'stijl');
+    let doe='';
+    if(v.status==='voorgesteld')doe=open
+      ?`<input type="text" id="eg_naam_${id}" maxlength="100" placeholder="naam zoals in Slack" aria-label="Andere naam in Slack"><div class="row"><button class="btn sm gold" data-do="emojiKoppel" data-id="${id}">Koppelen</button><button class="btn sm" data-do="egOpen" data-id="${id}">Sluiten</button></div>`
+      :`<button class="elink" data-do="egOpen" data-id="${id}" title="Koos de mens in Slack een andere naam? Koppel die dan.">andere naam?</button>`;
+    else if(v.status==='gevonden')doe=open
+      ?`<input type="text" id="eg_bet_${id}" maxlength="200" value="${esc('de zin "'+v.zin+'"')}" aria-label="Betekenis"><div class="row"><button class="btn sm gold" data-do="emojiOpnemen" data-id="${id}">Opnemen</button><button class="btn sm" data-do="egOpen" data-id="${id}">Sluiten</button></div>`
+      :`<button class="btn sm gold" data-do="egOpen" data-id="${id}">Opnemen</button>`;
+    else if(v.status==='opgenomen')doe=`<button class="btn sm dng" data-do="emojiSchrappen" data-naam="${esc(v.naam)}">Schrappen</button>`;
+    return`<div class="etile${v.status==='gevonden'?' klaar':''}${open?' open':''}">${beeld(v.url,v.idee,72)}`
+      +`<div class="ezin">«${esc(v.zin)}»</div><div class="esub" title=":${esc(v.naam)}:">:${esc(v.naam)}:</div>`
+      +`<div class="esub">${esc(v.door)}</div><div class="esub">${v.ts?kort(v.ts)+' · ':''}${esc(soort)}</div>`
+      +(TAG[v.status]?`<div class="etag">${TAG[v.status]}</div>`:'')+doe+`</div>`};
+  const urlVan=n=>(vs.find(v=>v.naam===n)||{}).url;
+  const eig=eigen.map(e=>`<div class="eigen">${beeld(urlVan(e.naam),'',32)}<div class="grow"><b>:${esc(e.naam)}:</b><br><small class="muted">${esc(e.betekenis)}</small></div><button class="btn sm dng" data-do="emojiSchrappen" data-naam="${esc(e.naam)}" title="Schrappen" aria-label="Schrappen">✕</button></div>`).join('');
+  const uitleg='Een voorstel staat op klaar zodra de naam in Slack bestaat. Koos de mens daar een andere naam, koppel die dan via Andere naam. Opnemen zet de emoji in de eigen lijst: de Kroket God gebruikt hem dan zelf, in reacties en in zijn tekst. Een tekening toont haar idee als je over het plaatje beweegt.';
+  return`<p class="hint">${g.aan===false?'Staat uit':(g.voorIedereen?'Staat aan voor iedereen':'Staat aan, alleen in het testkanaal')} · ${vs.length} voorstel${vs.length===1?'':'len'} · ${eigen.length} in de eigen lijst${tip(uitleg)}</p>`
+    +(g.slackBereikbaar===false?'<p class="hint"><b class="bad">Slack kon niet bevraagd worden; de status kan achterlopen.</b></p>':'')
+    +`<div class="seg" role="group" aria-label="Filter op status">${EG_TABS.filter(([st])=>!st||tel(st)).map(([st,l])=>`<button type="button" class="${st===f?'on':''}" data-do="egTab" data-v="${st}">${l} <span class="n">${tel(st)}</span></button>`).join('')}</div>`
+    +(toon.length?`<div class="egrid">${toon.map(tegel).join('')}</div>`:'<div class="muted" style="margin-top:10px">niets in deze groep</div>')
+    +(zicht.length>toon.length?`<div style="margin-top:10px"><button class="btn sm" data-do="egMeer">Toon alle ${zicht.length}</button></div>`:'')
+    +`<div class="h4">Eigen lijst</div>`+(eig?`<div class="eigenl">${eig}</div>`:'<div class="muted">nog niets opgenomen</div>');
+}
+// Enter in het veld van een opengeklapte tegel doet hetzelfde als de gouden knop ernaast.
+document.addEventListener('keydown',e=>{const t=e.target;if(e.key!=='Enter'||!t||!t.id)return;
+  if(t.id.startsWith('eg_naam_')){e.preventDefault();emojiKoppel(t.id.slice(8))}else if(t.id.startsWith('eg_bet_')){e.preventDefault();emojiOpnemen(t.id.slice(7))}});
+function tekenEmoji(focus){const e=document.getElementById('r-emoji');if(!e)return;e.innerHTML=emojiPaneel(_egG);
+  if(focus){const i=document.getElementById('eg_naam_'+focus)||document.getElementById('eg_bet_'+focus);if(i){i.focus();i.select&&i.id.startsWith('eg_bet_')&&i.select()}}}
 function lijsten(d){
   const st=d.stats||{},rg=d.regie||{},sp=d.spel||{},cs=sp.casino||{},w=d.winkel||{},L=d.llm||{},kl=kleurVan(d),vp=vandaagPunten(d),niv=NIV[rg.niveau]||0;
   const li=(rows,leeg)=>`<div class="list">${rows.join('')||`<div class="muted">${leeg}</div>`}</div>`;
@@ -792,6 +856,26 @@ function lijsten(d){
         :x.rustdag?`verbod ${dg(x.rustdag)} t/m ${dg(x.rustTot)}${x.gewaarschuwd?' · gewaarschuwd':' · nog niet gewaarschuwd'}`:`reeks ${fmtN(x.reeks)}/${fmtN(cs.reeksLengte)}`;
         return`<div class="li"><b class="grow">${esc(x.naam)}</b><small>${s}</small>${x.rustdag?`<button class="btn sm" data-do="gokpauze" data-id="${esc(x.userId)}" data-naam="${esc(x.naam)}">opheffen</button>`:''}</div>`}),'niemand in een reeks'),
     'h-gokpauze':fmtN(gp.filter(x=>x.rustdag).length)+' met verbod',
+    'r-rotte':(()=>{const r=d.rotteKroket||{};const uit=x=>x.uitgesloten?'uitgesloten':x.ontmaskerd?'ontmaskerd':'ontsnapt';
+      const rijen=(r.rondes||[]).slice().reverse().map(x=>`<div class="li"><b class="grow">${esc(x.verraderNaam)}</b><small>${esc(x.maandag)} · ${esc(x.doel)} ${x.doelGehaald?'gehaald':'niet gehaald'} · ${uit(x)}</small></div>`).join('');
+      return`<p class="hint">Fase: <b>${esc(r.fase||'geen ronde')}</b> · stemmen: <b>${fmtN(r.stemmen||0)}</b></p>
+      <div class="row"><button class="btn gold" data-actie="rotteKroketTrek">🥀 Nu trekken</button><button class="btn dng" data-actie="rotteKroketAfblazen">🌫️ Ronde afblazen</button></div>
+      <div class="list">${rijen||'<div class="muted">nog geen onthulde rondes</div>'}</div>`})(),
+    'r-meme':(()=>{const m=d.meme||{};const ST={geplaatst:'✅ geplaatst',bezig:'⏳ bezig',mislukt:'❌ mislukt',stil:'🤫 stille dag',overgeslagen:'⏭️ overgeslagen'};
+      const kaart=(r,kop)=>!r?'':`<div class="h4">${kop}</div><div class="li"><div class="grow"><b>${esc(ST[r.status]||r.status)}</b>${r.cijfer!=null?` <b>${+r.cijfer}/10</b>`:''} <small>${esc(r.dag||'')}${r.klaar?' · '+uur(r.klaar):''}${r.modus?' · '+esc(r.modus):''}</small>`
+        +(r.woorden?`<br>«${esc(r.woorden)}» <small>${esc(r.genreNaam||'')}</small>`:'')
+        +(r.caption?`<br><small>${esc(r.caption)}${r.spreker?' · naar '+esc(r.spreker):''}</small>`:'')
+        +(r.bytes?`<br><small>GIF ${fmtN(r.bytes/1024)} KB · emoji ${r.emojiBytes?fmtN(r.emojiBytes/1024)+' KB':'–'}${r.emojiNaam?' · :'+esc(r.emojiNaam)+':':''}</small>`:'')
+        +(r.fout?`<br><small class="bad">${esc(r.fout)}</small>`:'')+(r.emojiFout?`<br><small class="bad">emoji: ${esc(r.emojiFout)}</small>`:'')
+        +(r.keurWaarom?`<br><small class="muted">keurmeester: ${esc(r.keurWaarom)}</small>`:'')
+        +(r.reden?`<br><small class="muted">${esc(r.reden)}</small>`:'')+`</div></div>`;
+      const week=(m.week||[]).map(x=>`<div class="li"><b class="grow">${dg(x.dag)}</b><small>${esc(ST[x.status]||x.status)}${x.cijfer!=null?' · '+(+x.cijfer)+'/10':''}</small></div>`).join('');
+      return`<p class="hint">${m.aan?'Staat aan':'Staat uit'}${m.bezig?' · er wordt nu een meme gemaakt':''}. Drempel ${esc(m.drempel||'normaal')} (${+(m.drempelCijfer||7)}+), hooguit ${+(m.perWeek||3)} per week, deze week ${+(m.dezeWeek||0)}. Nu maken plaatst hem in het hoofdkanaal en telt als de meme van vandaag; een proef gaat naar het testkanaal en telt niet mee.</p>
+      <div class="row"><button class="btn gold" data-do="memeNu">🖼️ Meme nu maken</button><button class="btn" data-actie="memeProef">🧪 Proef in testkanaal</button></div>
+      ${kaart(m.laatste,'Laatste dag')}${kaart(m.proef,'Laatste proef')}<div class="h4">Deze week</div><div class="list">${week||'<div class="muted">nog geen memes</div>'}</div>`})(),
+    'h-meme':(()=>{const m=d.meme||{};return m.bezig?'bezig':m.laatste?esc(m.laatste.status):(m.aan?'aan':'uit')})(),
+    'r-emoji':emojiPaneel(d.emojiGieterij||{}),
+    'h-emoji':(()=>{const g=d.emojiGieterij||{};const n=(g.voorstellen||[]).filter(v=>v.status==='gevonden').length;return n?n+' klaar om op te nemen':(g.aan===false?'uit':(g.voorIedereen?'aan':'proef'))})(),
     'r-effecten':`<div class="row" style="margin-bottom:12px"><span class="muted">Niveau</span><div class="seg" role="group">${['uit','laag','normaal','wild'].map(n=>`<button type="button" class="${n===rg.niveau?'on':''}" data-do="niveau" data-v="${n}">${n}</button>`).join('')}</div><span class="muted">Schatkist <b style="color:var(--txt)">${fmtN(rg.schatkist||0)} pt</b></span></div>`
       +(effecten.length?effectChips(effecten):'<div class="muted">geen lopende effecten</div>'),
     'h-effecten':fmtN(effecten.length)+' lopend',
@@ -837,9 +921,9 @@ function formulieren(d){
     ${chk('i_spaar',s.spaarstand,'Spaarstand (licht)','Forceert het lichte, goedkope model en slaat Gemini en Cerebras over. Bespaart schaarse quota, iets lagere kwaliteit.')}
     ${chk('i_allianties',s.alliantiesActief,'Allianties actief','Uit = alle heilige verbonden zijn GEPAUZEERD. De verbonden blijven bestaan en vervallen niet (ze staan nog in het overzicht en in ieders dossier), maar ze geven en kosten voorlopig niets: geen Verbondszegen bij puntenwinst, geen solidariteitsbonus bij een relikwie, geen verbondstrouw bij eer, geen pact-bescherming bij een beroep, en een bondgenoot valt niet mee in een verbanning. Ook de beschermingen liggen stil: tijdens de pauze mag een lid zijn eigen bondgenoot duelleren en beroven. Er kunnen geen verbonden gesloten of verbroken worden zolang dit uit staat. Zet je het weer aan, dan doen alle bestaande verbonden meteen weer mee.')}
     ${chk('i_straattaal',s.straattaal,'Straattaalmodus','Aan = de Kroket God spreekt straattaal. Zijn karakter, macht en formaten blijven precies hetzelfde (hij oordeelt, decreteert en straft nog steeds), alleen zijn woordkeus verandert: wollah, ouleh, yusu, drerrie, niffo, tantoe, safi. Plus een eigen kroketleer-woordenboek (krokku voor kroketpunten, goudbruin voor perfect, slappo, magnetrontje, korstwollah, uitgefrituurd). Werkt direct na opslaan en geldt voor alles wat hij zegt, overal. Uit = de gewone plechtige stem.')}
-    ${chk('i_emojiRegels',s.emojiRegels!==false,'Emoji: vaste regels','De Kroket God zet stil één emoji op een bericht dat erom vraagt: 🚨 ketchup op een kroket, 🧢 bluf, 🤡 opscheppen, 🎂 verjaardag, 👁️ wie het óver hem heeft, en eigen emoji als :ohhellno: (airfryer), :shame-nun: (excuses), :sad-cat: (punten kwijt), :elmo-money: (lenen), :bosschebol: en :worstenbrood: (lib/emojireacties.js). Geen LLM. De Duitse vlag voor wie een ander erbij lapt, staat hier los van en blijft altijd aan.')}
-    ${chk('i_emojiSlim',s.emojiSlim!==false,'Emoji: slimme laag','Bij een deel van de berichten zonder regel kiest een klein model uit 18 reacties: 😏 sarcasme, 🙄 zeuren, 🍿 drama, 🔥 sterk punt, 👑 gelijk, ⚖️ oordeel, plus twaalf eigen emoji (:facepalm:, :this-is-fine:, :uno_reverse:, :party_parrot:, :panic: …), of meestal niets. Kost één Groq-call per beoordeeld bericht, nooit Gemini.')}
-    <label class="numl"><span>Emoji-frequentie${tip('Laag: hoogstens 3 per uur, per persoon één per uur, de helft van de regelkansen, en de slimme laag kijkt naar 1 op de 10 berichten. Normaal: 8 per uur, één per persoon per 20 minuten. Hoog: 15 per uur. Zeldzaam is bijzonder.')}</span><select id="i_emojiFreq">${['laag','normaal','hoog'].map(f=>`<option value="${f}"${(s.emojiFrequentie||'laag')===f?' selected':''}>${f}</option>`).join('')}</select></label>
+    ${chk('i_emojiRegels',s.emojiRegels!==false,'Emoji: vaste regels','De Kroket God zet stil één emoji op een bericht dat erom vraagt: 🚨 ketchup op een kroket, 🧢 bluf, 🤡 opscheppen, 🎂 verjaardag, 👁️ wie het óver hem heeft, en eigen emoji als :ohhellno: (airfryer), :shame-nun: (excuses), :naarhr: (ongepast), :paardenstal: (een uitdaging), :tavernehoek: (de klap), :krokethaatmij: (pech) en :ffcasino: (gokken) (lib/emojireacties.js). Dezelfde regels reiken de Kroket God en de gasten soms een eigen emoji aan om zelf in hun tekst te zetten, en Benito krijgt heel soms :shhhbenito: als hij doordramt. Geen LLM. De Duitse vlag voor wie een ander erbij lapt, staat hier los van en blijft altijd aan.')}
+    ${chk('i_emojiSlim',s.emojiSlim!==false,'Emoji: slimme laag','Bij een deel van de berichten zonder regel kiest een klein model uit 28 reacties: 😏 sarcasme, 🙄 zeuren, 🍿 drama, 🔥 sterk punt, 👑 gelijk, ⚖️ oordeel, plus eigen emoji (:facepalm:, :this-is-fine:, :uno_reverse:, :krokethaatmij:, :watnouweer:, :hihi:, :wiebenjij: …), of meestal niets. Kost één Groq-call per beoordeeld bericht, nooit Gemini.')}
+    <label class="numl"><span>Emoji-frequentie${tip('Laag: hoogstens 3 per uur, per persoon één per uur, de helft van de regelkansen, en de slimme laag kijkt naar 1 op de 10 berichten. Een eigen emoji om zelf te schrijven: hoogstens 2 keer per uur. Normaal: 8 per uur, één per persoon per 20 minuten, 4 schrijftips per uur. Hoog: 15 per uur. Zeldzaam is bijzonder.')}</span><select id="i_emojiFreq">${['laag','normaal','hoog'].map(f=>`<option value="${f}"${(s.emojiFrequentie||'laag')===f?' selected':''}>${f}</option>`).join('')}</select></label>
   </div>
   <div><div class="h4">Providers uit${tip('Vink een LLM-provider aan om hem tijdelijk uit de antwoord-keten te halen, bv. bij een storing. Er blijft altijd minstens een werkend model over.')}</div>${provs}
     <div class="h4" style="margin-top:16px">Kansen</div>
@@ -852,6 +936,12 @@ function formulieren(d){
 <label class="field" style="margin-top:12px"><span>Heftigheid van het decreet${tip('Hoe sterk de Kroket God het decreet doorvoert: links = subtiele vleug, rechts = absolute obsessie die elke reactie doordrenkt.')} <span id="i_decreetIntPct" class="muted">${pct}%</span></span><input type="range" min="0" max="100" id="i_decreetInt" value="${pct}" style="accent-color:var(--amber)"></label>
 <label class="field" style="margin-top:12px"><span>Eer: huisonderwerpen${tip('Komma-gescheiden lijst van zaken die binnen dit genootschap sowieso zwaarder wegen bij een eerbewijs. Raakt een ingetypte reden er een, dan gaat het oordeel van de jury een klasse omhoog: zwak wordt degelijk, sterk wordt legendarisch. Bedoeld voor dingen die een taalmodel onmogelijk kan weten. Werkt direct na opslaan, ook op verbogen vormen en ongeacht hoofdletters.')}</span><input id="i_huis" type="text" value="${esc(s.eerHuisonderwerpen||'')}" placeholder="tavernehoek, de kelder"></label>
 <div class="row" style="margin-top:14px"><button class="btn gold" data-save>💾 Opslaan</button><button class="btn" data-actie="resetCooldowns">♻️ Reset cooldowns</button><button class="btn" data-actie="ververseQuota">📊 Ververs quota</button><button class="btn" data-actie="statusMeldingen">📬 Statusmeldingen nu sturen</button><button class="btn" data-actie="appHomeVerversen">🏠 App Home verversen</button></div>`,
+    'f-rotte':`<div class="fgrid"><div>${chk('i_rotteKroket',(d.rotteKroket||{}).aan,'De Rotte Kroket aan','Om de week sluipt er een verrader tussen de leden. Elk vinkje hier slaat zichzelf meteen op.')}
+      <label class="field"><span>Eerste ronde: een maandag${tip('De rondes lopen om de week vanaf deze maandag. Leeg = de klok trekt nooit; dan kan het alleen met de knop Nu trekken.')}</span><input type="date" id="i_rotteKroketAnker" value="${esc((d.rotteKroket||{}).anker||'')}"></label></div></div>`,
+    'f-meme':`<div class="fgrid"><div>${chk('i_memeVanDeDag',(d.meme||{}).aan!==false,'Meme van de Dag aan','Elke werkdag om 15:30 kiest de Kroket God een moment uit het gesprek van vandaag en plaatst er een geanimeerde meme van, met de emoji-versie in de draad. Niet in het weekend, op feestdagen of op een stille dag. Elk vinkje hier slaat zichzelf meteen op.')}</div>
+  <label class="field"><span>Drempel${tip('De keurmeester geeft elke meme een cijfer van 1 tot 10 (een gewone dag is 4 tot 6). Alleen met minstens dit cijfer komt hij in het kanaal; anders slaat de Kroket God de dag over. De knop Meme nu maken en de proef negeren de drempel.')}</span><select id="i_memeDrempel">${[['soepel','soepel (6+)'],['normaal','normaal (7+)'],['streng','streng (8+)']].map(([v,t])=>`<option value="${v}"${(s.memeDrempel||'normaal')===v?' selected':''}>${t}</option>`).join('')}</select></label>
+  <label class="field"><span>Hooguit per week${tip('Zoveel memes per week (maandag tot en met zondag), ook als er meer grappig genoeg zijn. Een meme via de knop telt mee, een proef niet.')}</span><select id="i_memePerWeek">${[[1,'1'],[2,'2'],[3,'3'],[5,'5 (elke werkdag)']].map(([v,t])=>`<option value="${v}"${+(s.memePerWeek||3)===v?' selected':''}>${t}</option>`).join('')}</select></label></div></div>`,
+    'f-emoji':`<div class="fgrid"><div>${chk('i_emojiGieterij',(d.emojiGieterij||{}).aan!==false,'Emojigieterij aan','Leden laten met /kroketgod paneer een zin tot een bewegende Slack-emoji paneren, publiek in het kanaal en tegen kroketpunten. Een mens voegt hem daarna zelf toe in Slack; hieronder neemt u hem op in de eigen lijst. Elk vinkje hier slaat zichzelf meteen op.')}${chk('i_emojiVoorIedereen',!!(d.emojiGieterij||{}).voorIedereen,'Voor iedereen','Uit: proef, het commando werkt alleen in het testkanaal. Aan: alle leden kunnen het gebruiken in het kanaal en de App Home, één emoji per lid per uur. In het testkanaal blijft het gratis en onbeperkt.')}${chk('i_emojiTekening',(d.emojiGieterij||{}).tekening!==false,'De AI tekent zelf','Aan: bij elke emoji tekent het taalmodel een eigen plaatje bij precies die zin, naast de regie. Dat zijn twee modelaanroepen per emoji, uit het gratis dagquotum dat de hele bot deelt. Uit: alleen de regie, één aanroep.')}${chk('i_emojiSpot',(d.emojiGieterij||{}).spot!==false,'Spot-emoji','Na een zondebok, een toegekende gele of rode kaart of een verlies op de hoogste casino-inzet giet de Kroket God soms zelf een emoji over het doelwit, met een sneer erbij: 40 % kans, hooguit 2 per week, nooit twee keer achter elkaar dezelfde. Tijdens de proef komt hij in het testkanaal.')}</div></div>`,
     'f-casino':`<div class="fgrid"><div>${chk('i_casinoAan',s.casinoAan!==false,'Casino open','Uit = /kroketgod casino en de knop in de Home-tab melden dat het casino gesloten is. Een open hand blijft bewaard tot het weer opengaat.')}</div>
   <label class="field"><span>Max inzet per spel${tip('Hoogstens zoveel kroketpunten per spel, en nooit meer dan de helft van iemands bezit. 1 tot 10.')}</span><input type="number" min="1" max="10" id="i_casinoMax" value="${+(s.casinoMaxInzet||5)}"></label>
   <label class="field"><span>Spellen per dag per lid${tip('Alle casinospellen samen. 1 tot 50.')}</span><input type="number" min="1" max="50" id="i_casinoPerDag" value="${+(s.casinoPerDag||10)}"></label></div>
@@ -930,13 +1020,21 @@ function render(d){
   $('#mood').textContent='stemming: '+(bot.stemming||'—');
   $('#vrijdag').textContent=bot.weekend?'weekend, heilig moment geweest':'vrijdag 12:00 over '+dur(bot.vrijdagSec);
   const k=kpis(d);for(const id in k){const e=document.getElementById('kp-'+id);if(e)e.innerHTML=k[id]}
-  const l=lijsten(d);for(const id in l){const e=document.getElementById(id);if(e)e.innerHTML=l[id]}
+  const l=lijsten(d);for(const id in l){const e=document.getElementById(id);if(e)zetLijst(e,l[id])}
   const b=badges(d);$$('[data-b]').forEach(e=>{const t=b[e.dataset.b]||'';e.textContent=t;e.hidden=!t});
   Object.assign(CH,grafieken(d));hideTip();$$('.chart').forEach(x=>{x._w=0;draw(x)});
   _personas={};(d.personas||[]).forEach(p=>{_personas[p.id]=p});
   const sel=$('#i_regieNiveau');if(sel&&document.activeElement!==sel)sel.value=(d.regie||{}).niveau||'normaal';
   if($('#logzoek').value)filterLogs();
   fresh=0;tel();
+}
+// Een lijst opnieuw opbouwen. De Emojigieterij heeft invoervelden in haar lijst: een veld waarin de eigenaar
+// nu typt, verdwijnt niet onder zijn handen, en wat hij elders typte, staat er na het verversen nog.
+function zetLijst(e,html){
+  const a=document.activeElement;if(a&&a.tagName==='INPUT'&&e.contains(a))return;
+  const getypt=[...e.querySelectorAll('input[id]')].filter(i=>i.value!==i.defaultValue).map(i=>[i.id,i.value]);
+  e.innerHTML=html;
+  getypt.forEach(([id,v])=>{const i=document.getElementById(id);if(i)i.value=v});
 }
 function zetStatus(t){$('#status').className='pill off';$('#status_t').textContent=t}
 function tick(){
@@ -959,14 +1057,29 @@ function saveToken(){const t=$('#login_token').value.trim();if(!t)return;_tok=t;
 function showLogin(){$('#login_overlay').style.display='flex'}
 function post(url,body,okmsg,statusId){var st=typeof statusId==='object'?statusId:document.getElementById(statusId||'i_status');if(st)st.textContent='…';var tok=getToken();return fetch(url,{method:'POST',headers:{'Content-Type':'application/json','Authorization':tok?'Bearer '+tok:''},body:JSON.stringify(body)}).then(function(r){return r.json();}).then(function(j){if(j.error&&j.error.indexOf('DASHBOARD_TOKEN')!==-1){showLogin();return;}var m=j.ok?((j.bericht||okmsg)+' ✓'):('Fout: '+(j.error||''));if(st)st.textContent=m;say(m);}).catch(function(){if(st)st.textContent='Fout';say('Fout');});}
 const later=ms=>()=>setTimeout(tick,ms||800);
+// Elk vinkje van een instelling slaat zichzelf meteen op (wens van de eigenaar); Opslaan bij Instellingen
+// stuurt ze ook mee, met dezelfde waarde. Niet hier: de vinkjes die bij een knop horen (persona, winkel).
+const ZELF_OPSLAAN={i_stil:'stilModus',i_weekend:'weekendRust',i_dm:'statusMeldingen',i_menties:'menties',i_test:'alleenTestkanaal',
+  i_spaar:'spaarstand',i_allianties:'alliantiesActief',i_straattaal:'straattaal',i_emojiRegels:'emojiRegels',i_emojiSlim:'emojiSlim',
+  i_casinoAan:'casinoAan',i_rotteKroket:'rotteKroket',i_memeVanDeDag:'memeVanDeDag',i_emojiGieterij:'emojiGieterij',
+  i_emojiVoorIedereen:'emojiVoorIedereen',i_emojiTekening:'emojiTekening',i_emojiSpot:'emojiSpot',i_emojiZelfkritiek:'emojiZelfkritiek'};
+document.addEventListener('change',e=>{const t=e.target;if(!t||t.type!=='checkbox')return;
+  if(t.hasAttribute('data-prov')){post('/api/instellingen',{providerUit:providersUit()},'Opgeslagen').then(later(300));return;}
+  const k=ZELF_OPSLAAN[t.id];if(k)post('/api/instellingen',{[k]:t.checked},'Opgeslagen').then(later(300));});
 
 // ── acties (dezelfde endpoints en actienamen als het oude dashboard) ──
 function doeActie(a){post('/api/actie',{actie:a},'Uitgevoerd','i_actiestatus').then(later());}
 function nbNiveau(v){const sel=$('#i_regieNiveau');if(sel)sel.value=v; // zodat Opslaan bij Instellingen het niet terugzet
   post('/api/instellingen',{regieNiveau:v},'Niveau: '+v).then(later(300));}
 function regieVerrassingStop(){if(!confirm('Verrassing stil beëindigen, zonder uitbetaling?'))return;post('/api/actie',{actie:'regieVerrassingStop'},'Beëindigd').then(later());}
+function memeNu(){if(!confirm('Nu een meme maken in het hoofdkanaal? Dat telt als de meme van vandaag.'))return;doeActie('memeNu');}
 function regieZaakStop(){if(!confirm('Zaak stil beëindigen, zonder uitspraak?'))return;post('/api/actie',{actie:'regieZaakStop'},'Beëindigd').then(later());}
 function regieStop(id){post('/api/actie',{actie:'regieEffectStop',id:id},'Beëindigd').then(later());}
+function emojiKoppel(id){const v=((document.getElementById('eg_naam_'+id)||{}).value||'').trim();if(!v){say('Fout: vul de naam in die in Slack staat');return;}
+  EG.open='';document.activeElement&&document.activeElement.blur();post('/api/actie',{actie:'emojiKoppel',id:id,naam:v},'Gekoppeld').then(later());}
+function emojiOpnemen(id){const v=((document.getElementById('eg_bet_'+id)||{}).value||'').trim();if(!v){say('Fout: geef een betekenis');return;}
+  EG.open='';document.activeElement&&document.activeElement.blur();post('/api/actie',{actie:'emojiOpnemen',id:id,betekenis:v},'Opgenomen').then(later());}
+function emojiSchrappen(naam){if(!confirm('Emoji :'+naam+': uit de eigen lijst schrappen?'))return;post('/api/actie',{actie:'emojiSchrappen',naam:naam},'Geschrapt').then(later());}
 function skip(soort,key,ts,id){post('/api/overslaan',{soort:soort,key:key||'',ts:ts,id:id},'Overgeslagen').then(later());}
 function scoreDelta(uid,delta){post('/api/score',{userId:uid,delta:delta},'Score aangepast').then(later());}
 function casinoBonus(){post('/api/casino',{soort:'bonus',aantal:+document.getElementById('i_casinoBonus').value||0},'Opgeslagen','cb_status').then(later());}
@@ -984,9 +1097,10 @@ function eerGeef(){
   document.getElementById('e_reden').value='';
   setTimeout(tick,1200);
 }
+function providersUit(){var uit=[];document.querySelectorAll('[data-prov]').forEach(function(c){if(c.checked)uit.push(c.getAttribute('data-prov'));});return uit;}
 function bewaar(){
-  var uit=[];document.querySelectorAll('[data-prov]').forEach(function(c){if(c.checked)uit.push(c.getAttribute('data-prov'));});
-  post('/api/instellingen',{stemmingOverride:document.getElementById('i_stemming').value,stilModus:document.getElementById('i_stil').checked,weekendRust:document.getElementById('i_weekend').checked,statusMeldingen:document.getElementById('i_dm').checked,menties:document.getElementById('i_menties').checked,alleenTestkanaal:document.getElementById('i_test').checked,spaarstand:document.getElementById('i_spaar').checked,alliantiesActief:document.getElementById('i_allianties').checked,straattaal:document.getElementById('i_straattaal').checked,emojiRegels:document.getElementById('i_emojiRegels').checked,emojiSlim:document.getElementById('i_emojiSlim').checked,emojiFrequentie:document.getElementById('i_emojiFreq').value,providerUit:uit,kortafKans:(+document.getElementById('i_kortaf').value||0)/100,warrigKans:(+document.getElementById('i_warrig').value||0)/100,vrijdagAppendKans:(+document.getElementById('i_vrijdag').value||0)/100,decreetVanDeDag:document.getElementById('i_decreet').value,decreetIntensiteit:(+document.getElementById('i_decreetInt').value||0)/100,eerHuisonderwerpen:document.getElementById('i_huis').value,casinoAan:document.getElementById('i_casinoAan').checked,casinoMaxInzet:+document.getElementById('i_casinoMax').value||5,casinoPerDag:+document.getElementById('i_casinoPerDag').value||10,regieNiveau:document.getElementById('i_regieNiveau').value,homeVersie:document.getElementById('i_homeVersie').value,appToegang:document.getElementById('i_appToegang').value},'Opgeslagen');
+  var uit=providersUit();
+  post('/api/instellingen',{stemmingOverride:document.getElementById('i_stemming').value,stilModus:document.getElementById('i_stil').checked,weekendRust:document.getElementById('i_weekend').checked,statusMeldingen:document.getElementById('i_dm').checked,menties:document.getElementById('i_menties').checked,alleenTestkanaal:document.getElementById('i_test').checked,spaarstand:document.getElementById('i_spaar').checked,alliantiesActief:document.getElementById('i_allianties').checked,straattaal:document.getElementById('i_straattaal').checked,emojiRegels:document.getElementById('i_emojiRegels').checked,emojiSlim:document.getElementById('i_emojiSlim').checked,emojiFrequentie:document.getElementById('i_emojiFreq').value,providerUit:uit,kortafKans:(+document.getElementById('i_kortaf').value||0)/100,warrigKans:(+document.getElementById('i_warrig').value||0)/100,vrijdagAppendKans:(+document.getElementById('i_vrijdag').value||0)/100,decreetVanDeDag:document.getElementById('i_decreet').value,decreetIntensiteit:(+document.getElementById('i_decreetInt').value||0)/100,eerHuisonderwerpen:document.getElementById('i_huis').value,casinoAan:document.getElementById('i_casinoAan').checked,casinoMaxInzet:+document.getElementById('i_casinoMax').value||5,casinoPerDag:+document.getElementById('i_casinoPerDag').value||10,regieNiveau:document.getElementById('i_regieNiveau').value,homeVersie:document.getElementById('i_homeVersie').value,rotteKroket:document.getElementById('i_rotteKroket').checked,rotteKroketAnker:document.getElementById('i_rotteKroketAnker').value,memeVanDeDag:document.getElementById('i_memeVanDeDag').checked,memeDrempel:document.getElementById('i_memeDrempel').value,memePerWeek:+document.getElementById('i_memePerWeek').value,emojiGieterij:document.getElementById('i_emojiGieterij').checked,emojiVoorIedereen:document.getElementById('i_emojiVoorIedereen').checked,emojiTekening:document.getElementById('i_emojiTekening').checked,emojiSpot:document.getElementById('i_emojiSpot').checked,appToegang:document.getElementById('i_appToegang').value},'Opgeslagen');
 }
 var verkondigBezig=false;
 function verkondig(modus){
@@ -1210,7 +1324,7 @@ function personaVerwijder(id){
 const DOE={effectStop:x=>regieStop(x.id),verrassingStop:()=>regieVerrassingStop(),zaakStop:()=>regieZaakStop(),niveau:x=>nbNiveau(x.v),
   score:x=>scoreDelta(x.id,+x.delta),ban:x=>banActie(x.id,x.wat),appOntkoppel:x=>appOntkoppel(x.id,x.naam),winkelWeg:x=>winkelVerwijder(x.id,x.item),gokpauze:x=>gokpauzeOpheffen(x.id,x.naam),
   bonus:()=>casinoBonus(),skip:x=>skip(x.soort,x.key,+x.ts||0,x.id||''),
-  pTerug:x=>gastTerug(x.id),pBewerk:x=>personaBewerk(x.id),pSchakel:x=>personaSchakel(x.id),pVerwijder:x=>personaVerwijder(x.id)};
+  memeNu:()=>memeNu(),emojiKoppel:x=>emojiKoppel(x.id),egTab:x=>{EG.filter=x.v;EG.meer=false;EG.open='';tekenEmoji()},egOpen:x=>{EG.open=EG.open===x.id?'':x.id;tekenEmoji(EG.open)},egMeer:()=>{EG.meer=true;tekenEmoji()},emojiOpnemen:x=>emojiOpnemen(x.id),emojiSchrappen:x=>emojiSchrappen(x.naam),pTerug:x=>gastTerug(x.id),pBewerk:x=>personaBewerk(x.id),pSchakel:x=>personaSchakel(x.id),pVerwijder:x=>personaVerwijder(x.id)};
 document.addEventListener('click',e=>{
   const a=e.target.closest('a[href^="#"]');
   if(a){const id=a.getAttribute('href').slice(1);if(id){e.preventDefault();ga(id)}return}

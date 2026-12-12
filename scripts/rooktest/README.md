@@ -21,12 +21,16 @@ Draaien (vanuit de repo-root): `node scripts/rooktest/<script>.js`. Het harnas s
 
 - `klik(actionId, userId, extra)`: drukt een knop in, bijvoorbeeld `klik('wapen_kies', 'UA', { selected_option: { value: 'kroketmes' } })`.
 - `commando(userId, tekst)`: draait `/kroketgod <tekst>` en geeft het antwoord als tekst terug.
+- `antwoorden`: elk `respond`-argument van `commando`, als `{ text, blocks, response_type }` (de laatste is `h.antwoorden.at(-1)`), voor efemere antwoorden met blokken.
+- `schakel.emoji`: wat `emoji.list` teruggeeft (`{ naam: url }`, standaard leeg), of een functie die zo'n object teruggeeft of gooit (`() => { throw new Error('missing_scope'); }`). De bot onthoudt de lijst tien minuten; `index.vergeetEmojiLijst()` laat een nieuwe waarde meteen gelden.
+- `verstuur(callbackId, userId, values)`: dient een modal in (`app.view`) met `view.state.values` = `values` en geeft het argument van `ack` terug (`undefined` bij succes, `{ response_action: 'errors', errors }` bij een weigering), bijvoorbeeld `verstuur('modal_rk_stem', 'UA', { rk_stem: { rk_stem_keuze: { selected_option: { value: 'UB' } } } })`.
 - `gebeurtenis(naam, event)`: draait elke handler die met `app.event(naam, fn)` is geregistreerd met `{ event, client }`, bijvoorbeeld `gebeurtenis('reaction_added', { user, reaction, item, item_user, event_ts })`.
 - `lees(bestand)` en `schrijf(bestand, data)`: de JSON-state in de tijdelijke map.
 - `posts` (alle `chat.postMessage`, met `text`, `blocks`, `thread`, `ts`) en `updates` (alle `chat.update`).
 - `ok(voorwaarde, omschrijving)`: print ✔ of ✖ en zet de exitcode op 1 bij een falende voorwaarde.
 - `gebeurtenis(naam, event)`: vuurt een Slack-event af (`app.event`), bijvoorbeeld `gebeurtenis('message', { user, text, channel: 'CKANAAL', ts })`.
 - `wacht(ms)`, `client` (de nep-Slack-client), `index` (wat `index.js` exporteert onder `KROKET_ROOKTEST`: `regieTik`, `bouwRegieStand`, `voerIngreepUit`, `UITVOERDERS`, `regieStaat`, `bewaarRegie`, `mogAutonoomPosten`, `werkdagenStil`), `state` en `uitmap` (de paden), `r2` (de nep-uploads), `handlers`, `schakel.faalPost` (zet op `true` en `chat.postMessage` gooit, om een mislukte post te testen).
+- `uploads` (alle `files.uploadV2`, met `kanaal`, `thread`, `filename`, `buf`, `tekst`, `id`, `ts`). `conversations.history` en `conversations.replies` geven die uploads standaard terug als berichten (nieuwste eerst), zodat code het bericht van een upload kan terugvinden. `schakel.historie = (fn, args) => ({ ok: true, messages: [...] })` geeft een eigen antwoord (geef niets terug voor het standaardantwoord); `schakel.faalUpload` werkt als `faalPost`, maar voor uploads.
 
 Opties: `harnas(test, { opstartMs })` wacht standaard 2500 ms op de opstart van de bot.
 
