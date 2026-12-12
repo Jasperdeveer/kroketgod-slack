@@ -66,16 +66,18 @@ const emojiKluis = require('./lib/emojikluis.js').maakEmojiKluis();
 // response_url van een knop in de app. Per start nieuw; het verlaat het proces nooit.
 const PROCES_GEHEIM = require('crypto').randomBytes(16).toString('hex');
 const botUserIdZonderSlack = () => kanaalOpslag.meta().botUserId || 'UKROKETGOD';
+// De kanaalleden in stand 'app' (spec §4): members.json plus open uitnodigingen (die komen in Taak 9), min wie geweerd
+// is. De enige bron: de eigen client (conversations.members, en daarmee magApp) en de @-lijst van de app lezen deze.
+const kanaalLedenApp = () => {
+  const geweerd = kanaalOpslag.meta().geweerd || {};
+  return Object.keys(loadMembers()).filter((id) => !geweerd[id]);
+};
 const eigenClient = require('./lib/eigenclient.js').maakEigenClient({
   opslag: kanaalOpslag,
   kanaalId: STAND.kanaalId,
   kanaalNaam: (process.env.ALLOWED_CHANNELS || 'kroket-illuminati').split(',')[0],
   botUserId: botUserIdZonderSlack,
-  // De kanaalleden (spec §4): members.json plus open uitnodigingen (die komen in Taak 9), min wie geweerd is.
-  leden: () => {
-    const geweerd = kanaalOpslag.meta().geweerd || {};
-    return Object.keys(loadMembers()).filter((id) => !geweerd[id]);
-  },
+  leden: kanaalLedenApp,
   lid: (id) => loadMembers()[id] || null,
   postvak: (userId, { text, blocks }) => bewaarBericht(userId, { text, blocks }),
   // naKick is de enige die meta.geweerd schrijft (zie lib/eigenclient.js, conversations.kick).
@@ -24237,10 +24239,7 @@ function startIPhoneApp() {
         procesGeheim: PROCES_GEHEIM,
         kanaalNaam: ALLOWED_CHANNELS[0],
         lidInfo: (id) => { const m = loadMembers()[id]; return m ? { naam: m.bijnaam || m.naam || id } : null; },
-        kanaalLeden: async () => {
-          const geweerd = kanaalOpslag.meta().geweerd || {};
-          return Object.keys(loadMembers()).filter((id) => !geweerd[id]);
-        },
+        kanaalLeden: async () => kanaalLedenApp(), // dezelfde lijst als de eigen client (en magApp)
       },
     });
     server.on('listening', () => {
