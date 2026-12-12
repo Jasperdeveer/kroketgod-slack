@@ -2,13 +2,17 @@
 // Gebruik, in een eigen script (zie regie-geraamte.js en README.md):
 //   require('./harnas.js')(async (h) => { ... h.ok(voorwaarde, 'omschrijving'); });
 // Het harnas start de bot, wacht tot de opstart klaar is, draait jouw functie en sluit af met exitcode
-// 0 als elke `ok` slaagde, anders 1.
+// 0 als elke `ok` slaagde, anders 1. Ook 1: index.js laden of opstarten faalt, of de test controleert niets.
+// Met { stand: 'app' } draait de bot zonder Slack (LokaleApp en de eigen client); zie README.md.
 'use strict';
 const path = require('path');
 const fs = require('fs');
 const os = require('os');
+const crypto = require('crypto');
 
-module.exports = async function harnas(test, { opstartMs = 2500 } = {}) {
+module.exports = async function harnas(test, { opstartMs = 2500, stand = 'slack', open = false, env = {}, voorStart } = {}) {
+  if (!['slack', 'app'].includes(stand)) throw new Error(`onbekende stand: ${stand}`);
+  const zonderSlack = stand === 'app';
   const repo = path.join(__dirname, '..', '..');
   const state = fs.mkdtempSync(path.join(os.tmpdir(), 'rooktest-state-'));
   const uitmap = fs.mkdtempSync(path.join(os.tmpdir(), 'rooktest-uit-'));
@@ -24,7 +28,10 @@ module.exports = async function harnas(test, { opstartMs = 2500 } = {}) {
     SAMBANOVA_API_KEY: '', HF_API_TOKEN: '', IMGBB_API_KEY: '', CLOUDFLARE_API_TOKEN: '', CF_AI_TOKEN: '', DASHBOARD_TOKEN: 'nep',
     R2_ACCOUNT_ID: 'acc', R2_ACCESS_KEY_ID: 'id', R2_SECRET_ACCESS_KEY: 'geheim', R2_BUCKET: 'emmer', R2_PUBLIC_URL: 'https://beeld.voorbeeld.nl',
     APP_BASIS_URL: '', // de iPhone-app (poort 3002) blijft uit
-  });
+    KROKET_MODUS: stand,
+  }, env);
+  // Stand 'app': de Slack-tokens leeg, nooit gewist. Een gewiste variabele laat dotenv een echte .env inlezen.
+  if (zonderSlack) Object.assign(process.env, { SLACK_BOT_TOKEN: '', SLACK_APP_TOKEN: '', SLACK_SIGNING_SECRET: '', KROKET_MODUS: 'app' });
 
   // Nep-R2: elke PUT naar *.r2.cloudflarestorage.com lukt, en het bestand komt in de uitmap. De rest faalt.
   const r2 = [];
@@ -60,7 +67,7 @@ module.exports = async function harnas(test, { opstartMs = 2500 } = {}) {
   // faalUpload: hetzelfde voor files.uploadV2. historie(fn, args): eigen antwoord voor conversations.history/replies
   // (geef niets terug voor het standaardantwoord: de uploads van het harnas als berichten, nieuwste eerst).
   const faaltUpload = (args) => (typeof schakel.faalUpload === 'function' ? schakel.faalUpload(args) : schakel.faalUpload);
-  const client = new Proxy({}, { get: (_, ns) => new Proxy({}, { get: (_, fn) => async (args = {}) => {
+  const nepClient = new Proxy({}, { get: (_, ns) => new Proxy({}, { get: (_, fn) => async (args = {}) => {
     if (ns === 'chat' && fn === 'postMessage' && faalt(args)) throw new Error('nep-429: post mislukt');
     if (ns === 'chat' && fn === 'postMessage') posts.push({ text: args.text, blocks: args.blocks, thread: args.thread_ts || null, ts: String(++tsTeller), kanaal: args.channel });
     if (ns === 'chat' && fn === 'update') updates.push(args);
@@ -85,7 +92,7 @@ module.exports = async function harnas(test, { opstartMs = 2500 } = {}) {
     return { ok: true, ts: String(tsTeller), channel: 'CKANAAL', user_id: 'UBOT', view: { id: 'V1' }, members: ['UA', 'UB', 'UC', 'UD', 'UE', 'UF'], channels: [], user: { profile: {} }, response_metadata: {} };
   } }) });
   class App {
-    constructor() { this.client = client; }
+    constructor() { this.client = nepClient; }
     action(id, fn) { handlers.action.push([id, fn]); }
     command(naam, fn) { handlers.command[naam] = fn; }
     event(naam, fn) { (handlers.event[naam] ||= []).push(fn); }
@@ -101,44 +108,113 @@ module.exports = async function harnas(test, { opstartMs = 2500 } = {}) {
       this.oauth = { v2: { access: nee } };
     }
   }
+  // Stand 'app': wie toch een Bolt-App of WebClient maakt, laat de opstart falen (er hoort geen Slack te zijn).
+  const verboden = (wat) => class { constructor() { throw new Error(`${wat} in stand app: daar hoort geen Slack-verbinding te zijn`); } };
   const boltPad = require.resolve('@slack/bolt', { paths: [repo] });
-  require.cache[boltPad] = { id: boltPad, filename: boltPad, loaded: true, exports: { App, LogLevel: {}, webApi: { WebClient } } };
+  require.cache[boltPad] = { id: boltPad, filename: boltPad, loaded: true, exports: zonderSlack
+    ? { App: verboden('new App'), LogLevel: {}, webApi: { WebClient: verboden('new WebClient') } }
+    : { App, LogLevel: {}, webApi: { WebClient } } };
 
   const lees = (f) => JSON.parse(fs.readFileSync(path.join(state, f), 'utf8'));
-  const schrijf = (f, d) => fs.writeFileSync(path.join(state, f), JSON.stringify(d));
+  const schrijf = (f, d) => { fs.mkdirSync(path.dirname(path.join(state, f)), { recursive: true }); fs.writeFileSync(path.join(state, f), JSON.stringify(d)); };
+  const wacht = (ms) => new Promise((r) => setTimeout(r, ms));
+  let controles = 0;
+  const ok = (cond, wat) => { controles += 1; console.log(`${cond ? '✔' : '✖'} ${wat}`); if (!cond) process.exitCode = 1; };
+
+  if (voorStart) await voorStart({ lees, schrijf, state });
+
+  // index.js exporteert alleen onder KROKET_ROOKTEST (zie het eind van het regie-blok). Een fout bij het laden
+  // of tijdens de opstart (een async opstart-IIFE die faalt, geeft een unhandled rejection) laat de rooktest falen.
+  const opstartFouten = [];
+  const vangOpstart = (reden) => opstartFouten.push(reden);
+  process.on('unhandledRejection', vangOpstart);
+  let index;
+  try { index = require(path.join(repo, 'index.js')); }
+  catch (err) { console.error('FOUT: index.js laden mislukt:', err); process.exit(1); }
+  await wacht(opstartMs);
+  process.off('unhandledRejection', vangOpstart);
+  if (opstartFouten.length) { console.error('FOUT: index.js opstarten mislukt:', opstartFouten[0]); process.exit(1); }
+
+  // De client van de handlers: in stand 'slack' de nep-client hierboven, in stand 'app' de eigen client van de bot.
+  const client = zonderSlack ? index.app.client : nepClient;
+  const opslag = zonderSlack ? index.kanaalOpslag : undefined;
+  const botUserId = zonderSlack ? (await client.auth.test()).user_id : 'UBOT';
+  const { draaiKeten } = require(path.join(repo, 'lib', 'appregister.js'));
+  const context = { botUserId };
+  // Stand 'app': alle passende ketens via het register, zoals de app-server ze draait.
+  const draaiAlle = async (ketens, wat, args) => {
+    if (!ketens.length) throw new Error(`geen handler voor ${wat}`);
+    for (const keten of ketens) await draaiKeten(keten, { context, logger: console, ...args });
+  };
+
   const actie = (id) => handlers.action.find(([k]) => (k instanceof RegExp ? k.test(id) : k === id))[1];
   const body = (user, extra = {}) => ({ user: { id: user }, channel: { id: 'CKANAAL' }, container: { type: 'message' }, actions: [{}], ...extra });
-  const klik = (id, user, extra = {}, bodyExtra = {}) => actie(id)({ ack: async () => {}, body: body(user, bodyExtra), action: { action_id: id, ...extra }, client });
+  const klik = (id, user, extra = {}, bodyExtra = {}) => {
+    const args = { ack: async () => {}, body: body(user, bodyExtra), action: { action_id: id, ...extra }, client };
+    return zonderSlack ? draaiAlle(index.appRegister.acties(id, extra.block_id), `actie ${id}`, { ...args, payload: args.action }) : actie(id)(args);
+  };
   // Draait `/kroketgod <tekst>` als dit lid en geeft het antwoord terug (een commando werkt alleen in kroket-illuminati).
   // Elk respond-argument komt ook als { text, blocks, response_type } in `antwoorden`.
   const antwoorden = [];
   async function commando(user, text) {
     let antwoord = '';
-    await handlers.command['/kroketgod']({ command: { user_id: user, text, channel_id: 'CKANAAL', channel_name: 'kroket-illuminati', trigger_id: 't' },
-      ack: async () => {}, respond: async (r) => {
-        antwoorden.push(typeof r === 'string' ? { text: r, blocks: undefined, response_type: undefined } : { text: r.text, blocks: r.blocks, response_type: r.response_type });
-        antwoord += (typeof r === 'string' ? r : r.text) + '\n';
-      }, client });
+    const command = { user_id: user, text, channel_id: 'CKANAAL', channel_name: 'kroket-illuminati', trigger_id: 't' };
+    const args = { command, ack: async () => {}, respond: async (r) => {
+      antwoorden.push(typeof r === 'string' ? { text: r, blocks: undefined, response_type: undefined } : { text: r.text, blocks: r.blocks, response_type: r.response_type });
+      antwoord += (typeof r === 'string' ? r : r.text) + '\n';
+    }, client };
+    if (zonderSlack) await draaiAlle(index.appRegister.commando('/kroketgod'), '/kroketgod', { ...args, body: command, payload: command });
+    else await handlers.command['/kroketgod'](args);
     return antwoord;
   }
-  // Draait elke handler die met `app.event(naam, fn)` is geregistreerd, met { event, client, ack } (gebeurtenis('message', { user, text, channel, ts })).
-  const gebeurtenis = async (naam, event) => { for (const fn of handlers.event[naam] || []) await fn({ event, client, ack: async () => {} }); };
+  // Stand 'slack': draait elke handler die met `app.event(naam, fn)` is geregistreerd, met { event, client, ack }.
+  // Stand 'app': via LokaleApp.gebeurtenis (alle ketens, fouten naar app.error, gebeurtenissen van de bot overgeslagen).
+  const gebeurtenis = async (naam, event) => {
+    if (zonderSlack) return index.app.gebeurtenis(naam, event);
+    for (const fn of handlers.event[naam] || []) await fn({ event, client, ack: async () => {} });
+  };
   // Dient een modal in als dit lid (`app.view(callbackId, fn)`) en geeft terug waarmee de handler `ack` aanriep, bv. { response_action: 'errors', ... }.
   async function verstuur(callbackId, user, values) {
-    const fn = handlers.view.find(([k]) => (k instanceof RegExp ? k.test(callbackId) : k === callbackId))[1];
     let antwoord;
-    await fn({ ack: async (r) => { antwoord = r; return r; }, body: { user: { id: user }, view: { callback_id: callbackId, state: { values }, private_metadata: '' } },
-      view: { callback_id: callbackId, state: { values } }, client });
+    const args = { ack: async (r) => { antwoord = r; return r; }, body: { user: { id: user }, view: { callback_id: callbackId, state: { values }, private_metadata: '' } },
+      view: { callback_id: callbackId, state: { values } }, client };
+    if (zonderSlack) await draaiAlle(index.appRegister.views(callbackId, 'view_submission'), `venster ${callbackId}`, { ...args, payload: args.view });
+    else await handlers.view.find(([k]) => (k instanceof RegExp ? k.test(callbackId) : k === callbackId))[1](args);
     return antwoord;
   }
-  const wacht = (ms) => new Promise((r) => setTimeout(r, ms));
-  const ok = (cond, wat) => { console.log(`${cond ? '✔' : '✖'} ${wat}`); if (!cond) process.exitCode = 1; };
 
-  // index.js exporteert alleen onder KROKET_ROOKTEST (zie het eind van het regie-blok).
-  const index = require(path.join(repo, 'index.js'));
-  await wacht(opstartMs);
+  // ── Alleen in stand 'app' ──
+  // Een lid plaatst een bericht in de app: het komt in de opslag (bron 'app') en de bot krijgt `message`, plus
+  // `app_mention` als de bot genoemd wordt, tegelijk, zoals Slack ze stuurt. Wacht tot de handlers klaar zijn; geeft de ts.
+  async function lidZegt(user, tekst, { draad } = {}) {
+    if (!zonderSlack) throw new Error('lidZegt bestaat alleen in stand app');
+    const ts = opslag.nieuweTs();
+    opslag.zet({ ts, bron: 'app', user, text: tekst, ...(draad && { thread_ts: draad }) });
+    const event = { type: 'message', channel: 'CKANAAL', user, text: tekst, ts, ...(draad && { thread_ts: draad }),
+      channel_type: 'group', client_msg_id: crypto.randomUUID(), event_ts: ts };
+    const klaar = [index.app.gebeurtenis('message', event)];
+    if (tekst.includes(`<@${botUserId}>`)) klaar.push(index.app.gebeurtenis('app_mention', { ...event, type: 'app_mention' }));
+    await Promise.all(klaar);
+    return ts;
+  }
+  // Alle berichten in de opslag (hoofdberichten, nieuwste eerst, met hun antwoorden), en die van de bot.
+  function alleBerichten() {
+    const uit = [];
+    let cursor;
+    do {
+      const g = opslag.geschiedenis({ limit: 999, cursor });
+      for (const m of g.berichten) uit.push(m, ...(m.antwoorden?.length ? opslag.draad(m.ts).slice(1) : []));
+      cursor = g.volgende;
+    } while (cursor);
+    return uit;
+  }
+  const botBerichten = () => alleBerichten().filter((m) => m.bot);
+
   try {
-    await test({ klik, verstuur, commando, antwoorden, lees, schrijf, posts, updates, ephemeral, views, reactiesGezet, uploads, ok, wacht, client, index, state, uitmap, r2, handlers, schakel, gebeurtenis });
-  } catch (err) { console.error('FOUT', err); process.exitCode = 1; }
+    await test({ klik, verstuur, commando, antwoorden, lees, schrijf, posts, updates, ephemeral, views, reactiesGezet, uploads, ok, wacht, client, index, state, uitmap, r2, handlers, schakel, gebeurtenis,
+      stand, opslag, botUserId, lidZegt, botBerichten });
+  } catch (err) { console.error('FOUT', err); process.exit(1); }
+  if (open) return; // het proces blijft draaien (appmodus-proef); stoppen met Ctrl-C of kill
+  if (controles === 0) { console.error('✖ De test deed geen enkele controle (h.ok).'); process.exitCode = 1; }
   process.exit();
 };

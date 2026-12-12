@@ -15,7 +15,7 @@ require('./harnas.js')(async (h) => {
 });
 ```
 
-Draaien (vanuit de repo-root): `node scripts/rooktest/<script>.js`. Het harnas sluit zelf af met exitcode 0 als elke `ok` slaagde en 1 als er een faalde of de test een fout gooide. Rooktests heten bewust geen `*.test.js`, dus `npm test` draait ze niet.
+Draaien (vanuit de repo-root): `node scripts/rooktest/<script>.js`. Het harnas sluit zelf af met exitcode 0 als elke `ok` slaagde en 1 als er een faalde of de test een fout gooide. Ook 1: `index.js` laden gooit, de opstart faalt (een unhandled rejection in de opstartwachttijd, bv. een bezette poort 3001 in stand `app`), of de test deed geen enkele `ok`. Rooktests heten bewust geen `*.test.js`, dus `npm test` draait ze niet.
 
 ## Wat `h` bevat
 
@@ -32,7 +32,24 @@ Draaien (vanuit de repo-root): `node scripts/rooktest/<script>.js`. Het harnas s
 - `wacht(ms)`, `client` (de nep-Slack-client), `index` (wat `index.js` exporteert onder `KROKET_ROOKTEST`: `regieTik`, `bouwRegieStand`, `voerIngreepUit`, `UITVOERDERS`, `regieStaat`, `bewaarRegie`, `mogAutonoomPosten`, `werkdagenStil`), `state` en `uitmap` (de paden), `r2` (de nep-uploads), `handlers`, `schakel.faalPost` (zet op `true` en `chat.postMessage` gooit, om een mislukte post te testen).
 - `uploads` (alle `files.uploadV2`, met `kanaal`, `thread`, `filename`, `buf`, `tekst`, `id`, `ts`). `conversations.history` en `conversations.replies` geven die uploads standaard terug als berichten (nieuwste eerst), zodat code het bericht van een upload kan terugvinden. `schakel.historie = (fn, args) => ({ ok: true, messages: [...] })` geeft een eigen antwoord (geef niets terug voor het standaardantwoord); `schakel.faalUpload` werkt als `faalPost`, maar voor uploads.
 
-Opties: `harnas(test, { opstartMs })` wacht standaard 2500 ms op de opstart van de bot.
+Opties: `harnas(test, { opstartMs, stand, open, env, voorStart })`.
+- `opstartMs`: wacht standaard 2500 ms op de opstart van de bot.
+- `stand`: `'slack'` (standaard, de nep-Slack hierboven) of `'app'` (zie hieronder). Het harnas zet `KROKET_MODUS` op de stand.
+- `env`: extra omgevingsvariabelen na de standaardwaarden, bv. `{ APP_BASIS_URL: 'http://localhost:3002' }`. In stand `app` blijven de Slack-tokens altijd leeg.
+- `voorStart({ lees, schrijf, state })`: draait vóór `index.js` laadt, voor state die er al bij de start moet zijn (bv. een dagbestand in `kanaal/`). `schrijf` maakt ontbrekende mappen aan.
+- `open: true`: na de test blijft het proces draaien (voor `scripts/appmodus-proef.js`); stoppen met Ctrl-C of `kill`.
+
+## Stand `app`: zonder Slack
+
+`harnas(test, { stand: 'app' })` laadt de bot zoals hij zonder Slack draait: `KROKET_MODUS=app` en `SLACK_BOT_TOKEN`, `SLACK_APP_TOKEN` en `SLACK_SIGNING_SECRET` leeg (leeg, niet gewist: anders leest dotenv een echte `.env` in). `app` is dan een `LokaleApp` (lib/lokaleapp.js) en `client` de eigen client (lib/eigenclient.js), die tegen het eigen kanaal in `kanaal/` werkt. Het nep-`@slack/bolt` gooit hier bij `new App` en `new WebClient`: in stand `app` hoort er geen Slack-verbinding te bestaan. De LokaleApp luistert echt op poort 3001 (dashboard en `/health`), dus draai zulke rooktests niet naast elkaar.
+
+- `klik`, `verstuur` en `commando` draaien elke passende keten uit `index.appRegister`, zoals de app-server; `gebeurtenis` gaat via `index.app.gebeurtenis` (alle ketens, een fout gaat naar `app.error`, gebeurtenissen van de bot zelf worden overgeslagen).
+- `stand` (`'app'`), `opslag` (`index.kanaalOpslag`) en `botUserId` (uit `auth.test`, standaard `UKROKETGOD`).
+- `lidZegt(userId, tekst, { draad })`: het lid plaatst een bericht. Het komt in de opslag (`bron: 'app'`), en de bot krijgt `message`, plus `app_mention` als `<@botUserId>` erin staat, tegelijk. Wacht tot de handlers klaar zijn en geeft de `ts`.
+- `botBerichten()`: alle berichten van de bot in de opslag, ook in draden.
+- `posts`, `updates`, `ephemeral` en `uploads` blijven hier leeg: kijk in `opslag` en in `appberichten.json` (het postvak, waar `postEphemeral` heen gaat).
+
+Voorbeeld: `stand-app.js`.
 
 ## Valkuilen
 

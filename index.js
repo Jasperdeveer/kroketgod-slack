@@ -25,9 +25,22 @@ const {
 } = require('./prompt-safety');
 require('dotenv').config();
 
+// ── Stand: met of zonder Slack (spec §1, lib/standen.js) ───────────────────────
+// Eén keer bij het opstarten: zonder Slack-tokens altijd 'app', anders gaat KROKET_MODUS voor de
+// instelling kanaalModus. In stand 'app' wordt Bolt niet gemaakt (zie maakApp hieronder): een LokaleApp
+// draait dezelfde handlers, app.client is de eigen client, en er gaat niets naar Slack.
+const STAND = require('./lib/standen.js').bepaalStand({
+  env: process.env,
+  kanaalModus: require('./lib/instellingen.js').instelling('kanaalModus'),
+  metaKanaalId: require('./lib/state.js').readJSON('kanaal/meta.json', {})?.kanaalId,
+});
+const ZONDER_SLACK = STAND.stand === 'app';
+console.log(ZONDER_SLACK ? 'Stand: app, zonder Slack' : 'Stand: slack');
+console.log(`   ${STAND.reden}`);
+
 // ── Startup env-validatie ──────────────────────────────────────────────────────
 // Fail loud bij ontbrekende env-vars — beter nu dan een cryptische runtime-fout.
-const REQUIRED_ENV = [
+const REQUIRED_ENV = ZONDER_SLACK ? ['GROQ_API_KEY'] : [
   'SLACK_BOT_TOKEN', 'SLACK_APP_TOKEN', 'SLACK_SIGNING_SECRET',
   'SLACK_CHANNEL_ID', 'GROQ_API_KEY',
 ];
@@ -36,6 +49,44 @@ if (ontbrekendeVars.length) {
   console.error('❌ Ontbrekende omgevingsvariabelen:', ontbrekendeVars.join(', '));
   process.exit(1);
 }
+// In stand 'app' mag de kanaal-ID ook uit kanaal/meta.json komen; de rest van de bot leest hem uit SLACK_CHANNEL_ID.
+if (ZONDER_SLACK) {
+  if (!STAND.kanaalId) {
+    console.error('Geen kanaal-ID: zet SLACK_CHANNEL_ID.');
+    process.exit(1);
+  }
+  process.env.SLACK_CHANNEL_ID = STAND.kanaalId;
+}
+
+// Het eigen kanaal (lib/kanaalopslag.js), de emojikluis en de eigen client (lib/eigenclient.js), in beide
+// standen. In stand 'app' is de eigen client app.client.
+const kanaalOpslag = require('./lib/kanaalopslag.js').maakKanaalOpslag({ kanaalId: STAND.kanaalId });
+const emojiKluis = require('./lib/emojikluis.js').maakEmojiKluis();
+const botUserIdZonderSlack = () => kanaalOpslag.meta().botUserId || 'UKROKETGOD';
+const eigenClient = require('./lib/eigenclient.js').maakEigenClient({
+  opslag: kanaalOpslag,
+  kanaalId: STAND.kanaalId,
+  kanaalNaam: (process.env.ALLOWED_CHANNELS || 'kroket-illuminati').split(',')[0],
+  botUserId: botUserIdZonderSlack,
+  // De kanaalleden (spec §4): members.json plus open uitnodigingen (die komen in Taak 9), min wie geweerd is.
+  leden: () => {
+    const geweerd = kanaalOpslag.meta().geweerd || {};
+    return Object.keys(loadMembers()).filter((id) => !geweerd[id]);
+  },
+  lid: (id) => loadMembers()[id] || null,
+  postvak: (userId, { text, blocks }) => bewaarBericht(userId, { text, blocks }),
+  // naKick is de enige die meta.geweerd schrijft (zie lib/eigenclient.js, conversations.kick).
+  naKick: (userId) => kanaalOpslag.zetMeta({
+    geweerd: { ...kanaalOpslag.meta().geweerd, [userId]: { sinds: new Date().toISOString(), nogUitSlack: false } },
+  }),
+  emojiKluis,
+  standaardEmoji: require('./lib/standaardemoji.js'),
+  procesGeheim: require('crypto').randomBytes(16).toString('hex'),
+});
+// De keuze bij `new App`: in stand 'app' een LokaleApp met dezelfde customRoutes op dezelfde poort.
+const maakApp = (opties) => (ZONDER_SLACK
+  ? new (require('./lib/lokaleapp.js').LokaleApp)({ client: eigenClient, port: opties.port, customRoutes: opties.customRoutes, botUserId: botUserIdZonderSlack })
+  : new App(opties));
 
 // ── Feature-registry ───────────────────────────────────────────────────────────
 // Elke feature declareert naast haar eigen code wat ze nodig heeft; de afgeleide lijsten
@@ -236,7 +287,7 @@ function slackGezond() {
 let BOT_USER_ID = null; // eigen Slack user-ID — opgehaald bij startup via auth.test
 let BOT_TEAM_ID = null; // werkruimte van de bot, uit dezelfde auth.test; de iPhone-app weigert andere teams
 
-const app = new App({
+const app = maakApp({
   token: process.env.SLACK_BOT_TOKEN,
   signingSecret: process.env.SLACK_SIGNING_SECRET,
   socketMode: true,
@@ -4942,7 +4993,8 @@ const schoonOutput = (tekst) => normaliseerOndertekening(vervangNamen(
 // ── Rate limiter ────────────────────────────────────────────────────────────────
 // Slack Tier 3 = ~50 chat.postMessage per minuut per kanaal.
 // Bottleneck beperkt tot max 1 per 1200ms ≈ 50/min, voorkomt 429-queue-buildup.
-const slackLimiter = new Bottleneck({ minTime: 1200, maxConcurrent: 1 });
+// In stand 'app' zonder pauze (er is geen Slack om te sparen); één tegelijk houdt de volgorde gelijk.
+const slackLimiter = new Bottleneck({ minTime: ZONDER_SLACK ? 0 : 1200, maxConcurrent: 1 });
 // Wat de nep-client van de iPhone-app voor zijn eigen lid opvangt (publish, ephemeral), toont de app
 // meteen. Slack krijgt het ook, zonder dat de app wacht: het privé-antwoord via de rij (slackRij), de
 // Home na afloop via homeNaarSlack. Al het andere, ook via die client, blijft door de limiter gaan.
@@ -16159,7 +16211,8 @@ async function voerRitueelUit(client, { userId, ritueel, rest, channelId, respon
 
 // De rooktests (scripts/rooktest/) komen zo bij de regisseur.
 if (process.env.KROKET_ROOKTEST) module.exports = { maakBeeldBytes, herstelKaartbeelden, startStilleMissie, dagSleutel, stadKeuzes, voegToeAanArchief, regieKlok, voerOffer, voerBamischijfAanval, bouwDashboardData, voerDashboardActie, saveInstellingen, casinoOpen, regieTik, bouwRegieStand, voerIngreepUit, UITVOERDERS, regieStaat, bewaarRegie, stemZaak, sluitZaak, mogAutonoomPosten, werkdagenStil, casinoToegangReden, casinoMax, casinoPlafond, boekCasinoUitslag, sluitGeleKaartPoll, startGeleKaartPoll, voerDuel, voerEer, winkelPrijs, prijsRedenen, prijsToelichting, CRON_LABELS, geplandeCronMeta, BINGO_POOL, bouwDossierBlok, voerRitueelUit, raadpleegStaat, bewaarRaadpleeg, bouwAppHomeBlocks, bouwNaslagVenster, kapHomeBlocks, stemTribunaal, vollooiMissie, telActie, getMondayOfWeek, kiesOpdrachten, opdrachtHaalbaar, opdrachtTekst, opdrachtPool, alleOpdrachten, kenAlliantiePuntenBonus, draagBijAanSeizoen, bedelUitkomst, legDagstandVast, OPPERKROKET_ID, bouwAppHome2Blocks, publiceerHome, homeKrijgt2, homeKaart, homeBeelden, zorgVoorKaartbeelden, voerTrekkingUit, rotteKroketTik, rkStaat, rkBewaar, rkSaboteer, rotteKroketDashboard, rotteKroketAfblazen, memeVanDeDag, memeStaat, memeBewaar, memeDashboard, laadNederlandseFeestdagen, isFeestdagOp,
-  emojiLijst, vergeetEmojiLijst: () => { _werkruimteEmoji = null; _emojiOnderweg = null; }, emojiGieterijDashboard, slimmeEmoji, emojiHaken: _emojiHaken, spotEmoji, spotHaken: _spotHaken }; // vergeet: een nieuwe schakel.emoji geldt meteen
+  emojiLijst, vergeetEmojiLijst: () => { _werkruimteEmoji = null; _emojiOnderweg = null; }, emojiGieterijDashboard, slimmeEmoji, emojiHaken: _emojiHaken, spotEmoji, spotHaken: _spotHaken,
+  app, kanaalOpslag, appRegister, stand: STAND.stand }; // vergeet: een nieuwe schakel.emoji geldt meteen
 
 // Wat het dashboard over het casino laat zien (bouwDashboardData) en kan (/api/casino).
 function casinoDashboardData(naam) {
@@ -24050,12 +24103,13 @@ process.on('SIGINT',  () => gracefulShutdown('SIGINT'));
 
 // Eigen client zonder bot-token voor inloggen en intrekken: wat van internet komt, mag de wachtrij,
 // de retries en een rate-limit-pauze van de bot-client nooit raken. Faalt snel in plaats van te wachten.
-const appOauthClient = new webApi.WebClient(undefined, { rejectRateLimitedCalls: true, retryConfig: { retries: 0 }, timeout: 10_000 });
+// In stand 'app' bestaat hij niet: daar gaat niets naar Slack, ook geen intrekking.
+const appOauthClient = ZONDER_SLACK ? null : new webApi.WebClient(undefined, { rejectRateLimitedCalls: true, retryConfig: { retries: 0 }, timeout: 10_000 });
 
 // Trekt een user token van de app in bij Slack. Gooit nooit: een mislukte intrekking wordt alleen gelogd.
 async function trekAppTokenIn(token) {
   // Zonder token is er niets in te trekken, en de bot-token mag hier nooit sneuvelen.
-  if (!token || token === process.env.SLACK_BOT_TOKEN) return;
+  if (!appOauthClient || !token || token === process.env.SLACK_BOT_TOKEN) return;
   try { await appOauthClient.auth.revoke({ token }); }
   catch (err) { console.error('⚠️ App-token intrekken mislukt:', err.data?.error || err.message); }
 }
@@ -24092,10 +24146,13 @@ function appEmoji() {
   return belofte;
 }
 
+// In stand 'app': zonder Slack-login (oauth: null; inloggen zonder Slack volgt in Taak 9), de eigen client als
+// echte client, en niets wat een kopie naar Slack stuurt.
 function startIPhoneApp() {
   const { APP_BASIS_URL: basis, SLACK_CLIENT_ID: client_id, SLACK_CLIENT_SECRET: client_secret } = process.env;
-  if (!basis || !client_id || !client_secret) {
-    console.log('📱 iPhone-app staat uit: APP_BASIS_URL, SLACK_CLIENT_ID of SLACK_CLIENT_SECRET ontbreekt.');
+  if (ZONDER_SLACK ? !basis : (!basis || !client_id || !client_secret)) {
+    console.log(ZONDER_SLACK ? '📱 iPhone-app staat uit: APP_BASIS_URL ontbreekt.'
+      : '📱 iPhone-app staat uit: APP_BASIS_URL, SLACK_CLIENT_ID of SLACK_CLIENT_SECRET ontbreekt.');
     return;
   }
   try {
@@ -24105,15 +24162,15 @@ function startIPhoneApp() {
       deps: {
         register: appRegister,
         echteClient: app.client,
-        slackRij: (fn) => slackLimiter.schedule(fn),
-        homeNaarSlack: (userId) => publiceerHome(app.client, userId),
+        slackRij: ZONDER_SLACK ? undefined : (fn) => slackLimiter.schedule(fn),
+        homeNaarSlack: ZONDER_SLACK ? undefined : (userId) => publiceerHome(app.client, userId),
         sessies: appSessies,
         schermen: maakSchermen(),
         postvak: appPostvak,
         publiceerHome,
         homeMelding,
         magApp,
-        oauth: {
+        oauth: ZONDER_SLACK ? null : {
           authorizeUrl: (state) => `https://slack.com/oauth/v2/authorize?${new URLSearchParams({ client_id, user_scope: APP_USER_SCOPE, redirect_uri, state })}`,
           async wissel(code) {
             const r = await appOauthClient.oauth.v2.access({ client_id, client_secret, code, redirect_uri });
@@ -24122,7 +24179,7 @@ function startIPhoneApp() {
           trekIn: trekAppTokenIn,
         },
         teamId: BOT_TEAM_ID,
-        kanaalId: process.env.SLACK_CHANNEL_ID,
+        kanaalId: STAND.kanaalId,
         botUserId: BOT_USER_ID,
         namen: () => Object.fromEntries(Object.entries(loadMembers()).map(([id, m]) => [id, m.bijnaam])),
         emoji: appEmoji,
@@ -24173,13 +24230,14 @@ function startIPhoneApp() {
   // Na een deploy of herstart iedereen meteen de nieuwe Home geven, niet pas als hij de tab
   // opent. Even wachten zodat de opstartdrukte (crons, wereldbord) eerst voorbij is; de
   // slackLimiter spreidt de publishes daarna vanzelf.
-  setTimeout(() => {
+  // In stand 'app' niet: daar bouwt de app de Home zelf.
+  if (!ZONDER_SLACK) setTimeout(() => {
     const leden = Object.keys(loadMembers());
     console.log(`🏠 App Home verversen voor ${leden.length} leden na opstart`);
     for (const id of leden) publiceerHome(app.client, id).catch(() => {});
   }, 15_000);
   if (TEST_KANAAL_IDS.size > 0) console.log(`🧪 Testkanaal-ID's bekend: ${[...TEST_KANAAL_IDS].join(', ')}`);
-  await laadTestKanaalIds(app.client); // aanvulling via API (kan op missing_scope falen — niet erg)
+  if (!ZONDER_SLACK) await laadTestKanaalIds(app.client); // aanvulling via API (kan op missing_scope falen — niet erg)
   await laadNederlandseFeestdagen(); // feestdagen voor Nager.at integratie
   // Inhaalslag weekreset: was de bot down tijdens de zondag-23:59-cron, dan is er niet gereset,
   // geen kampioen gekroond en geen profeet gezet. Dankzij de nachtelijke herstart (03:00)
