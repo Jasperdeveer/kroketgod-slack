@@ -510,6 +510,34 @@ Een reviewer las dit ontwerp als bouwer, met de live code ernaast. Dit is daarui
 - *Claude:* de tekst van het kanaal gaat in de dagelijkse backups, de bestanden alleen in de kopie buiten de server (§11).
 - *Claude:* de teller van de passkey volgt de controle van SimpleWebAuthn (§12).
 
+## Bij de bouw
+
+Waar de bouw afwijkt van dit ontwerp, of iets toevoegt. De redenen staan in de taakverslagen.
+
+- **Stand (§1):** stand `app` alleen als alle drie Slack-tokens ontbreken. Met een halve set blijft het `slack`, en dan stopt de bot op de ontbrekende variabelen, zoals vroeger.
+- **Namen (§6, §9):** het tabblad van de Home heet Het Heiligdom, en de passkey-dialoog noemt de dienst De Tempel (`rpNaam`).
+- **Bolt (§3):** in Bolt 4.7.2 is `ignoreSelf` zelf de middleware, dus `app.use(ignoreSelf)` en niet `ignoreSelf()`.
+- **Testkanaal (§3, §5):** een ephemeral in een testkanaal komt niet in het postvak.
+- **Herstelronde (§3):** bij de start en na een gat haalt de spiegel hoofdberichten vanaf het vroegste van `vanaf` en zeven dagen terug, en antwoorden alleen in draden met een `latest_reply` na `vanaf`. De gewone tikken houden hun venster van 3 uur.
+- **Profielfoto's (§3, §11):** een gewijzigde profielfoto overschrijft de oude in `kanaal/avatars/`. Alleen `bestanden/` en `emoji/` worden nooit overschreven.
+- **Bestanden (§3):** een bestand dat drie rondes op rij niet binnenkomt, wordt de tekstregel "bestand uit Slack, niet bewaard".
+- **Foto uit de app (§5):** één verzoek. De body is eerst één regel JSON (`tekst`, `draad`, hoogstens 32 KB), dan een regeleinde, dan de bytes van het plaatje. Niets in de querystring.
+- **`files:write` (§5):** een lid dat vóór deze bouw gekoppeld was, mist die scope. Een foto geeft dan 409 `geen_slack`, en de app vraagt om opnieuw te koppelen.
+- **Grenzen (§5):** naast de 20 berichten per minuut ook hoogstens 60 keer bewerken, weghalen, reageren of gelezen melden per minuut per lid.
+- **`response_url` (§4):** het bewijs in de URL is een HMAC van het token, niet het procesgeheim zelf.
+- **Knop in een venster (§5, §12):** de route neemt van de telefoon alleen `action` en `state`. De plek van het venster komt van de server.
+- **Dubbele tikken (§5, §12):** een actie of commando kan een `idempotentieSleutel` meesturen. Een herhaling binnen 10 minuten krijgt 409 `nog_bezig` zolang de eerste loopt, en daarna het antwoord van de eerste. Een time-out (504) is geen eindantwoord; een fout na de start wel (500), zonder tweede uitvoering.
+- **Kanaalleden in stand `app` (§4, §7):** `members.json`, plus open uitnodigingen, plus leden zonder Slack (`UKG…`) met een passkey, plus weer toegelaten leden met een passkey, min `geweerd`. Zonder de passkey-regels is een nieuw lid tussen zijn welkom en zijn aanmelding een buitenstaander.
+- **Inloggrens (§6):** een poging telt één keer per ronde, bij `*/opties`, en een geslaagd `klaar` geeft hem terug. De grens blijft 10 per uur per IP-sleutel, welkom en login samen.
+- **Pushmeldingen (§8):** een bericht dat de herstelronde na een gat binnenhaalt, geeft nog een persoonlijke melding als het hoogstens 10 minuten oud is. Geen melding voor oudere berichten, voor bewerkingen, of als iemand zichzelf noemt.
+- **Pushmeldingen (§8):** een mislukte verzending telt niet mee voor de 3 per dag, en persoonlijk is hoogstens één per minuut per lid.
+- **Vastleggen (§10):** dwingt `.env` een stand af (`KROKET_MODUS`, of geen Slack-tokens) terwijl `kanaalModus` op de andere stand staat, dan zet "Vastleggen" op de kaart Stand de instelling gelijk, zonder herstart. Daarna kan de override weg.
+- **Geen Slack in stand `app` (§1, §10):** ook bij Vastleggen naar `app` maakt de bot geen verbinding met Slack. Er komt geen afscheid in Slack; de kaart geeft de tekst om zelf te plaatsen.
+- **Instellingen (§10):** `kanaalModus` is niet te zetten via `/api/instellingen`, alleen via de kaart Stand met OVERSTAPPEN.
+- **IP van de bezoeker (§13):** `CF-Connecting-IP` en `X-Forwarded-For` tellen alleen als de verbinding van loopback of een privé-adres komt (`cloudflared`, de host). Anders geldt het socketadres.
+- **Dashboardpoort (§13):** `compose.yml` publiceert poort 3001 nog steeds op alle interfaces van de host. Of alleen Tailscale erbij kan, hangt af van de firewall van de server.
+- **Lettertype (§9):** TTF in plaats van woff2.
+
 ## Aan de bouwer
 
 - De indeling van de nieuwe modules en van `app/`, en de exacte vormgeving van het kroket-uiterlijk (gebruik de bestaande iconen en het dashboardpalet als vertrekpunt).
