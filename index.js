@@ -24348,14 +24348,10 @@ const overstap = maakOverstap({
   emojiAantal: () => Object.keys(emojiKluis.lijst()).length,
   kanaalMap: path.join(process.env.KROKET_STATE_DIR || __dirname, 'kanaal'),
   slack: {
-    // In stand 'app' is app.client de eigen client: die zegt niets over Slack. Staat er een bottoken in .env, dan
-    // vraagt alleen dit (vastleggen, door de eigenaar) Slack één keer of het er is; anders geldt Slack als onbereikbaar.
-    bereikbaar: ZONDER_SLACK
-      ? async () => {
-        if (!process.env.SLACK_BOT_TOKEN) throw new Error('geen SLACK_BOT_TOKEN');
-        return new webApi.WebClient(process.env.SLACK_BOT_TOKEN, { rejectRateLimitedCalls: true, retryConfig: { retries: 0 }, timeout: 5_000 }).auth.test();
-      }
-      : () => app.client.auth.test(),
+    // Stand 'app' maakt geen verbinding met Slack (spec: geen tokens naar Slack); app.client is daar de eigen client,
+    // die niets over Slack zegt. Daar is Slack dus nooit bereikbaar. (De overstap naar de app loopt in stand 'slack';
+    // vastleggen naar de app vraagt het niet.)
+    bereikbaar: ZONDER_SLACK ? () => Promise.reject(new Error('stand app: geen verbinding met Slack')) : () => app.client.auth.test(),
     afscheid: (text) => slackLimiter.schedule(() => app.client.chat.postMessage({ channel: KANAAL(), text })),
   },
   zet: (naar) => saveInstellingen({ kanaalModus: naar }), // writeJSON: fsync en rename, dus op schijf vóór de exit

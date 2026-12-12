@@ -39,6 +39,11 @@
   // (het lid is nog niet bekend, bijvoorbeeld zonder netwerk bij de start) geeft de kopie met zijn userId, zodat de
   // app hem nakijkt zodra het lid bekend is. Alles loopt op volgorde: het wissen bij uitloggen komt altijd na een
   // bewaaractie die nog liep, dus er blijft niets van het lid achter.
+  // Of een kopie getoond mag worden aan `userId` (null: het lid is nog niet bekend; dan voorlopig, en nagekeken).
+  const magKopieTonen = (kopie, userId) => !!kopie && !!kopie.userId && (!userId || kopie.userId === userId);
+
+  // lees(wie): wie is een userId, of een functie die hem geeft; die wordt pas ná het lezen gevraagd, zodat een lid
+  // dat intussen bekend werd (api/ik antwoordde tijdens het lezen) meetelt.
   function maakHomeKopie(opslag, naam, sleutel) {
     let rij = Promise.resolve();
     const opVolgorde = (stap, anders) => (rij = rij.then(stap).catch(() => anders));
@@ -52,20 +57,20 @@
           return true;
         }, false);
       },
-      lees(userId) {
+      lees(wie) {
         return opVolgorde(async () => {
           if (!(await opslag.has(naam))) return null;
           const r = await (await opslag.open(naam)).match(sleutel);
           let kopie = null;
           try { kopie = r ? await r.json() : null; } catch { /* kapot: weg */ }
-          if (!kopie || !kopie.userId || (userId && kopie.userId !== userId)) { await wis(); return null; }
+          if (!magKopieTonen(kopie, typeof wie === 'function' ? wie() : wie)) { await wis(); return null; }
           return kopie;
         }, null);
       },
       vergeet: () => opVolgorde(wis, false),
     };
   }
-  if (typeof window === 'undefined') { module.exports = { maakTikgeheugen, maakHomeKopie }; return; }
+  if (typeof window === 'undefined') { module.exports = { maakTikgeheugen, maakHomeKopie, magKopieTonen }; return; }
 
   const I = window.TempelInstellingen;
   const N = window.Navigatie;
@@ -281,7 +286,8 @@
     if (!homeKopie || !ik) return Promise.resolve(false);
     return homeKopie.bewaar(ik.userId, { ctx, effecten: (data.effecten || []).filter((e) => e.soort === 'home') });
   }
-  const leesHome = () => (homeKopie ? homeKopie.lees(ik ? ik.userId : null) : Promise.resolve(null));
+  const wieIk = () => (ik ? ik.userId : null);
+  const leesHome = () => (homeKopie ? homeKopie.lees(wieIk) : Promise.resolve(null));
   const vergeetHome = () => (homeKopie ? homeKopie.vergeet() : Promise.resolve(false));
 
   // Toonden we zonder bekend lid een kopie, dan kijken we die na zodra api/ik antwoordt: van een ander lid gaat hij
@@ -313,8 +319,10 @@
   // Zonder netwerk: wat er staat, blijft staan; anders de bewaarde kopie, met de balk "Geen verbinding".
   async function toonBewaardeHome() {
     if ($('home').childElementCount) return;
-    const kopie = await leesHome();
-    if (kopie && $('home').childElementCount) return; // intussen kwam de echte Home
+    let kopie = await leesHome();
+    // Werd het lid bekend na het lezen (api/ik antwoordde net), dan is kijkKopieNa al geweest: zelf nakijken.
+    if (kopie && !magKopieTonen(kopie, wieIk())) { vergeetHome(); kopie = null; }
+    if ($('home').childElementCount) return; // intussen kwam de echte Home
     if (kopie) {
       if (!ik) kopieVan = kopie.userId;
       zetCtx(kopie.ctx);
