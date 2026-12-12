@@ -533,7 +533,7 @@ spelers:`<div class="kpis" id="kp-spelers"></div>
 </div>
 ${panel('Scorebeheer','±1 kroketpunt per lid','<p class="hint">Corrigeer kroketpunten handmatig, bv. na een fout van de bot. Stil (geen Slack-bericht), wel in het audit-log.</p><div class="list" id="r-score"></div>')}
 ${panel('Verbanningen','opheffen of 4 uur verlengen','<p class="hint">"vrij" heft de ban direct op, "+4u" verlengt hem met 4 uur.</p><div id="r-bans"></div>','h-bans')}
-${panel('iPhone-app','wie is gekoppeld','<p class="hint">Ontkoppelen wist de koppeling en alle sessies van het lid en trekt zijn Slack-token in. Opnieuw inloggen kan altijd.</p><div id="r-app"></div>','h-app')}
+${panel('iPhone-app','sleutels, uitnodigingen en koppelingen','<p class="hint">Uitnodigen maakt een link die 7 dagen geldig is en één keer werkt. Het lid maakt daarmee een sleutel met Face ID of vingerafdruk en logt daarna zonder Slack in. Sleutels intrekken stopt ook al zijn sessies. Ontkoppelen wist de Slack-koppeling en alle sessies van het lid en trekt zijn Slack-token in.</p><div id="app_link"></div><div id="r-app"></div>','h-app')}
 ${panel('Tribunaal','klok, gele kaart, amnestie, herstel',`<p class="hint">Een lid dat 7 dagen volledig stil is (geen bericht, geen daad) en geen afwezigheid meldde kan worden voorgedragen. Klok laten lopen verstuurt de por op dag 5, opent de stemming na de genadetermijn en sluit een verlopen stemming. Elk teken van leven van de beschuldigde blaast de zaak af. Herstel zet het laatst gearchiveerde lid terug met roem en relikwieën.</p>
   <div class="row"><button class="btn" data-actie="activiteitBackfill">👁️ Activiteitsklok herbouwen</button><button class="btn" data-actie="tribunaalKlok">⚖️ Tribunaalklok laten lopen</button><button class="btn" data-actie="gelekaartSluiten">🟨 Gele-kaart-stemming sluiten</button><button class="btn gold" data-actie="groteAmnestie">⚜️ Grote Amnestie afkondigen</button><button class="btn" data-actie="archiefHerstelLaatste">🕊️ Laatste vonnis herstellen</button></div>`)}
 ${panel('Eerbewijs','een lid een ander laten eren','<div id="f-eer"></div>')}
@@ -792,6 +792,29 @@ function tekenEmoji(focus){const e=document.getElementById('r-emoji');if(!e)retu
 function lijsten(d){
   const st=d.stats||{},rg=d.regie||{},sp=d.spel||{},cs=sp.casino||{},w=d.winkel||{},L=d.llm||{},kl=kleurVan(d),vp=vandaagPunten(d),niv=NIV[rg.niveau]||0;
   const li=(rows,leeg)=>`<div class="list">${rows.join('')||`<div class="muted">${leeg}</div>`}</div>`;
+  // De app-kaart: per lid zijn sleutels, een open uitnodiging en de Slack-koppeling, met de knoppen die erbij horen.
+  // In stand app ook "Nieuw lid" en "Weer toelaten".
+  const appLijst=a=>{
+    const gk={};(a.gekoppeld||[]).forEach(g=>{gk[g.userId]=g});
+    const leden=(a.leden||[]).slice();
+    (a.gekoppeld||[]).forEach(g=>{if(!leden.some(x=>x.userId===g.userId))leden.push({userId:g.userId,naam:g.naam,passkeys:0})});
+    const knop=(doe,x,t,dng)=>`<button class="btn sm${dng?' dng':''}" data-do="${doe}" data-id="${esc(x.userId)}" data-naam="${esc(x.naam)}">${t}</button>`;
+    const rij=x=>{
+      const g=gk[x.userId],info=[x.passkeys?`🔑 ${x.passkeys} sleutel${x.passkeys>1?'s':''}, sinds ${datum(x.sinds)}`:'geen sleutel'];
+      if(x.uitnodiging)info.push('uitnodiging open tot '+datum(x.uitnodiging));
+      if(g)info.push('Slack gekoppeld'+(g.laatst?', laatst actief '+datum(g.laatst):''));
+      if(x.zonderSlack)info.push('zonder Slack');
+      if(x.geweerd)info.push('geweerd');
+      const k=[];
+      if(!x.geweerd)k.push(knop('appUitnodig',x,'Uitnodigen'));
+      else if(a.stand==='app')k.push(knop('appToelaten',x,'Weer toelaten'));
+      if(x.passkeys)k.push(knop('appIntrekken',x,'Sleutels intrekken',1));
+      if(g)k.push(knop('appOntkoppel',x,'Ontkoppel',1));
+      return `<div class="li"><div class="grow"><b>${esc(x.naam)}</b> <small>${info.join(' · ')}</small></div>${k.join('')}</div>`;
+    };
+    const nieuw=a.stand==='app'?'<div class="row" style="margin-top:12px"><input type="text" id="app_nieuw" maxlength="60" placeholder="naam van het nieuwe lid" aria-label="Naam van het nieuwe lid"><button class="btn sm gold" data-do="appNieuwLid">Nieuw lid</button></div>':'';
+    return li(leden.map(rij),'nog geen leden')+nieuw;
+  };
   const feed=(t,rows,leeg)=>`<div class="h4">${t}</div><div class="feed">${rows.join('')||`<span class="muted">${leeg}</span>`}</div>`;
   const dg=x=>new Date(x+'T12:00:00Z').toLocaleDateString('nl-NL',{weekday:'short',day:'numeric',month:'short'});
   const effecten=rg.effecten||[],bans=st.bans||[],gp=cs.gokpauze||[],ps=d.personas||[],ip=d.ingepland||[];
@@ -843,8 +866,8 @@ function lijsten(d){
     'r-score':((st.ranglijst||[]).map((x,i)=>`<div class="li"><i class="dot" style="background:${kl(x.naam,i)}"></i><b class="grow">${esc(x.naam)}</b><span class="num">${fmtN(x.score)} pt</span><button class="btn sm" data-do="score" data-id="${esc(x.id)}" data-delta="-1">−1</button><button class="btn sm" data-do="score" data-id="${esc(x.id)}" data-delta="1">+1</button><small>${fmtN(x.roem)} roem</small></div>`).join(''))||'<div class="muted">geen leden</div>',
     'r-bans':li(bans.map(b=>`<div class="li"><div class="grow"><b>${esc(b.naam)}</b> <small>tot ${datum(b.tot)}${b.reden?' · '+esc(b.reden):''}</small></div><button class="btn sm" data-do="ban" data-id="${esc(b.id)}" data-wat="opheffen">vrij</button><button class="btn sm" data-do="ban" data-id="${esc(b.id)}" data-wat="verlengen">+4u</button></div>`),'geen actieve verbanningen')
       +((st.vergrijpen||[]).length?'<div class="h4">Vergrijpen (7 dagen)</div>'+li(st.vergrijpen.map(v=>`<div class="li"><span class="grow">${esc(v.naam)}</span><b class="num">${fmtN(v.aantal)}</b></div>`),''):''),
-    'r-app':li(((d.app||{}).gekoppeld||[]).map(g=>`<div class="li"><div class="grow"><b>${esc(g.naam)}</b> <small>gekoppeld ${datum(g.gekoppeld)}${g.laatst?' · laatst actief '+datum(g.laatst):''}</small></div><button class="btn sm dng" data-do="appOntkoppel" data-id="${esc(g.userId)}" data-naam="${esc(g.naam)}">Ontkoppel</button></div>`),'niemand gekoppeld'),
-    'h-app':fmtN(((d.app||{}).gekoppeld||[]).length)+' gekoppeld',
+    'r-app':appLijst(d.app||{}),
+    'h-app':fmtN(((d.app||{}).leden||[]).filter(x=>x.passkeys).length)+' met sleutel · '+fmtN(((d.app||{}).gekoppeld||[]).length)+' gekoppeld',
     'h-bans':fmtN(bans.length)+' actief',
     'r-verbonden':li((sp.allianties||[]).map(x=>`<div class="li">⚔️ ${esc(x.a)} ↔ ${esc(x.b)}</div>`),'geen actieve allianties')
       +((sp.streaks||[]).length?'<div class="h4">Vrijdagstreaks</div>'+li(sp.streaks.map(s=>`<div class="li"><span class="grow">🔥 ${esc(s.naam)}</span><span class="num">${fmtN(s.huidig)} (record ${fmtN(s.record)})</span></div>`),''):''),
@@ -1085,6 +1108,19 @@ function scoreDelta(uid,delta){post('/api/score',{userId:uid,delta:delta},'Score
 function casinoBonus(){post('/api/casino',{soort:'bonus',aantal:+document.getElementById('i_casinoBonus').value||0},'Opgeslagen','cb_status').then(later());}
 function gokpauzeOpheffen(uid,naam){if(!confirm('Rustdag van '+naam+' opheffen?'))return;post('/api/casino',{soort:'opheffen',userId:uid},'Opgeheven','gp_status').then(later());}
 function appOntkoppel(uid,naam){if(!confirm(naam+' ontkoppelen? De sessies worden gewist en de Slack-token ingetrokken.'))return;post('/api/app/ontkoppel',{userId:uid},'Ontkoppeld').then(later());}
+// Uitnodigen, nieuw lid en weer toelaten geven een link terug: die komt boven de lijst, met een kopieerknop.
+function appLinkPost(url,body,wie){var tok=getToken();return fetch(url,{method:'POST',headers:{'Content-Type':'application/json','Authorization':tok?'Bearer '+tok:''},body:JSON.stringify(body)}).then(function(r){return r.json();}).then(function(j){
+  if(j.error&&j.error.indexOf('DASHBOARD_TOKEN')!==-1){showLogin();return false;}
+  if(!j.ok){say('Fout: '+(j.error||''));return false;}
+  $('#app_link').innerHTML=`<div class="li"><div class="grow"><small>Link voor ${esc(wie)}: 7 dagen geldig, werkt één keer. Stuur hem alleen naar dit lid.</small><br><input type="text" id="app_link_veld" readonly value="${esc(j.link)}" aria-label="Uitnodigingslink" style="width:100%"></div><button class="btn sm gold" data-do="appKopieer">Kopieer</button></div>`;
+  say('Link gemaakt ✓');later()();return true;}).catch(function(){say('Fout');return false;});}
+function appKopieer(){var i=$('#app_link_veld');if(!i)return;var zelf=function(){i.select();try{document.execCommand('copy');say('Gekopieerd ✓')}catch(_){say('Kopiëren lukte niet: selecteer de link en kopieer hem zelf')}};
+  if(navigator.clipboard)navigator.clipboard.writeText(i.value).then(function(){say('Gekopieerd ✓')},zelf);else zelf();}
+function appUitnodig(uid,naam){appLinkPost('/api/app/uitnodiging',{userId:uid},naam);}
+function appNieuwLid(){var i=$('#app_nieuw'),v=i?i.value.trim():'';if(!v){say('Fout: vul een naam in');return;}
+  if(!confirm(v+' toevoegen als lid zonder Slack?'))return;appLinkPost('/api/app/lid',{naam:v},v).then(function(ok){if(ok&&i){i.value='';i.defaultValue='';}});}
+function appIntrekken(uid,naam){if(!confirm('Alle sleutels van '+naam+' intrekken? Zijn sessies stoppen ook. Inloggen kan daarna pas weer met een nieuwe uitnodiging.'))return;post('/api/app/passkeys/intrekken',{userId:uid},'Ingetrokken').then(later());}
+function appToelaten(uid,naam){if(!confirm(naam+' weer toelaten? Hij komt uit de geweerden en krijgt een nieuwe uitnodiging. Zijn aanmelding doet hij daarna zelf.'))return;appLinkPost('/api/app/toelaten',{userId:uid},naam);}
 function banActie(uid,actie){post('/api/ban',{userId:uid,actie:actie,uren:4},actie==='opheffen'?'Ban opgeheven':'Ban verlengd').then(later());}
 function winkelBeheer(actie){post('/api/winkel',{actie:actie,userId:document.getElementById('w_lid').value,item:document.getElementById('w_item').value,aankondig:document.getElementById('w_aankondig').checked},actie==='geef'?'Gegeven':'Verwijderd').then(later());}
 function winkelVerwijder(uid,item){post('/api/winkel',{actie:'verwijder',userId:uid,item:item},'Verwijderd').then(later());}
@@ -1322,7 +1358,7 @@ function personaVerwijder(id){
 
 // ── één gedelegeerde listener per soort gebeurtenis; knoppen dragen hun gegevens in data-* ──
 const DOE={effectStop:x=>regieStop(x.id),verrassingStop:()=>regieVerrassingStop(),zaakStop:()=>regieZaakStop(),niveau:x=>nbNiveau(x.v),
-  score:x=>scoreDelta(x.id,+x.delta),ban:x=>banActie(x.id,x.wat),appOntkoppel:x=>appOntkoppel(x.id,x.naam),winkelWeg:x=>winkelVerwijder(x.id,x.item),gokpauze:x=>gokpauzeOpheffen(x.id,x.naam),
+  score:x=>scoreDelta(x.id,+x.delta),ban:x=>banActie(x.id,x.wat),appOntkoppel:x=>appOntkoppel(x.id,x.naam),appUitnodig:x=>appUitnodig(x.id,x.naam),appIntrekken:x=>appIntrekken(x.id,x.naam),appToelaten:x=>appToelaten(x.id,x.naam),appNieuwLid:()=>appNieuwLid(),appKopieer:()=>appKopieer(),winkelWeg:x=>winkelVerwijder(x.id,x.item),gokpauze:x=>gokpauzeOpheffen(x.id,x.naam),
   bonus:()=>casinoBonus(),skip:x=>skip(x.soort,x.key,+x.ts||0,x.id||''),
   memeNu:()=>memeNu(),emojiKoppel:x=>emojiKoppel(x.id),egTab:x=>{EG.filter=x.v;EG.meer=false;EG.open='';tekenEmoji()},egOpen:x=>{EG.open=EG.open===x.id?'':x.id;tekenEmoji(EG.open)},egMeer:()=>{EG.meer=true;tekenEmoji()},emojiOpnemen:x=>emojiOpnemen(x.id),emojiSchrappen:x=>emojiSchrappen(x.naam),pTerug:x=>gastTerug(x.id),pBewerk:x=>personaBewerk(x.id),pSchakel:x=>personaSchakel(x.id),pVerwijder:x=>personaVerwijder(x.id)};
 document.addEventListener('click',e=>{

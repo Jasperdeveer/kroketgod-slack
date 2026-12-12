@@ -12,6 +12,7 @@
   "type": "commonjs",
   "dependencies": {
     "@resvg/resvg-js": "2.6.2",
+    "@simplewebauthn/server": "13.3.3",
     "@slack/bolt": "^4.7.2",
     "bottleneck": "^2.19.5",
     "dotenv": "^17.4.2",

@@ -66,24 +66,40 @@ const emojiKluis = require('./lib/emojikluis.js').maakEmojiKluis();
 // response_url van een knop in de app. Per start nieuw; het verlaat het proces nooit.
 const PROCES_GEHEIM = require('crypto').randomBytes(16).toString('hex');
 const botUserIdZonderSlack = () => kanaalOpslag.meta().botUserId || 'UKROKETGOD';
-// De kanaalleden in stand 'app' (spec §4): members.json plus open uitnodigingen (die komen in Taak 9), min wie geweerd
-// is. De enige bron: de eigen client (conversations.members, en daarmee magApp) en de @-lijst van de app lezen deze.
-const kanaalLedenApp = () => {
-  const geweerd = kanaalOpslag.meta().geweerd || {};
-  return Object.keys(loadMembers()).filter((id) => !geweerd[id]);
-};
+// Inloggen zonder Slack (spec §6 en §7, lib/applogin.js): uitnodigingen en passkeys in appsleutels.json. Ook als de
+// app-server uit staat, want het dashboard en de kanaalleden lezen ze. De RP-ID is de hostnaam van APP_BASIS_URL.
+const appSessies = require('./lib/appsessies.js');
+const APP_LOGIN = require('./lib/passkeys.js').oorsprongUit(process.env.APP_BASIS_URL);
+const appUitnodigingen = require('./lib/uitnodigingen.js').maakUitnodigingen(appSessies.deel('uitnodigingen', {}));
+const appPasskeys = require('./lib/passkeys.js').maakPasskeys({ ...APP_LOGIN, ...appSessies.deel('passkeys', []) });
+const { kanaalLeden, maakAppBeheer } = require('./lib/applogin.js');
+// De kanaalleden in stand 'app' (spec §4 en §7): members.json, open uitnodigingen en leden zonder Slack met een
+// passkey, min wie geweerd is. De enige bron: de eigen client (conversations.members, en daarmee magApp) en de
+// @-lijst van de app lezen deze.
+const kanaalLedenApp = () => kanaalLeden({
+  leden: Object.keys(loadMembers()),
+  open: appUitnodigingen.open().map((u) => u.userId),
+  metSleutel: appPasskeys.leden(),
+  geweerd: kanaalOpslag.meta().geweerd || {},
+});
 const eigenClient = require('./lib/eigenclient.js').maakEigenClient({
   opslag: kanaalOpslag,
   kanaalId: STAND.kanaalId,
   kanaalNaam: (process.env.ALLOWED_CHANNELS || 'kroket-illuminati').split(',')[0],
   botUserId: botUserIdZonderSlack,
   leden: kanaalLedenApp,
-  lid: (id) => loadMembers()[id] || null,
+  // Een lid zonder Slack staat pas na zijn aanmelding in members.json; tot dan komt zijn naam uit appsleutels.json.
+  lid: (id) => loadMembers()[id] || appSessies.lidZonderSlack(id),
   postvak: (userId, { text, blocks }) => bewaarBericht(userId, { text, blocks }),
-  // naKick is de enige die meta.geweerd schrijft (zie lib/eigenclient.js, conversations.kick).
-  naKick: (userId) => kanaalOpslag.zetMeta({
-    geweerd: { ...kanaalOpslag.meta().geweerd, [userId]: { sinds: new Date().toISOString(), nogUitSlack: false } },
-  }),
+  // naKick zet meta.geweerd (zie lib/eigenclient.js, conversations.kick); alleen "Weer toelaten" in het dashboard
+  // haalt er iemand uit. Daarna geldt het meteen voor de app: geen bewaard lidmaatschap meer, en zijn stromen dicht.
+  naKick: (userId) => {
+    kanaalOpslag.zetMeta({
+      geweerd: { ...kanaalOpslag.meta().geweerd, [userId]: { sinds: new Date().toISOString(), nogUitSlack: false } },
+    });
+    vergeetAppLid(userId);
+    appServer?.sluitStromen({ userId });
+  },
   emojiKluis,
   standaardEmoji: require('./lib/standaardemoji.js'),
   procesGeheim: PROCES_GEHEIM,
@@ -112,7 +128,7 @@ function maakApp(opties) {
     eigen: eigenClient,
     botToken: process.env.SLACK_BOT_TOKEN,
     postvak: (userId, { text, blocks }) => bewaarBericht(userId, { text, blocks }),
-    heeftApp: (id) => !!appSessies.userToken(id), // gekoppelde leden (fase 1); Taak 9: appSessies.heeftApp
+    heeftApp: (id) => appSessies.heeftApp(id), // een sessie, een Slack-koppeling of een passkey
     bewaarBestandVanSlack: (bestand) => kanaalOpslag.bewaarBestand(bestand),
   });
   const slackApp = new App({ ...opties, ignoreSelf: false });
@@ -146,7 +162,6 @@ const { loadInstellingen, instelling, saveInstellingen } = require('./lib/instel
 const { maakRegister } = require('./lib/appregister.js');
 const { startAppServer, USER_SCOPE: APP_USER_SCOPE } = require('./lib/appserver.js');
 const { vangtOp } = require('./lib/appclient.js');
-const appSessies = require('./lib/appsessies.js');
 const { maakSchermen } = require('./lib/appschermen.js');
 const appPostvak = require('./lib/apppostvak.js');
 const { ARCHIEF_BESTAND, laadArchief, voegToeAanArchief, zoekArchief, entriesTussen, willekeurigCitaat, herschrijfArchief, archiefOmvang } = require('./lib/archief.js');
@@ -592,6 +607,7 @@ const app = maakApp({
             res.end(JSON.stringify({ ok: false, error: 'Ongeldig Slack-id' }));
             return;
           }
+          if (r.ontkoppeld) appServer?.sluitStromen({ userId });
           const naam = loadMembers()[userId]?.bijnaam || userId;
           logAudit('app', `${naam}: ${r.ontkoppeld ? 'ontkoppeld' : 'was niet gekoppeld'}`);
           res.writeHead(200, { 'Content-Type': 'application/json' });
@@ -602,6 +618,11 @@ const app = maakApp({
         }
       },
     },
+    // iPhone-app, inloggen zonder Slack (lib/applogin.js, maakAppBeheer). Body: { userId } of { naam }.
+    appBeheerRoute('/api/app/uitnodiging', (b) => appBeheer.uitnodiging(b.userId)), // → { link }
+    appBeheerRoute('/api/app/lid', (b) => appBeheer.nieuwLid(b.naam)), // alleen stand 'app' → { userId, link }
+    appBeheerRoute('/api/app/passkeys/intrekken', (b) => appBeheer.intrekken(b.userId)), // stopt ook zijn sessies
+    appBeheerRoute('/api/app/toelaten', (b) => appBeheer.toelaten(b.userId)), // uit geweerd → { link }
     {
       // Persona-beheer: nieuwe nevenentiteit aanmaken of een bestaande bewerken vanuit het dashboard.
       // Body: { id? (leeg = nieuw), naam, icoon, trefwoord, systemPrompt, ongevraagd, actief }
@@ -23481,7 +23502,11 @@ async function bouwDashboardData() {
     winkel,
     spel,
     instellingen: loadInstellingen(),
-    app: { toegang: instelling('appToegang'), gekoppeld: appSessies.gekoppeld().map((g) => ({ ...g, naam: naam(g.userId) })) },
+    app: {
+      toegang: instelling('appToegang'), stand: STAND.stand,
+      gekoppeld: appSessies.gekoppeld().map((g) => ({ ...g, naam: naam(g.userId) })),
+      leden: appBeheer.overzicht(), // per lid: passkeys en sinds wanneer, een open uitnodiging, zonder Slack, geweerd
+    },
     rotteKroket: rotteKroketDashboard(),
     meme: memeDashboard(),
     emojiGieterij: await emojiGieterijDashboard(app.client), // wacht hoogstens EMOJI_WACHT_MS op Slack
@@ -24164,6 +24189,11 @@ async function trekAppTokenIn(token) {
 
 // 'buitenstaander' | 'dicht' | 'ja'. Alleen het lidmaatschap wordt bewaard; appToegang telt meteen.
 const _appBuitenstaander = new Map(); // userId → { ts, uit }
+// Na een kick, een nieuw lid of weer toelaten: het lidmaatschap meteen opnieuw bepalen, niet pas na tien minuten.
+function vergeetAppLid(userId) {
+  _appBuitenstaander.delete(userId);
+  _kanaalLedenCache = { ts: 0, leden: null };
+}
 async function magApp(userId) {
   let c = _appBuitenstaander.get(userId);
   if (!c || Date.now() - c.ts > 10 * 60_000) {
@@ -24194,8 +24224,42 @@ function appEmoji() {
   return belofte;
 }
 
-// In stand 'app': zonder Slack-login (oauth: null; inloggen zonder Slack volgt in Taak 9), de eigen client als
-// echte client, en niets wat een kopie naar Slack stuurt.
+let appServer = null; // de app-server, als hij draait: het dashboard sluit er de live stromen van een lid mee
+
+// Het beheer van de app-kaart in het dashboard: uitnodigen, nieuw lid (stand 'app'), sleutels intrekken, weer toelaten.
+const appBeheer = maakAppBeheer({
+  stand: STAND.stand,
+  oorsprong: APP_LOGIN.oorsprong,
+  passkeys: appPasskeys,
+  uitnodigingen: appUitnodigingen,
+  sessies: appSessies,
+  leden: loadMembers,
+  geweerd: () => kanaalOpslag.meta().geweerd || {},
+  zetGeweerd: (geweerd) => kanaalOpslag.zetMeta({ geweerd }),
+  sluitStromen: (welke) => appServer?.sluitStromen(welke),
+  vergeet: vergeetAppLid,
+  audit: (tekst) => logAudit('app', tekst),
+});
+
+// Een dashboardroute van de app-kaart: achter het token, de body naar `actie`, en [status, data] terug als JSON.
+function appBeheerRoute(pad, actie) {
+  return {
+    path: pad,
+    method: ['POST'],
+    handler: async (req, res) => {
+      if (!dashboardAuth(req, res)) return;
+      let status = 500;
+      let data;
+      try { [status, data] = actie(Object(await leesBody(req))); } // Object(): een body als `null` wordt {}
+      catch (err) { data = { ok: false, error: err.message }; }
+      res.writeHead(status, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify(data));
+    },
+  };
+}
+
+// In stand 'app': geen Slack-login (oauth: null; wel inloggen met een uitnodiging en een passkey), de eigen client
+// als echte client, en niets wat een kopie naar Slack stuurt.
 function startIPhoneApp() {
   const { APP_BASIS_URL: basis, SLACK_CLIENT_ID: client_id, SLACK_CLIENT_SECRET: client_secret } = process.env;
   if (ZONDER_SLACK ? !basis : (!basis || !client_id || !client_secret)) {
@@ -24238,10 +24302,17 @@ function startIPhoneApp() {
         emojiKluis,
         procesGeheim: PROCES_GEHEIM,
         kanaalNaam: ALLOWED_CHANNELS[0],
-        lidInfo: (id) => { const m = loadMembers()[id]; return m ? { naam: m.bijnaam || m.naam || id } : null; },
+        lidInfo: (id) => {
+          const m = loadMembers()[id] || appSessies.lidZonderSlack(id);
+          return m ? { naam: m.bijnaam || m.naam || id } : null;
+        },
         kanaalLeden: async () => kanaalLedenApp(), // dezelfde lijst als de eigen client (en magApp)
+        // Inloggen zonder Slack (lib/applogin.js).
+        passkeys: appPasskeys,
+        uitnodigingen: appUitnodigingen,
       },
     });
+    appServer = server;
     server.on('listening', () => {
       console.log(`📱 iPhone-app luistert op poort 3002 (${new URL('/app/', basis).href})`);
     });
