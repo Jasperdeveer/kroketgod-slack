@@ -950,3 +950,66 @@ Schrijf `emojigieterij.md` in de gedeelde notitiemap: branch, commits, wat er li
 - At least 9 of the 12 must show a recognisable concept at 128 px, with no text over a face.
 - Iterate on the prompts until this holds.
 - Real phrases and outputs stay in the scratchpad.
+
+### Task 18: Tekenen met Gemini 3.8 Flash, later posten (Herziening 7)
+
+Spec: Herziening 7 onderaan `docs/superpowers/specs/2026-12-10-emojigieterij-design.md` (door de eigenaar
+goedgekeurd). Bouwt op Herziening 5 (concept, zelfkritiek, `tekenModel`) en Herziening 6 (publiek resultaat).
+
+**Files:**
+- Modify: `lib/instellingen.js` (+ test): instelling `emojiTekenModel`, standaard `'gemini-3.8-flash'`; alleen
+  `'gemini-3.8-flash'` en `'gemini-2.5-flash'` worden bewaard (zoals `homeVersie`: ongeldig laat de oude staan).
+  Exporteer `EMOJI_TEKENMODELLEN`.
+- Modify: `lib/llm.js` (+ test): de korte sleutel-cooldown en de dagquotumbank van `callGemini` per sleutel
+  én per model voor elk model behalve dat van de keten. Het model van de keten gebruikt precies de huidige
+  sleutels (bestaande bankdata blijft geldig).
+- Modify: `lib/emojimaker.js` (+ test): trage deadlines voor het trage tekenmodel en de terugval op het
+  model van de keten.
+- Modify: `index.js`: het verloop van `/kroketgod paneer` (los van het commando), de teller van trage
+  giet-taken, het dashboard-object.
+- Modify: `lib/emojigieterij.js` (+ test): het nieuwe wachtbericht; het ritueel verdwijnt.
+- Modify: `dashboard.html`: keuzelijst Tekenmodel in het Emojigieterij-paneel, die zichzelf opslaat.
+- Modify: `scripts/rooktest/emojigieterij.js`.
+
+**Interfaces / besluiten (zo uitvoeren):**
+- Wachtbericht (efemeer, letterlijk): `🫕 _Het vet stookt. Binnen een paar minuten zet de Kroket God uw emoji in het kanaal._`
+  Geen ritueelstappen meer: `RITUEEL`, `startEmojiRitueel`, `ritueelStapMs` en hun testhaken verdwijnen of worden
+  teruggebracht tot dit ene bericht.
+- `gietEmoji(client, userId, ruweTekst, { gratis, tekenModel })` doet de goedkope controles (uit, leeg/herhaling,
+  toets, bezig, uur, saldo) zoals nu en geeft dan meteen terug:
+  - weigering / herhaling: zoals nu (`{ ok:false, text }` of het efemere herhaal-antwoord);
+  - aangenomen: `{ ok:true, gestart:true, klaar }`, waarbij `klaar` een Promise is van het eindresultaat
+    (`{ ok:true, text, blocks, publiek, bevestiging }` of `{ ok:false, text }`), zelfde geld- en slotvolgorde als nu
+    (betalen pas als de GIF op R2 staat; `_emojiInHetVet` vrij in de finally van het gieten, niet eerder).
+- Commandotak: bij `gestart` meteen het wachtbericht via `respond` (efemeer). Dan `klaar` NIET afwachten in de
+  handler; bij afloop: publiek posten + bevestiging (`replace_original`) zoals Herziening 6, of bij `ok:false`
+  de foutmelding (`replace_original`). Vanuit de App Home (`bron: 'home'`): het wachtbericht is het Home-antwoord;
+  na afloop alleen het publieke bericht (geen respond meer). Fouten in de afloop gelogd zonder URL, nooit een
+  onafgevangen rejection. Testhaak: `_emojiHaken.lopend` (Set van lopende `klaar`-promises) en `wacht()`.
+- Tekenmodel: `instelling('emojiTekenModel')`. Is dat het model van de keten (2.5), dan de deadlines van
+  Herziening 5. Anders (3.8): `conceptDeadlineMs 150_000`, `kritiekDeadlineMs 90_000`; mislukt of verloopt het
+  concept met het trage model, dan nog één keer `tekenMetConcept` zonder `tekenModel` met de deadlines van
+  Herziening 5; dan de scène van de regie. Het hele gieten hoogstens `300_000` ms.
+- Hoogstens 2 giet-taken tegelijk met het trage model (`EMOJI_TRAAG_MAX = 2`, teller in `index.js`, verlaagd in een
+  finally); een derde gebruikt meteen het model van de keten.
+- De spot-emoji en `giet-proef` veranderen niet (spot blijft op het model van de keten).
+- Dashboard: keuzelijst "Tekenmodel" met de opties "Gemini 3.8 Flash (beter, duurt minuten)" en "Gemini 2.5 Flash
+  (snel)"; slaat zichzelf op bij `change` (zoals `ZELF_OPSLAAN` voor vinkjes) en gaat ook mee met `bewaar()`.
+  `emojiGieterijDashboard` geeft `tekenModel` terug.
+- Op de response_url hoogstens 4 antwoorden: wachtbericht, bevestiging, en bij een mislukt publiek bericht het
+  volledige efemere antwoord met de M2-herhaling.
+
+**Tests (minstens):**
+- unit `lib/llm.test.js`: een 429 (dagquotum) van `gemini-3.8-flash` op sleutel 1 laat sleutel 1 vrij voor het model
+  van de keten; een 429 van het model van de keten werkt zoals nu.
+- unit `lib/emojimaker.test.js`: traag model faalt → terugval met het model van de keten en de oude deadlines;
+  ook die faalt → de scène van de regie; traag model slaagt → geen tweede concept.
+- unit `lib/instellingen.test.js`: standaard 3.8, alleen de twee waarden worden bewaard.
+- rooktest: (t1) het commando antwoordt meteen met het wachtbericht en wacht niet op het tekenen (een trage nep-Gemini);
+  (t2) na afloop het publieke bericht en de bevestiging met `replace_original`, één keer betaald; (t3) mislukt alles:
+  de foutmelding vervangt het wachtbericht, niets betaald, geen uur; (t4) een tweede paneer tijdens het gieten:
+  "bezig"; (t5) drie tegelijk (verschillende leden): hoogstens twee met het trage model; (t6) App Home: het
+  wachtbericht als antwoord en daarna alleen het publieke bericht; (t7) dashboardinstelling 2.5 → het snelle pad.
+  De bestaande ritueel-checks (r, r3, r4, k5b, k5d, g) worden herschreven naar het nieuwe verloop of vervallen met
+  een regel commentaar waarom. Rooktest (u) blijft als laatste.
+- Moeten slagen: `npm test`; rooktests emojigieterij, eigen-emoji, meme-van-de-dag, kinderziektes (0 fails).
