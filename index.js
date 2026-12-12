@@ -99,16 +99,14 @@ const eigenClient = require('./lib/eigenclient.js').maakEigenClient({
   lid: (id) => loadMembers()[id] || appSessies.lidZonderSlack(id),
   postvak: (userId, { text, blocks }) => bewaarBericht(userId, { text, blocks }),
   // naKick zet meta.geweerd (zie lib/eigenclient.js, conversations.kick); alleen "Weer toelaten" in het dashboard
-  // haalt er iemand uit. Daarna geldt het meteen voor de app: geen bewaard lidmaatschap meer, en zijn stromen dicht.
+  // haalt er iemand uit. Daarna geldt het meteen voor de app, via de gedeelde uitgang lidWeg.
   // Een kick gebeurt alleen in stand 'app': wie Slack heeft, gaat bij de eerste start in stand 'slack' ook daar uit
   // (nogUitSlack, voerGeweerdUit in lib/spiegeltaken.js). Ook na een overstap via KROKET_MODUS in .env.
   naKick: (userId) => {
     kanaalOpslag.zetMeta({
       geweerd: { ...kanaalOpslag.meta().geweerd, [userId]: { sinds: new Date().toISOString(), nogUitSlack: moetUitSlack(userId) } },
     });
-    vergeetAppLid(userId);
-    appServer?.sluitStromen({ userId });
-    appPush.vergeet(userId);
+    lidWeg(userId);
   },
   emojiKluis,
   standaardEmoji,
@@ -142,12 +140,12 @@ function maakApp(opties) {
     postvak: (userId, { text, blocks }) => bewaarBericht(userId, { text, blocks }),
     heeftApp: (id) => appSessies.heeftApp(id), // een sessie, een Slack-koppeling of een passkey
     bewaarBestandVanSlack: (bestand) => kanaalOpslag.bewaarBestand(bestand),
-    vergeetPush: (userId) => appPush.vergeet(userId), // na een kick: geen meldingen meer op zijn toestellen
+    naVertrek: (userId) => lidWeg(userId), // een kick door de bot: de gedeelde uitgang, meteen
   });
   const slackApp = new App({ ...opties, ignoreSelf: false });
   slackApp.use(spiegel.maakSpiegelMiddleware({
     opslag: kanaalOpslag, kanaalId: STAND.kanaalId, verwachting: spiegelVerwachting, emojiKluis,
-    vergeetPush: (userId) => appPush.vergeet(userId), // wie het kanaal verlaat (of eruit gezet wordt)
+    naVertrek: (userId) => lidWeg(userId), // wie het kanaal verlaat (of er in Slack uit gezet wordt)
   }));
   slackApp.use(pushTikken.middleware); // een eigen knop, commando of bericht: het antwoord erop is geen pushmelding
   slackApp.use(ignoreSelf);
@@ -635,7 +633,7 @@ const app = maakApp({
       },
     },
     {
-      // iPhone-app: een lid ontkoppelen (koppeling + sessies weg, Slack-token ingetrokken). Body: { userId }
+      // iPhone-app: een lid ontkoppelen (koppeling + sessies weg, Slack-token ingetrokken, dan lidWeg). Body: { userId }
       path: '/api/app/ontkoppel',
       method: ['POST'],
       handler: async (req, res) => {
@@ -648,7 +646,7 @@ const app = maakApp({
             res.end(JSON.stringify({ ok: false, error: 'Ongeldig Slack-id' }));
             return;
           }
-          if (r.ontkoppeld) appServer?.sluitStromen({ userId });
+          if (r.ontkoppeld) lidWeg(userId); // ook zijn pushabonnementen, zoals /app/api/ontkoppel en intrekken
           const naam = loadMembers()[userId]?.bijnaam || userId;
           logAudit('app', `${naam}: ${r.ontkoppeld ? 'ontkoppeld' : 'was niet gekoppeld'}`);
           res.writeHead(200, { 'Content-Type': 'application/json' });
@@ -6591,6 +6589,9 @@ async function controleerVerlopenBan(client, userId) {
 // productie vaak). De ledenlijst wordt tien minuten bewaard: aanmelden is zeldzaam, maar een dubbelklik
 // hoeft geen twee keer de hele lijst op te halen.
 let _kanaalLedenCache = { ts: 0, leden: null };
+// Telt elke vergeetAppLid (zie lidWeg). Een lijst die werd opgehaald terwijl er iemand vertrok, kan hem nog bevatten:
+// die geldt alleen voor de vraag zelf en wordt niet bewaard. Hetzelfde voor magApp.
+let _ledenRonde = 0;
 async function isKanaalLid(client, userId) {
   const kanaal = process.env.SLACK_CHANNEL_ID;
   if (!kanaal || !userId) return null;
@@ -6598,6 +6599,7 @@ async function isKanaalLid(client, userId) {
   // Een "nee" uit de bewaarde lijst kan een lid zijn dat er net bij is: dan na een halve minuut opnieuw vragen.
   if (!_kanaalLedenCache.leden || leeftijd > 10 * 60_000 || (leeftijd > 30_000 && !_kanaalLedenCache.leden.has(userId))) {
     try {
+      const ronde = _ledenRonde;
       const leden = new Set();
       let cursor;
       do {
@@ -6605,6 +6607,7 @@ async function isKanaalLid(client, userId) {
         for (const id of res.members || []) leden.add(id);
         cursor = res.response_metadata?.next_cursor || undefined;
       } while (cursor);
+      if (ronde !== _ledenRonde) return leden.has(userId);
       _kanaalLedenCache = { ts: Date.now(), leden };
     } catch (err) {
       console.warn('⚠️ Kanaalleden ophalen mislukt (aanmelden alleen in het kanaal zelf):', err.data?.error || err.message);
@@ -9935,7 +9938,7 @@ app.event('app_mention', async ({ event, client }) => {
     // Alle AI-modellen faalden — stuur een statisch fallback zodat de gebruiker
     // niet in stilte blijft hangen. Geen AI-aanroep meer, want die zal ook falen.
     const FALLBACKS = [
-      '⚜️ _De Goddelijke Frituur is tijdelijk overbelast. De Kroket God zweigt — maar hoort alles. Probeer het later opnieuw._\n\n— De Almachtige Kroket God',
+      '⚜️ _De Goddelijke Frituur is tijdelijk overbelast. De Kroket God zwijgt — maar hoort alles. Probeer het later opnieuw._\n\n— De Almachtige Kroket God',
       '⚜️ _De heilige olietemperatuur is tijdelijk instabiel. Uw verzoek is ontvangen maar kan momenteel niet worden verwerkt._\n\n— De Almachtige Kroket God',
       '⚜️ _De Hoge Frituurraad is in spoedberaad. Een antwoord volgt zodra het vet is gestabiliseerd._\n\n— De Almachtige Kroket God',
     ];
@@ -16340,7 +16343,7 @@ async function voerRitueelUit(client, { userId, ritueel, rest, channelId, respon
 // De rooktests (scripts/rooktest/) komen zo bij de regisseur.
 if (process.env.KROKET_ROOKTEST) module.exports = { maakBeeldBytes, herstelKaartbeelden, startStilleMissie, dagSleutel, stadKeuzes, voegToeAanArchief, regieKlok, voerOffer, voerBamischijfAanval, bouwDashboardData, voerDashboardActie, saveInstellingen, casinoOpen, regieTik, bouwRegieStand, voerIngreepUit, UITVOERDERS, regieStaat, bewaarRegie, stemZaak, sluitZaak, mogAutonoomPosten, werkdagenStil, casinoToegangReden, casinoMax, casinoPlafond, boekCasinoUitslag, sluitGeleKaartPoll, startGeleKaartPoll, voerDuel, voerEer, winkelPrijs, prijsRedenen, prijsToelichting, CRON_LABELS, geplandeCronMeta, BINGO_POOL, bouwDossierBlok, voerRitueelUit, raadpleegStaat, bewaarRaadpleeg, bouwAppHomeBlocks, bouwNaslagVenster, kapHomeBlocks, stemTribunaal, vollooiMissie, telActie, getMondayOfWeek, kiesOpdrachten, opdrachtHaalbaar, opdrachtTekst, opdrachtPool, alleOpdrachten, kenAlliantiePuntenBonus, draagBijAanSeizoen, bedelUitkomst, legDagstandVast, OPPERKROKET_ID, bouwAppHome2Blocks, publiceerHome, homeKrijgt2, homeKaart, homeBeelden, zorgVoorKaartbeelden, voerTrekkingUit, rotteKroketTik, rkStaat, rkBewaar, rkSaboteer, rotteKroketDashboard, rotteKroketAfblazen, memeVanDeDag, memeStaat, memeBewaar, memeDashboard, laadNederlandseFeestdagen, isFeestdagOp,
   emojiLijst, vergeetEmojiLijst: () => { _werkruimteEmoji = null; _emojiOnderweg = null; }, emojiGieterijDashboard, slimmeEmoji, emojiHaken: _emojiHaken, spotEmoji, spotHaken: _spotHaken,
-  app, kanaalOpslag, appRegister, kanaalActies, stand: STAND.stand, backfillArchiefUitSlack, backfillActiviteitUitSlack }; // vergeet: een nieuwe schakel.emoji geldt meteen
+  app, kanaalOpslag, appRegister, kanaalActies, stand: STAND.stand, backfillArchiefUitSlack, backfillActiviteitUitSlack, magApp, appPush }; // vergeet: een nieuwe schakel.emoji geldt meteen
 
 // Wat het dashboard over het casino laat zien (bouwDashboardData) en kan (/api/casino).
 function casinoDashboardData(naam) {
@@ -24252,16 +24255,18 @@ async function trekAppTokenIn(token) {
 
 // 'buitenstaander' | 'dicht' | 'ja'. Alleen het lidmaatschap wordt bewaard; appToegang telt meteen.
 const _appBuitenstaander = new Map(); // userId → { ts, uit }
-// Na een kick, een nieuw lid of weer toelaten: het lidmaatschap meteen opnieuw bepalen, niet pas na tien minuten.
+// Na een vertrek, een nieuw lid of weer toelaten: het lidmaatschap meteen opnieuw bepalen, niet pas na tien minuten.
 function vergeetAppLid(userId) {
   _appBuitenstaander.delete(userId);
   _kanaalLedenCache = { ts: 0, leden: null };
+  _ledenRonde += 1;
 }
 async function magApp(userId) {
   let c = _appBuitenstaander.get(userId);
   if (!c || Date.now() - c.ts > 10 * 60_000) {
+    const ronde = _ledenRonde;
     c = { ts: Date.now(), uit: await isBuitenstaander(app.client, userId) };
-    _appBuitenstaander.set(userId, c);
+    if (ronde === _ledenRonde) _appBuitenstaander.set(userId, c);
   }
   if (c.uit) return 'buitenstaander';
   return instelling('appToegang') === 'eigenaar' && userId !== OPPERKROKET_ID ? 'dicht' : 'ja';
@@ -24274,6 +24279,21 @@ const appEmoji = () => appEmojiKaart.haal();
 
 let appServer = null; // de app-server, als hij draait: het dashboard sluit er de live stromen van een lid mee
 
+// De gedeelde uitgang voor wie de app niet meer mag gebruiken, of op geen toestel meer ingelogd is. Elke weg eruit in
+// index.js komt hier langs: een kick (stand app: naKick; stand slack: het schrijfpunt van de spiegel), het kanaal
+// verlaten in Slack (de spiegelmiddleware), ontkoppelen in het dashboard en sleutels intrekken (appBeheer). magApp en
+// isKanaalLid vragen het lidmaatschap opnieuw, zijn live stromen gaan dicht en zijn pushabonnementen weg.
+// Zijn sessies blijven na een kick of vertrek staan: bij zijn volgende vraag weigert toegang (lib/appserver.js) hem en
+// haalt dan zijn koppeling en al zijn sessies weg, met de token ingetrokken. Ontkoppelen en intrekken halen de sessies
+// zelf al weg. De twee uitgangen in de app-server zelf (een buitenstaander, en ontkoppelen in de app) doen hetzelfde
+// met hun eigen allesWeg: daar is het lidmaatschap al bekend of niet veranderd.
+function lidWeg(userId) {
+  if (!userId) return;
+  vergeetAppLid(userId);
+  appServer?.sluitStromen({ userId });
+  appPush.vergeet(userId);
+}
+
 // Het beheer van de app-kaart in het dashboard: uitnodigen, nieuw lid (stand 'app'), sleutels intrekken, weer toelaten.
 const appBeheer = maakAppBeheer({
   stand: STAND.stand,
@@ -24284,9 +24304,8 @@ const appBeheer = maakAppBeheer({
   leden: loadMembers,
   geweerd: () => kanaalOpslag.meta().geweerd || {},
   zetGeweerd: (geweerd) => kanaalOpslag.zetMeta({ geweerd }),
-  sluitStromen: (welke) => appServer?.sluitStromen(welke),
   vergeet: vergeetAppLid,
-  vergeetPush: (userId) => appPush.vergeet(userId),
+  naVertrek: lidWeg, // sleutels intrekken
   audit: (tekst) => logAudit('app', tekst),
 });
 

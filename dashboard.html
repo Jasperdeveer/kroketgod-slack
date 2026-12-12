@@ -1142,7 +1142,7 @@ function standPaneel(s){
   const kv=(l,v)=>`<div class="kv"><span>${l}</span><b>${v}</b></div>`,im=s.import||{},pk=s.passkeys||{},o=s.opslag||{},ukg=s.ukgLeden||[];
   return kv('Stand',s.stand==='app'?'app, zonder Slack':'slack')
     +kv('Instelling kanaalModus',esc(s.instelling||'')+(s.naWeghalen?' <span class="bad">(wijkt af van .env)</span>':''))
-    +kv('Geschiedenis uit Slack',(im.klaar?'klaar':'bezig')+' · '+fmtN(im.berichten)+' berichten')
+    +kv('Geschiedenis uit Slack',im.klaar||im.begonnen?(im.klaar?'klaar':'bezig')+' · '+fmtN(im.berichten)+' berichten':'nog niet gestart')
     +kv('Emoji in de kluis',fmtN(s.emoji))+kv("Profielfoto's",fmtN(s.avatars))
     +kv('Inloggen zonder Slack',`${fmtN(pk.met)} van ${fmtN(pk.totaal)} hebben een passkey`)
     +kv('Laatst gespiegeld uit Slack',s.laatsteSpiegel?esc(datum(s.laatsteSpiegel)):'nog niets')

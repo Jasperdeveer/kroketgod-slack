@@ -81,7 +81,7 @@
         + '<li>Trillen kan een webapp op de iPhone niet. De Kroket God spreekt dus zonder te schudden.</li></ul>'
       : '';
     doos.innerHTML = '<p class="installhulp-uitleg">Op uw beginscherm opent De Tempel als een echte app: op volle grootte, '
-      + 'zonder adresbalk, en met Face ID.</p>'
+      + 'zonder adresbalk, en met Face ID of uw vingerafdruk.</p>'
       + `${knop}<ol class="stappen">${STAPPEN[t].map((s) => `<li>${s}</li>`).join('')}</ol>${ijzer}`;
     return doos;
   }

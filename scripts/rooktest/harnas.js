@@ -60,12 +60,14 @@ module.exports = async function harnas(test, { opstartMs = 2500, stand = 'slack'
   const uploads = []; // files.uploadV2: { kanaal, thread, filename, buf, tekst, id, ts }
   const handlers = { action: [], command: {}, event: {}, view: [] };
   let tsTeller = 1000;
-  const schakel = { faalPost: false, faalUpload: false, reacties: [], historie: null, emoji: null }; // reacties: [{ name, users }] voor reactions.get
+  const schakel = { faalPost: false, faalUpload: false, reacties: [], historie: null, emoji: null, slack: null }; // reacties: [{ name, users }] voor reactions.get
   // emoji: wat emoji.list teruggeeft (naam → URL), of een functie die zo'n object geeft of gooit (een kapotte emoji.list).
   // faalPost true: chat.postMessage gooit (een mislukte Slack-post); een functie: gooit als die voor deze args true geeft.
   const faalt = (args) => (typeof schakel.faalPost === 'function' ? schakel.faalPost(args) : schakel.faalPost);
   // faalUpload: hetzelfde voor files.uploadV2. historie(fn, args): eigen antwoord voor conversations.history/replies
   // (geef niets terug voor het standaardantwoord: de uploads van het harnas als berichten, nieuwste eerst).
+  // slack(ns, fn, args): een eigen antwoord voor een aanroep die anders het standaardantwoord krijgt (bv. een geldige ts
+  // voor chat.postMessage, of conversations.members zonder een gekickt lid); geef niets terug voor het standaardantwoord.
   const faaltUpload = (args) => (typeof schakel.faalUpload === 'function' ? schakel.faalUpload(args) : schakel.faalUpload);
   const nepSlack = async (ns, fn, args = {}) => {
     if (ns === 'chat' && fn === 'postMessage' && faalt(args)) throw new Error('nep-429: post mislukt');
@@ -89,6 +91,7 @@ module.exports = async function harnas(test, { opstartMs = 2500, stand = 'slack'
         .map((u) => ({ ts: u.ts, bot_id: 'BBOT', text: u.tekst, files: [{ id: u.id, name: u.filename }] })).reverse();
       return { ok: true, messages, response_metadata: {} };
     }
+    if (schakel.slack) { const eigen = await schakel.slack(ns, fn, args); if (eigen) return eigen; }
     return { ok: true, ts: String(tsTeller), channel: 'CKANAAL', user_id: 'UBOT', view: { id: 'V1' }, members: ['UA', 'UB', 'UC', 'UD', 'UE', 'UF'], channels: [], user: { profile: {} }, response_metadata: {} };
   };
   // Zoals de echte WebClient: client.<ns>.<fn>(args) loopt via prototype.apiCall en client.files.uploadV2 via
@@ -113,20 +116,26 @@ module.exports = async function harnas(test, { opstartMs = 2500, stand = 'slack'
     async filesUploadV2(args = {}) { return nepSlack('files', 'uploadV2', args); }
   }
   const nepClient = new WebClient(process.env.SLACK_BOT_TOKEN);
+  // De globale middleware van index.js (app.use), in volgorde. Alleen viaBolt (hieronder) draait hem; de andere helpers
+  // roepen de handlers rechtstreeks aan, zoals altijd.
+  const middleware = [];
   class App {
     constructor() { this.client = nepClient; }
     action(id, fn) { handlers.action.push([id, fn]); }
     command(naam, fn) { handlers.command[naam] = fn; }
     event(naam, fn) { (handlers.event[naam] ||= []).push(fn); }
     view(id, fn) { handlers.view.push([id, fn]); }
-    shortcut() {} options() {} message() {} use() {} error() {}
+    use(mw) { middleware.push(mw); }
+    shortcut() {} options() {} message() {} error() {}
     async start() {} async stop() {}
   }
   // Stand 'app': wie toch een Bolt-App of WebClient maakt, laat de opstart falen (er hoort geen Slack te zijn).
   const verboden = (wat) => class { constructor() { throw new Error(`${wat} in stand app: daar hoort geen Slack-verbinding te zijn`); } };
   const boltPad = require.resolve('@slack/bolt', { paths: [repo] });
-  // ignoreSelf: Bolts eigen middleware (index.js zet hem na de spiegel); de nep-App draait geen middleware.
-  const ignoreSelf = async ({ next }) => next();
+  // ignoreSelf: Bolts eigen middleware (index.js zet hem na de spiegel). In stand 'slack' de echte, uit Bolts
+  // middleware-bestand (dat alleen Bolts foutklassen laadt), zodat viaBolt dezelfde keten draait als Bolt.
+  const ignoreSelf = zonderSlack ? async ({ next }) => next()
+    : require(path.join(path.dirname(boltPad), 'middleware', 'builtin.js')).ignoreSelf;
   require.cache[boltPad] = { id: boltPad, filename: boltPad, loaded: true, exports: zonderSlack
     ? { App: verboden('new App'), LogLevel: {}, webApi: { WebClient: verboden('new WebClient') }, ignoreSelf }
     : { App, LogLevel: {}, webApi: { WebClient }, ignoreSelf } };
@@ -199,6 +208,27 @@ module.exports = async function harnas(test, { opstartMs = 2500, stand = 'slack'
     return antwoord;
   }
 
+  // Stand 'slack': een gebeurtenis zoals Bolt hem aflevert. Eerst de middleware van index.js (de spiegel, de tikken en
+  // Bolts eigen ignoreSelf), in volgorde, met de context van de bot (botId BBOT, botUserId UBOT); alleen als elke laag
+  // next() aanroept, daarna de handlers van app.event voor event.type. Geeft de gebeurtenis zoals de handlers hem
+  // kregen, of null als de middleware hem tegenhield.
+  async function viaBolt(event) {
+    if (zonderSlack) throw new Error('viaBolt bestaat alleen in stand slack');
+    const args = {
+      body: { type: 'event_callback', event }, event, payload: event, ...(event.type === 'message' && { message: event }),
+      context: { botId: 'BBOT', botUserId: 'UBOT' }, client, logger: console, ack: async () => {},
+    };
+    let door = false;
+    const volgende = async (i) => {
+      if (i < middleware.length) return middleware[i]({ ...args, next: () => volgende(i + 1) });
+      door = true;
+      for (const fn of handlers.event[event.type] || []) await fn(args);
+      return undefined;
+    };
+    await volgende(0);
+    return door ? args.event : null;
+  }
+
   // ── Alleen in stand 'app' ──
   // Een lid plaatst een bericht in de app: het komt in de opslag (bron 'app') en de bot krijgt `message`, plus
   // `app_mention` als de bot genoemd wordt, tegelijk, zoals Slack ze stuurt. Wacht tot de handlers klaar zijn; geeft de ts.
@@ -228,7 +258,7 @@ module.exports = async function harnas(test, { opstartMs = 2500, stand = 'slack'
 
   try {
     await test({ klik, verstuur, commando, antwoorden, lees, schrijf, posts, updates, ephemeral, views, reactiesGezet, uploads, ok, wacht, client, index, state, uitmap, r2, handlers, schakel, gebeurtenis,
-      stand, opslag, botUserId, lidZegt, botBerichten });
+      viaBolt, stand, opslag, botUserId, lidZegt, botBerichten });
   } catch (err) { console.error('FOUT', err); process.exit(1); }
   if (open) return; // het proces blijft draaien (appmodus-proef); stoppen met Ctrl-C of kill
   if (controles === 0) { console.error('✖ De test deed geen enkele controle (h.ok).'); process.exitCode = 1; }

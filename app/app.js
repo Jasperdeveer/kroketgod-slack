@@ -125,7 +125,7 @@
     // wat de browser zegt bij een passkey (DOMException.name)
     NotAllowedError: 'Het ritueel werd afgebroken, of het duurde te lang. Probeer het nog eens.',
     AbortError: 'Het ritueel werd afgebroken, of het duurde te lang. Probeer het nog eens.',
-    InvalidStateError: 'Dit toestel draagt al een sleutel van u. Log daarmee in met Face ID.',
+    InvalidStateError: 'Dit toestel draagt al een sleutel van u. Log daarmee in met Face ID of uw vingerafdruk.',
     SecurityError: 'Dit is niet het heilige adres van de Tempel. Open de Tempel via zijn eigen link.',
     NotSupportedError: 'Dit toestel kent geen passkeys. Gebruik een iPhone met iOS 16 of nieuwer, of een recente Android-telefoon.',
   };
@@ -650,7 +650,7 @@
     if (plek.hidden) return;
     plek.innerHTML = '<div class="installkaart perkament"><img class="installkaart-icoon" src="icoon-180.png" alt="">'
       + '<div class="installkaart-tekst"><strong>Zet De Tempel op uw beginscherm</strong>'
-      + '<span>Dan opent hij als een echte app, op volle grootte en met Face ID.</span></div>'
+      + '<span>Dan opent hij als een echte app, op volle grootte en met Face ID of uw vingerafdruk.</span></div>'
       + '<div class="installkaart-knoppen"><button type="button" class="knop knop--klein" data-doe="install-later">Later</button>'
       + `<button type="button" class="knop knop--hoofd knop--klein" data-doe="install-hoe">${window.Installeren.kanInstalleren() ? 'Installeer' : 'Toon hoe'}</button></div></div>`;
   }

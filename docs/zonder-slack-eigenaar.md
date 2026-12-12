@@ -137,12 +137,13 @@ alleen, Ik en Meldingen, en de installatiehulp. In het dashboard de kaarten Stan
 Wat de proef niet kon: echt een passkey maken (de browser op de Mac heeft geen sleutel), echt een melding ontvangen,
 en De Tempel echt installeren. Dat is stap 4.
 
-Kleine dingen die opvielen en nog niet zijn aangepast:
+Kleine dingen die opvielen, en die na de eindreview zijn aangepast:
 
-- In een vaste tekst van de Kroket God staat "zweigt" in plaats van "zwijgt".
-- De installatiekaart in Het Heiligdom zegt ook op Android "met Face ID".
-- De kaart Stand zegt "Geschiedenis uit Slack: bezig" als de bot nooit in stand `slack` heeft gedraaid. Na een echte
-  import staat er "klaar".
+- In een vaste tekst van de Kroket God stond "zweigt" in plaats van "zwijgt".
+- De installatiekaart en de installatiehulp zeiden ook op Android "met Face ID". Nu staat er "Face ID of uw
+  vingerafdruk".
+- De kaart Stand zei "Geschiedenis uit Slack: bezig" als de bot nooit in stand `slack` had gedraaid. Nu staat er dan
+  "nog niet gestart".
 
 ## Schermafdrukken
 

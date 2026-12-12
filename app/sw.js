@@ -15,7 +15,7 @@
 (function () {
   'use strict';
 
-  const VERSIE = 'tempel-schil-4';
+  const VERSIE = 'tempel-schil-5';
   const WACHT_MS = 3000;
   // Relatief aan de app-map. Houd dit gelijk met app/index.html (de test kijkt of alles bestaat).
   // app/emoji-namen.json (121 KB) hoort er niet bij: Het Kanaal haalt hem na zijn eerste beeld, of de emoji-kiezer

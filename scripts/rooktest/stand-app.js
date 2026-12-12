@@ -3,7 +3,8 @@
 // een bord dat nog in stand 'slack' is geplaatst, wordt in stand 'app' bijgewerkt. Daarna de kanaal-API van de
 // app-server (poort 3002): een mention via de kanaalacties en een knop onder het raidbord via /app/api/actie.
 // Tot slot het dashboard (poort 3001): de kaart Stand (de overstap wordt alleen geweigerd: een echte overstap stopt
-// het proces) en de emojikluis (uploaden, opnemen, en daarna meteen in emoji.list en reactions.add).
+// het proces) en de emojikluis (uploaden, opnemen, en daarna meteen in emoji.list en reactions.add). Tot slot wie de app
+// uit gaat: ontkoppelen in het dashboard en een kick (magApp, pushabonnementen).
 // Draaien: `node scripts/rooktest/stand-app.js` (vanuit de repo-root).
 'use strict';
 
@@ -223,4 +224,31 @@ require('./harnas.js')(async (h) => {
   h.ok(audit.some((a) => a.endpoint === 'emojikluis' && a.samenvatting.includes(':proefgif:')) && audit.some((a) => a.endpoint === 'stand' && a.samenvatting.includes('geweigerd'))
     && audit.some((a) => a.endpoint === 'stand' && a.samenvatting.includes('vastgelegd')),
     'de auditlog noemt de emojikluis, de geweigerde overstap en het vastleggen');
+
+  // ── Weg uit de app (de eindreview): ontkoppelen in het dashboard en een kick door het tribunaal ──
+  // Elke uitgang gaat langs dezelfde functie (lidWeg in index.js): magApp vraagt het opnieuw, de live stromen gaan dicht
+  // en de pushabonnementen gaan weg. Pushmeldingen worden hier vastgelegd, niet verstuurd.
+  h.index.appPush.stuur = async () => {};
+  const abonnementen = () => h.lees('apppush.json').abonnementen || {};
+  const abonnement = (n) => ({
+    endpoint: `https://fcm.googleapis.com/fcm/send/rooktest-${n}`,
+    keys: { p256dh: Buffer.alloc(65, n).toString('base64url'), auth: Buffer.alloc(16, n).toString('base64url') },
+  });
+  // Een lid dat Slack nog koppelde in stand slack (een user token in appsleutels.json), met een pushabonnement.
+  const appSessies = require('../../lib/appsessies.js');
+  const { pogingId, geheim } = appSessies.startPoging();
+  appSessies.voltooiPoging(pogingId, { userId: 'UTEMPEL1', token: 'xoxp-nep-tempel', scope: 'chat:write' }, geheim);
+  appSessies.haalSessie(pogingId, geheim); // de koppeling en een sessie, zoals na "Log in met Slack"
+  h.index.appPush.abonneer('UTEMPEL1', abonnement(5));
+  h.ok(appSessies.userToken('UTEMPEL1') === 'xoxp-nep-tempel' && abonnementen().UTEMPEL1?.length === 1, 'het gekoppelde lid heeft een pushabonnement');
+  const ontkoppeld = await dash('/api/app/ontkoppel', { userId: 'UTEMPEL1' });
+  const ontkoppeldData = await ontkoppeld.json();
+  h.ok(ontkoppeld.status === 200 && ontkoppeldData.ontkoppeld === true && appSessies.userToken('UTEMPEL1') === null && !abonnementen().UTEMPEL1,
+    `ontkoppelen in het dashboard haalt ook zijn pushabonnementen weg (${ontkoppeld.status}, ${JSON.stringify(ontkoppeldData)})`);
+  // Een kick door het tribunaal (conversations.kick van de eigen client, naKick): magApp zegt meteen buitenstaander.
+  h.index.appPush.abonneer('UF', abonnement(6));
+  h.ok(await h.index.magApp('UF') === 'ja', 'voor de kick mag UF de app gebruiken (en dat wordt tien minuten bewaard)');
+  await h.client.conversations.kick({ channel: 'CKANAAL', user: 'UF' });
+  h.ok(await h.index.magApp('UF') === 'buitenstaander' && !abonnementen().UF,
+    'na een kick zegt magApp meteen buitenstaander, en de pushabonnementen van UF zijn weg');
 }, { stand: 'app', voorStart, env: { APP_BASIS_URL: 'http://localhost:3002' } });
