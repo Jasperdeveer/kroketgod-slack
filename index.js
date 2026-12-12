@@ -86,9 +86,13 @@ const eigenClient = require('./lib/eigenclient.js').maakEigenClient({
 // De spiegel in stand 'slack' (lib/spiegel.js, spec §3). De verwachting deelt hij met de app (namens een lid posten).
 const spiegel = require('./lib/spiegel.js');
 const spiegelVerwachting = spiegel.maakVerwachting({ nu: Date.now });
-// Het herstel bij de start begint bij de laatste Slack-ts van vóór deze start. Nu vastgelegd, vóór new App: zodra
-// de spiegel live meeschrijft, schuift hoogsteSlackTs op en zou het gat van de uitval uit beeld raken.
-const herstelVanaf = kanaalOpslag.hoogsteSlackTs();
+// Het gat van de uitval begint bij de laatste Slack-ts van vóór deze start. Nu vastgelegd in meta.herstelOpen, vóór
+// new App: zodra de spiegel live meeschrijft, schuift hoogsteSlackTs op. Het herstel maakt het pas dicht als een
+// ronde helemaal lukt; tot dan blijft het staan, ook over een herstart.
+if (!ZONDER_SLACK) {
+  try { require('./lib/spiegeltaken.js').openGat(kanaalOpslag); }
+  catch (err) { console.error('⚠️ Het gat voor het spiegelherstel vastleggen mislukt:', err.message); }
+}
 // De keuze bij `new App`: in stand 'app' een LokaleApp met dezelfde customRoutes op dezelfde poort.
 // In stand 'slack' eerst het schrijfpunt, want WebClient bindt zijn methodes bij het maken. Bolt draait met
 // ignoreSelf: false zodat de spiegel ook de eigen berichten van de bot ziet; Bolts ignoreSelf komt meteen daarna,
@@ -24226,13 +24230,7 @@ const spiegelTaken = ZONDER_SLACK ? null : require('./lib/spiegeltaken.js').maak
   audit: (tekst) => logAudit('spiegel', tekst),
 });
 // Elke dag om 04:30: de leden, de emoji en de profielfoto's (zonder groups:read de leden uit members.json).
-if (spiegelTaken) {
-  planCron('30 4 * * *', async () => {
-    const leden = await spiegelTaken.syncLeden();
-    await spiegelTaken.syncEmoji();
-    await spiegelTaken.syncAvatars(leden || Object.keys(loadMembers()));
-  });
-}
+if (spiegelTaken) planCron('30 4 * * *', () => spiegelTaken.syncAlles(() => Object.keys(loadMembers())));
 
 // ── Start ──────────────────────────────────────────────────────────────────────
 
@@ -24352,15 +24350,20 @@ if (spiegelTaken) {
   } catch (err) {
     console.error('Fout bij archief-backfill:', err);
   }
-  // De spiegel bijwerken, na de backfills hierboven zodat de history-aanroepen gespreid blijven: eerst het gat sinds
-  // de vorige start (een lege opslag: de laatste 3 uur), dan elke 10 minuten de laatste 3 uur, en de import op de
-  // achtergrond. De tik komt pas na het eerste herstel, anders zou hij dat overslaan.
+  // De spiegel bijwerken, na de backfills hierboven zodat de history-aanroepen gespreid blijven: eerst het open gat
+  // (meta.herstelOpen; een lege opslag: de laatste 3 uur), dan elke 10 minuten (een gat dat nog open is eerst), en
+  // de import op de achtergrond. De tik komt pas na het eerste herstel, anders zou hij dat overslaan. Los daarvan
+  // één keer de leden, emoji en profielfoto's, tot dat een keer helemaal lukte (niet in de rooktest).
   if (spiegelTaken) {
     (async () => {
-      await spiegelTaken.herstel({ vanaf: herstelVanaf });
+      await spiegelTaken.herstel();
       planCron('*/10 * * * *', () => spiegelTaken.herstel());
       await spiegelTaken.importeer();
     })().catch((err) => console.error('Fout bij de spiegeltaken:', err.message));
+    if (!process.env.KROKET_ROOKTEST) {
+      spiegelTaken.eersteSync(() => Object.keys(loadMembers()))
+        .catch((err) => console.error('Fout bij de eerste sync van de spiegel:', err.message));
+    }
   }
   // Inhaalslag voor het Paarboek: stond de bot maandagochtend uit, dan hoort een wrok niet een
   // week langer te blijven staan. Idempotent op de weeksleutel, dus dit is gratis als de cron
