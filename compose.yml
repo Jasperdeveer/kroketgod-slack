@@ -1,6 +1,11 @@
-# Hoe de bot op jsprsuperserver draait: de bot en zijn waakhond, verder niets op de host.
+# Hoe de bot op jsprsuperserver draait: de bot en zijn waakhond, en met het profiel `tempel` de Cloudflare Tunnel
+# die De Tempel (de app op poort 3002) op internet zet. Verder niets op de host.
 # deploy.sh zet dit bestand in ~/docker/kroketgod/ en maakt de containers opnieuw aan als het
 # veranderd is. Wijzig het dus alleen hier.
+#
+# De tunnel aanzetten: zet in ~/docker/kroketgod/.env (naast dit bestand, nooit in git) COMPOSE_PROFILES=tempel,
+# en de token van de tunnel (uit Cloudflare Zero Trust) als TUNNEL_TOKEN. `docker compose up -d` leest die .env
+# zelf, dus deploy.sh hoeft niets te weten. Zonder het profiel start cloudflared niet.
 #
 # Herstellen op een kale server: Docker installeren, /home/jspr/kroketgod terugzetten (code, .env
 # en alle .json; eigenaar uid 1000), dit bestand in ~/docker/kroketgod/ en daar `docker compose up -d`.
@@ -25,7 +30,8 @@ services:
     command: sh -c "npm install --omit=dev --no-audit --no-fund --loglevel=error && exec node index.js"
     ports:
       - "3001:3001"
-      # iPhone-app: alleen op de host zelf; Tailscale Funnel zet hem op internet.
+      # De Tempel (de app): op de host alleen aan 127.0.0.1. cloudflared bereikt hem over het compose-netwerk,
+      # niet via deze poort.
       - "127.0.0.1:3002:3002"
     volumes:
       - /home/jspr/kroketgod:/home/jspr/kroketgod
@@ -71,4 +77,18 @@ services:
           fi
         done
     mem_limit: 64m
+    logging: *logging
+
+  # De Cloudflare Tunnel naar De Tempel (spec §13). De tunnel is token-managed: de public hostname (bijvoorbeeld
+  # tempel.<domein>) staat in het Cloudflare-dashboard, met als service http://kroketgod:3002 (de bot, over het
+  # compose-netwerk). Geen eigen poorten. Een vaste versie, nooit latest; bijwerken gaat hier, met de hand.
+  cloudflared:
+    image: cloudflare/cloudflared:2026.12.0
+    container_name: kroketgod-tunnel
+    restart: unless-stopped
+    profiles: ["tempel"]
+    command: tunnel --no-autoupdate run
+    environment:
+      - TUNNEL_TOKEN=${TUNNEL_TOKEN:-}
+    mem_limit: 128m
     logging: *logging

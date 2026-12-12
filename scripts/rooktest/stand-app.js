@@ -179,9 +179,18 @@ require('./harnas.js')(async (h) => {
     `vastleggen zet kanaalModus op app, zonder herstart (${vast.status}, instelling ${naVast.instelling})`);
 
   // ── Het dashboard: de emojikluis ──
+  // De Home van de app stuurt de emoji alleen bij een andere emojiVersie; een nieuwe emoji in de kluis geeft er een.
+  const home = (versie) => fetch(`http://127.0.0.1:3002/app/api/home${versie ? `?emojiVersie=${versie}` : ''}`, { headers: { cookie: `kg_sessie=${sessie}` } })
+    .then((x) => x.json()).then((d) => d.ctx || {});
+  const voorKluis = await home();
+  h.ok(/^[0-9a-f]{16}$/.test(voorKluis.emojiVersie || '') && !('emoji' in await home(voorKluis.emojiVersie)),
+    `de Home stuurt de emoji niet nog eens bij dezelfde emojiVersie (${voorKluis.emojiVersie})`);
   const up = await dash('/api/emojikluis', { naam: 'proefgif', data: GIF.toString('base64'), type: 'image/gif' });
   h.ok(up.status === 200, `POST /api/emojikluis met een kleine gif (${up.status})`);
   h.ok(Object.hasOwn((await h.client.emoji.list()).emoji, 'proefgif'), 'emoji.list kent de nieuwe emoji meteen');
+  const naKluis = await home(voorKluis.emojiVersie);
+  h.ok(naKluis.emojiVersie !== voorKluis.emojiVersie && Object.hasOwn(naKluis.emoji || {}, 'proefgif'),
+    `na de upload stuurt de volgende Home de emoji mee, met proefgif en een nieuwe emojiVersie (${naKluis.emojiVersie})`);
   const doel = await h.client.chat.postMessage({ channel: 'CKANAAL', text: 'Een bericht voor de emoji uit de kluis' });
   const reactie = await h.client.reactions.add({ channel: 'CKANAAL', timestamp: doel.ts, name: 'proefgif' }).then(() => 'ok', (e) => e.data?.error || e.message);
   h.ok(reactie === 'ok' && h.opslag.haal(doel.ts).reacties.some((r) => r.name === 'proefgif'), `reactions.add met :proefgif: lukt (${reactie})`);

@@ -19,6 +19,7 @@
   // De codes van de server (met spatie of liggend streepje, dat is hetzelfde), plus een paar van de app zelf.
   const FOUTEN = {
     bezig: 'De frituur is nog met uw vorige verzoek bezig. Een ogenblik geduld.',
+    nog_bezig: 'De Kroket God weegt deze tik nog. Een ogenblik geduld, en kijk dan in het Heiligdom.',
     te_snel: 'Rustig aan, gelovige. Zelfs de Kroket God tikt niet zo snel. Wacht even.',
     te_vaak: 'U vraagt te veel in te korte tijd. Wacht even, gelovige.',
     te_groot: 'Te zwaar voor de frituurmand. Een foto mag hoogstens 10 MB wegen.',
@@ -48,6 +49,7 @@
     // van de app zelf
     hapert: 'De frituur hapert. Probeer het zo nog eens.',
     foto_onzeker: 'Uw foto deed er te lang over. Kijk eerst of hij in Het Kanaal staat, voor u hem opnieuw stuurt.',
+    onderweg: 'Uw verzoek is mogelijk nog onderweg. Kijk eerst in het Heiligdom.',
     geen_verbinding: 'Geen verbinding met de Tempel. Probeer het zo nog eens.',
     uitnodiging_verlopen: 'Deze uitnodiging is verlopen of al gebruikt. Vraag de Opperkroket om een nieuwe.',
     te_veel_pogingen: 'Te veel pogingen. Wacht een uur, gelovige.',
@@ -76,7 +78,7 @@
 
   // ── Netwerk ──
   // De enige fetch: { status, data }; status 0 als er geen verbinding was. Na I.wachttijd (of de eigen wachttijd van
-  // dit verzoek, bijv. een foto) geven we het op: dan status 504.
+  // dit verzoek, bijv. een foto) geven we het op: dan status 504 en tijdOp.
   async function haal(pad, { method, body, koppen, wachttijd } = {}) {
     const opties = { method: method || (body === undefined ? 'GET' : 'POST'), headers: { ...koppen }, credentials: I.server ? 'include' : 'same-origin' };
     if (AbortSignal.timeout) opties.signal = AbortSignal.timeout(wachttijd || I.wachttijd);
@@ -92,23 +94,41 @@
       try { data = JSON.parse(tekst); } catch { data = { fout: tekst }; } // een buitenstaander krijgt kale tekst
       return { status: res.status, data: data ?? {} };
     } catch (err) {
-      return err && err.name === 'TimeoutError' ? { status: 504, data: { fout: 'hapert' } } : { status: 0, data: {} };
+      return err && err.name === 'TimeoutError' ? { status: 504, data: { fout: 'hapert' }, tijdOp: true } : { status: 0, data: {} };
     }
   }
 
   // Tempel.api: zie het koppelvlak onderaan.
   async function api(pad, opties = {}) {
-    const { status, data } = await haal(pad, opties);
+    const { status, data, tijdOp = false } = await haal(pad, opties);
     zetOffline(status === 0);
     if (status === 401 && pad.startsWith('api/')) uitgelogd();
     const ok = status === 200;
-    return { ok, status, data, fout: ok ? null : fout(data.fout, status) };
+    return { ok, status, data, fout: ok ? null : fout(data.fout, status), tijdOp };
+  }
+
+  // Tempel.tik: een actie of /kroketgod, met een idempotentieSleutel. Elke tik krijgt een nieuwe; bleef het antwoord
+  // uit (geen verbinding, de wachttijd om, of de Kroket God nog in beraad), dan krijgt dezelfde tik (zelfde pad en
+  // body) bij een nieuwe poging dezelfde sleutel. De server draait hem dan niet nog eens: hij geeft het eerste
+  // antwoord, of 409 nog_bezig zolang dat loopt. Na tien minuten vergeet de server de sleutel, en wij ook.
+  const onzeker = new Map(); // pad + body → { sleutel, tot }
+  const nieuweSleutel = () => Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) => b.toString(16).padStart(2, '0')).join('');
+  async function tik(pad, body) {
+    const nu = Date.now();
+    for (const [k, v] of onzeker) if (v.tot <= nu) onzeker.delete(k);
+    const afdruk = `${pad} ${JSON.stringify(body)}`;
+    const sleutel = onzeker.get(afdruk)?.sleutel || nieuweSleutel();
+    onzeker.delete(afdruk);
+    const r = await api(pad, { body: { ...body, idempotentieSleutel: sleutel } });
+    if (r.status === 0 || r.status === 504) onzeker.set(afdruk, { sleutel, tot: nu + 10 * 60 * 1000 });
+    if (r.tijdOp) r.fout = FOUTEN.onderweg;
+    return r;
   }
 
   // Voor de knoppen en vensters van de Home: de data bij 200, anders null (en de fout is getoond). Een 410 betekent een
-  // verlopen scherm: dat gaat dicht en de Home laadt opnieuw.
-  async function vraag(pad, body, schermId) {
-    const r = await api(pad, body === undefined ? {} : { body });
+  // verlopen scherm: dat gaat dicht en de Home laadt opnieuw. Een tik (api/actie) gaat via tik.
+  async function vraag(pad, body, schermId, { eenmalig = false } = {}) {
+    const r = eenmalig ? await tik(pad, body) : await api(pad, body === undefined ? {} : { body });
     if (r.ok) return r.data;
     if (r.status === 410) { sluitScherm(schermId); await laadHome(); return null; }
     if (r.status !== 401) toast(r.fout);
@@ -178,18 +198,25 @@
   }
 
   // ── De Home (Het Heiligdom) en zijn kopie voor zonder netwerk ──
-  let ctx = { namen: {}, emoji: {} }; // uit de laatste Home: namen en werkruimte-emoji
+  let ctx = { namen: {}, emoji: {}, emojiVersie: null }; // uit de laatste Home: namen en werkruimte-emoji
   let laatsteHome = 0;
-  // Het Kanaal hoort het als de namen of de kluis veranderen ('tempel:ctx').
+  // Het Kanaal hoort het als de namen of de kluis veranderen ('tempel:ctx'). De server stuurt de emoji alleen als wij
+  // een andere emojiVersie hebben (of hij ze niet kon ophalen): zonder emoji blijft de kaart die we hebben.
   function zetCtx(nieuw) {
     if (!nieuw || typeof nieuw !== 'object') return;
-    ctx = { namen: nieuw.namen || {}, emoji: nieuw.emoji || {} };
+    const metEmoji = !!nieuw.emoji && typeof nieuw.emoji === 'object';
+    ctx = {
+      namen: nieuw.namen || {},
+      emoji: metEmoji ? nieuw.emoji : ctx.emoji,
+      emojiVersie: metEmoji ? nieuw.emojiVersie || null : ctx.emojiVersie,
+    };
     document.dispatchEvent(new Event('tempel:ctx'));
   }
 
+  // Bewaart de hele ctx (met de emoji), ook als deze Home ze niet meestuurde.
   async function bewaarHome(data) {
     if (!('caches' in window)) return;
-    const kopie = { userId: ik?.userId ?? null, ctx: data.ctx, effecten: (data.effecten || []).filter((e) => e.soort === 'home') };
+    const kopie = { userId: ik?.userId ?? null, ctx, effecten: (data.effecten || []).filter((e) => e.soort === 'home') };
     try {
       const c = await caches.open(I.homeCache);
       await c.put(url(I.homeSleutel), new Response(JSON.stringify(kopie), { headers: { 'Content-Type': 'application/json' } }));
@@ -211,7 +238,7 @@
   }
 
   async function laadHome() {
-    const r = await api('api/home');
+    const r = await api(ctx.emojiVersie ? `api/home?emojiVersie=${encodeURIComponent(ctx.emojiVersie)}` : 'api/home');
     if (r.ok) {
       laatsteHome = Date.now();
       zetCtx(r.data.ctx);
@@ -411,7 +438,7 @@
     const state = wortel ? verzamelState(wortel) : {};
     const body = { schermId: el.dataset.scherm, action: { ...JSON.parse(el.dataset.actie), ...keuze } };
     if (Object.keys(state).length) body.state = state;
-    const data = await vraag('api/actie', body, body.schermId);
+    const data = await vraag('api/actie', body, body.schermId, { eenmalig: true });
     if (data) pasToe(data.effecten);
   }
 
@@ -424,7 +451,7 @@
     else body.ts = plek.dataset.ts;
     const state = verzamelState(plek);
     if (Object.keys(state).length) body.state = state;
-    const r = await api('api/actie', { body });
+    const r = await tik('api/actie', body);
     if (r.ok) pasToe(r.data.effecten);
     else if (r.status === 410) { toast(r.fout); if (body.bron === 'postvak') laadPostvak(); }
     else if (r.status !== 401) toast(r.fout);
@@ -587,7 +614,7 @@
     $('postvak').innerHTML = '';
     $('ik').innerHTML = '';
     $('meldingen').innerHTML = '';
-    ctx = { namen: {}, emoji: {} };
+    ctx = { namen: {}, emoji: {}, emojiVersie: null };
     while (vellen.length) verwijderVel(vellen[0]);
     for (const t of document.querySelectorAll('.tab')) N.naarBegin(t.dataset.tab);
     document.dispatchEvent(new Event('tempel:uit'));
@@ -759,7 +786,10 @@
   //       van de Kroket God bij data.fout (Tempel.fout). Status 0 = geen netwerk: dan staat de balk "Geen verbinding
   //       met de Tempel" er. Een 401 op api/* toont het inlogscherm en wist de bewaarde Home. De aanroeper toont zelf
   //       een fout (bv. met Tempel.toast(r.fout)). wachttijd (ms) vervangt I.wachttijd voor dit ene verzoek (een
-  //       foto: I.fotoWachttijd); duurt het langer, dan status 504 en wordt er niets opnieuw geprobeerd.
+  //       foto: I.fotoWachttijd); duurt het langer, dan status 504 met tijdOp: true, en wordt er niets opnieuw geprobeerd.
+  //   Tempel.tik(pad, body) → zoals Tempel.api, voor een tik die iets doet (een actie, /kroketgod): met een
+  //       idempotentieSleutel, dezelfde bij een nieuwe poging van dezelfde tik na een uitgebleven antwoord. Bij tijdOp
+  //       is fout "Uw verzoek is mogelijk nog onderweg. Kijk eerst in het Heiligdom." Nooit voor een kanaalbericht.
   //   Tempel.fout(code, status?) → tekst: de enige vertaling van een foutcode (van de server, of een eigen zoals
   //       'geen_verbinding') naar de stem van de Kroket God. Een hele zin van de server blijft zoals hij is.
   //   Tempel.toonVel(view) → { el, inhoud, sluit() }: een vel van onderen. view: { titel, inhoud: Node } of de
@@ -773,7 +803,7 @@
   //   Tempel.ik: het laatste antwoord van api/ik ({ userId, naam, passkeys, stand, slackGekoppeld }), of null.
   //   Tempel.pasToe(effecten, { plek? }): effecten van de server toepassen (melding, open, update, …); plek(kaart)
   //       zet een nieuwe melding ergens anders dan bovenaan.
-  //   Tempel.ctx: { namen, emoji } uit de laatste Home. Tempel.verbonden: staat de live stroom open?
+  //   Tempel.ctx: { namen, emoji, emojiVersie } uit de laatste Home. Tempel.verbonden: staat de live stroom open?
   // Verder: #kanaal is de container van Het Kanaal, en de live stroom komt als document-gebeurtenissen binnen:
   // 'tempel:kanaal' (detail: { volg }) en 'tempel:verbonden' (na elk (her)verbinden: haal op wat er sindsdien is).
   // En: 'tempel:klaar' (binnen), 'tempel:tab' (detail: de tab), 'tempel:ctx' (nieuwe ctx), 'tempel:uit' (uitgelogd).
@@ -788,7 +818,7 @@
   }
 
   window.Tempel = Object.freeze({
-    api, fout, toonVel, duw, terug: () => N.terug(), toast, zetTeller, pasToe, sluitAlleVellen,
+    api, tik, fout, toonVel, duw, terug: () => N.terug(), toast, zetTeller, pasToe, sluitAlleVellen,
     get ik() { return ik; },
     get ctx() { return ctx; },
     get verbonden() { return !!stroom && stroom.readyState === EventSource.OPEN; },

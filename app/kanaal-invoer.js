@@ -237,7 +237,7 @@
       try {
         if (commando) {
           zegStatus('De Kroket God overweegt uw woorden…');
-          r = await T().api('api/kanaal/commando', { body: { tekst } });
+          r = await T().tik('api/kanaal/commando', { tekst }); // met een idempotentieSleutel: zie Tempel.tik
         } else if (foto) {
           zegStatus('Uw foto gaat de frituur in…');
           const kop = JSON.stringify({ tekst, ...(draad && { draad }), naam: foto.name || 'foto' });
