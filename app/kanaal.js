@@ -350,11 +350,12 @@
     const el = tekenBericht(m, opties);
     // ts is gecontroleerd (TS), dus veilig in een selector; een privéregel (/kroketgod) is geen .bericht.
     const oud = lijst.querySelector(`:scope > .bericht[data-ts="${m.ts}"]`);
-    if (oud) { oud.replaceWith(el); return; }
+    if (oud) { oud.replaceWith(el); return el; }
     for (let x = lijst.lastElementChild; x; x = x.previousElementSibling) {
-      if (x.dataset.ts && vergelijk(x.dataset.ts, m.ts) < 0) { x.after(el); return; }
+      if (x.dataset.ts && vergelijk(x.dataset.ts, m.ts) < 0) { x.after(el); return el; }
     }
     lijst.prepend(el);
+    return el;
   }
 
   function haalWeg(ts) {
@@ -491,7 +492,8 @@
       const isNieuw = !berichten.has(m.ts);
       const o = oudste();
       if (isNieuw && meer && o && vergelijk(m.ts, o) < 0) continue; // hoort bij een pagina die nog niet geladen is
-      zetIn(m, dom.lijst, berichten);
+      const el = zetIn(m, dom.lijst, berichten);
+      if (isNieuw) el.classList.add('bericht--binnen'); // schuift zacht binnen (app.css)
       if (isNieuw && !eigen(m)) nieuw += 1;
     }
     ordenen(dom.lijst);

@@ -283,7 +283,8 @@
     const teken = document.createElement('div');
     teken.className = 'trek';
     teken.setAttribute('aria-hidden', 'true');
-    teken.innerHTML = '<span class="trek-draai"></span>';
+    teken.innerHTML = '<span class="trek-draai"></span><span class="trek-tekst"></span>';
+    let vorigeGrap = null;
     rol.prepend(teken);
     let y0 = null;
     let afstand = 0;
@@ -314,6 +315,9 @@
       teken.classList.remove('trek--klaar');
       if (!genoeg || bezig) return;
       bezig = true;
+      // Een grapje onder de kroket zolang hij draait (grapjes.js), nooit twee keer hetzelfde na elkaar.
+      vorigeGrap = window.Grapjes ? window.Grapjes.kies('trek', vorigeGrap) : '';
+      teken.querySelector('.trek-tekst').textContent = vorigeGrap;
       rol.classList.add('rol--ververst');
       try { await ververs(); } finally {
         bezig = false;

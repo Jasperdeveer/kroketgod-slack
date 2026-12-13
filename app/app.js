@@ -358,9 +358,21 @@
   const menuSchermen = new Set(); // geduwde menuschermen; ververst de Home, dan tekenen zij mee
   function teken(el, blocks, schermId) {
     const home = el.id === 'home';
+    // De eerste Home komt kaart voor kaart binnen (app.css, .opkomst); een verversing niet, die staat er gewoon.
+    const eerste = home && !laatsteHomeBlokken;
     el.innerHTML = window.Tempellaag.tempelNaarHtml(blocks, { ...ctx, schermId, home });
-    if (home) { laatsteHomeBlokken = blocks; verversMenus(); }
+    if (!home) return;
+    laatsteHomeBlokken = blocks;
+    verversMenus();
+    if (eerste) {
+      el.classList.add('opkomst');
+      setTimeout(() => el.classList.remove('opkomst'), 1400);
+      $('voetgrap').textContent = grap('voet');
+    }
   }
+
+  // Grapjes van de schil (grapjes.js); laadde dat bestand niet, dan gewoon geen grapje.
+  const grap = (soort, vorige) => (window.Grapjes ? window.Grapjes.kies(soort, vorige) : '');
 
   const menuVan = (sleutel) => (laatsteHomeBlokken
     ? window.Tempellaag.menuScherm(laatsteHomeBlokken, sleutel, { ...ctx, schermId: 'home' }) : null);
@@ -717,6 +729,8 @@
     sluitStroom();
     ik = null;
     laatsteHome = 0;
+    laatsteHomeBlokken = null;
+    menuSchermen.clear();
     for (const t of Object.keys(tellers)) zetTeller(t, 0);
     $('home').innerHTML = '';
     $('postvak').innerHTML = '';
@@ -837,6 +851,18 @@
     ontkoppel: () => { if (confirm(ONTKOPPEL_VRAAG)) doe(() => uitgaan('api/ontkoppel')); },
   };
 
+  // Wie op zijn eigen paneerbal tikt, draait de kroket even om.
+  let laatsteKroket = null;
+  document.addEventListener('click', (ev) => {
+    const bal = ev.target.closest('#home .tl-avatar');
+    if (!bal) return;
+    bal.classList.remove('tl-avatar--draai');
+    void bal.offsetWidth; // opnieuw beginnen als hij al draaide
+    bal.classList.add('tl-avatar--draai');
+    laatsteKroket = grap('kroket', laatsteKroket);
+    if (laatsteKroket) toast(laatsteKroket);
+  });
+
   document.addEventListener('click', (ev) => {
     const t = ev.target.closest('button');
     if (!t || t.disabled || t.closest('#aanmelden')) return;
@@ -941,6 +967,7 @@
   document.addEventListener('DOMContentLoaded', () => {
     if ('serviceWorker' in navigator && !I.server) navigator.serviceWorker.register(I.serviceWorker, { scope: './' }).catch(() => {});
     N.init({ opTab: bijTab });
+    $('home').dataset.grap = grap('laden');
     for (const [tab, ververs] of [['heiligdom', () => doe(laadHome)], ['postvak', laadPostvak]]) {
       N.trekOmTeVerversen(document.querySelector(`.tab[data-tab="${tab}"] .scherm`), () => ververs() || Promise.resolve());
     }
