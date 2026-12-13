@@ -4,14 +4,26 @@
     {
       "name": "kroketgod",
       "runtimeExecutable": "node",
-      "runtimeArgs": ["index.js"],
+      "runtimeArgs": [
+        "index.js"
+      ],
       "port": 3001
     },
     {
       "name": "appvoorbeeld",
       "runtimeExecutable": "node",
-      "runtimeArgs": ["scripts/appvoorbeeld.js"],
+      "runtimeArgs": [
+        "scripts/appvoorbeeld.js"
+      ],
       "port": 3002
+    },
+    {
+      "name": "appmodus-proef",
+      "runtimeExecutable": "node",
+      "runtimeArgs": [
+        "scripts/appmodus-proef.js"
+      ],
+      "port": 3099
     }
   ]
 }
