@@ -77,7 +77,11 @@ mag niet laden.
 
 - `bash deploy.sh`, de eerste keer in stand `slack`. De spiegel start, en de import van de geschiedenis loopt op de
   achtergrond. De kaart Stand in het dashboard laat de voortgang zien.
-- Controleer dat de rclone-taak op de server de map `kanaal/` ook buiten de server bewaart.
+- Zorg voor een kopie buiten de server: in stand `app` staat het gesprek nergens anders meer. De bot bewaart elke
+  nacht om 03:15 zelf een back-up in `backups/` (zeven dagen), maar op dezelfde schijf. `scripts/backup-naar-dropbox.sh`
+  zet die elke nacht met rclone op Dropbox, met de plaatjes, emoji en avatars van het kanaal erbij. De uitleg voor
+  installeren en terugzetten staat bovenin het script. Pushabonnementen en inlogsleutels gaan bewust niet mee: na
+  terugzetten zet een lid de meldingen zelf weer aan, en wie geen sleutel meer heeft, krijgt een nieuwe uitnodiging.
 
 ### 4. Op echte telefoons proberen
 
