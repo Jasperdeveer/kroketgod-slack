@@ -17,7 +17,7 @@
 ## Global Constraints
 
 **Werkplek en veiligheid**
-- Werk alleen in de worktree `/Users/jasperdeveer/Projects/kroketgod slack/.claude/worktrees/iphone-app`, op branch `zonder-slack`. Raak de hoofdcheckout nooit aan.
+- Werk alleen in de worktree `.claude/worktrees/iphone-app`, op branch `zonder-slack`. Raak de hoofdcheckout nooit aan.
 - Niet deployen, niet pushen, geen SSH en geen echte Slack-aanroepen. Gebruik geen `git stash` zonder tag.
 - Start `index.js` nooit, behalve via het harnas (`scripts/rooktest/harnas.js`) of `scripts/appmodus-proef.js`. Beide forceren `KROKET_MODUS=app` of nep-Slack.
 - De repo is **publiek**: geen tokens, echte namen of echte Slack-ID's in tests, seeds of scripts. De vaste ID's die al in `index.js` staan, mogen blijven.
