@@ -352,8 +352,39 @@
     }
   }
 
+  // De bloklaag (tempellaag.js) tekent de blokken van de bot als app-onderdelen; alleen de Home krijgt de profielkaart,
+  // de groepen en de menurijen. De Home bewaart zijn blokken: een menurij duwt daaruit een scherm in (duwMenu).
+  let laatsteHomeBlokken = null;
+  const menuSchermen = new Set(); // geduwde menuschermen; ververst de Home, dan tekenen zij mee
   function teken(el, blocks, schermId) {
-    el.innerHTML = window.Blokken.blokkenNaarHtml(blocks, { ...ctx, schermId });
+    const home = el.id === 'home';
+    el.innerHTML = window.Tempellaag.tempelNaarHtml(blocks, { ...ctx, schermId, home });
+    if (home) { laatsteHomeBlokken = blocks; verversMenus(); }
+  }
+
+  const menuVan = (sleutel) => (laatsteHomeBlokken
+    ? window.Tempellaag.menuScherm(laatsteHomeBlokken, sleutel, { ...ctx, schermId: 'home' }) : null);
+
+  // Is het menu uit de nieuwe Home verdwenen, dan houdt het scherm zijn oude lijst (de knoppen erin werken nog).
+  function verversMenus() {
+    for (const s of [...menuSchermen]) {
+      if (!s.isConnected) { menuSchermen.delete(s); continue; }
+      const m = menuVan(s._menu);
+      if (!m) continue;
+      s.querySelector('.navbalk-titel').textContent = m.titel;
+      s.querySelector('.menu-inhoud').innerHTML = m.html;
+    }
+  }
+
+  function duwMenu(sleutel) {
+    const m = menuVan(sleutel);
+    if (!m) { toast('Dat menu is er niet meer.'); return; }
+    const inhoud = document.createElement('div');
+    inhoud.className = 'inhoud menu-inhoud';
+    inhoud.innerHTML = m.html;
+    const s = N.duw({ titel: m.titel, inhoud });
+    s._menu = sleutel;
+    menuSchermen.add(s);
   }
 
   const leeg = (titel, tekst) => `<div class="leeg perkament"><p class="leeg-titel">${esc(titel)}</p><p>${esc(tekst)}</p></div>`;
@@ -547,7 +578,7 @@
       return `<article class="postvak-item perkament${b.gelezen ? '' : ' postvak-item--nieuw'}" data-bron="postvak" data-id="${esc(b.id)}">`
         + '<header class="postvak-kop"><img class="godicoon" src="icoon-180.png" alt=""><span class="postvak-van">De Kroket God</span>'
         + `${b.gelezen ? '' : '<span class="nieuw">Nieuw</span>'}<time>${esc(new Date(b.tijd).toLocaleString('nl-NL', UUR))}</time></header>`
-        + `<div class="postvak-tekst">${window.Blokken.blokkenNaarHtml(blocks, { ...ctx, schermId: '' })}</div></article>`;
+        + `<div class="postvak-tekst">${window.Tempellaag.tempelNaarHtml(blocks, { ...ctx, schermId: '', home: false })}</div></article>`;
     }).join('');
   }
 
@@ -815,9 +846,12 @@
     if (t.classList.contains('vel-sluit')) sluitVel(v);
     else if (t.classList.contains('vel-verstuur')) doe(() => verstuur(v));
     else if (t.classList.contains('melding-weg')) t.closest('.melding').remove();
+    else if (t.dataset.menu) duwMenu(t.dataset.menu);
     else if (t.dataset.actie && (t.dataset.scherm || t.closest('[data-bron]'))) {
       if (t.dataset.bevestig && !confirm(t.dataset.bevestig)) return;
-      doe(() => (t.dataset.scherm ? actie(t, {}) : bronActie(t, {})));
+      // Een rij uit een keuzemenu (data-keuze) stuurt wat de keuzelijst in Slack zou sturen.
+      const keuze = t.dataset.keuze ? JSON.parse(t.dataset.keuze) : {};
+      doe(() => (t.dataset.scherm ? actie(t, keuze) : bronActie(t, keuze)));
     }
   });
 

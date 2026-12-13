@@ -19,7 +19,7 @@
   const T = () => window.Tempel;
   const I = window.TempelInstellingen;
   const O = window.Opmaak;
-  const B = window.Blokken;
+  const L = window.Tempellaag;
   const E = window.Emojikiezer;
   const K = window.KanaalInvoer;
   const $ = (id) => document.getElementById(id);
@@ -195,7 +195,8 @@
     const systeem = /^(channel_|group_)(join|leave|topic|purpose|name)$/.test(m.subtype || '') || m.subtype === 'pinned_item';
     if (m.text && (rijk || !overig.length)) {
       const t = maak('div', `bericht-tekst kg-tekst${systeem ? ' bericht-tekst--systeem' : ''}`);
-      t.innerHTML = O.opmaak(m.text, c);
+      // Alleen de tekst van de Kroket God krijgt de tekstlaag (balken, kopjes); wat leden typen blijft zoals het is.
+      t.innerHTML = O.opmaak(m.text, spreker(m).soort === 'god' ? { ...c, sier: true } : c);
       if (m.edited) t.append(' ', maak('span', 'bericht-bewerkt', '(bewerkt)'));
       wortel.append(t);
     }
@@ -204,7 +205,7 @@
       const b = maak('div', 'bericht-blokken');
       b.dataset.bron = 'bericht';
       b.dataset.ts = m.ts;
-      b.innerHTML = B.blokkenNaarHtml(overig, { ...c, schermId: '' });
+      b.innerHTML = L.tempelNaarHtml(overig, { ...c, schermId: '', home: false });
       wortel.append(b);
     }
     for (const f of Array.isArray(m.files) ? m.files : []) {

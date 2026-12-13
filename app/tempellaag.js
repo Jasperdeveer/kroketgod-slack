@@ -133,7 +133,7 @@
       const plek = String(r[0] || '').trim();
       return `<li class="tl-ranglijst-rij${ik ? ' tl-ranglijst-ik' : ''}"><span class="tl-plek" aria-label="${esc(plek)}">${MEDAILLE[plek] || esc(plek)}</span>`
         + `<span class="tl-naam-rij">${esc(r[1])}</span>`
-        + r.slice(2).map((w, i) => `<span class="tl-waarde"><b>${esc(w)}</b> <small>${esc(String(kop[i + 2] || '').toLocaleLowerCase('nl'))}</small></span>`).join('')
+        + r.slice(2).map((w) => `<span class="tl-waarde">${esc(w)}</span>`).join('')
         + '</li>';
     });
     return `<ol class="tl-ranglijst kaart"><li class="tl-ranglijst-kop" aria-hidden="true">${kop.map((h) => `<span>${esc(h)}</span>`).join('')}</li>${li.join('')}</ol>`;

@@ -10,7 +10,7 @@
 //     "opnames": [{
 //       "naam": "01-kanaal-iphone-licht",        // wordt <uitmap>/<naam>.png
 //       "url": "http://localhost:3002/app/",
-//       "toestel": "iphone",                      // iphone (390×844, dpr 3) | android (412×915, dpr 2.625) | desktop (1280×900, dpr 2)
+//       "toestel": "iphone",                      // iphone (390×844, dpr 3) | smal (320×640, dpr 2) | android (412×915, dpr 2.625) | desktop (1280×900, dpr 2)
 //       "schema": "licht",                        // licht | donker (prefers-color-scheme)
 //       "zonderCookies": false,                   // true: deze opname zonder de cookies (bv. de uitnodiging)
 //       "opslag": { "sleutel": "waarde" },        // localStorage, gezet vóór de scripts van de pagina draaien
@@ -40,6 +40,10 @@ const CHROME = process.env.CHROME || '/Applications/Google Chrome.app/Contents/M
 const TOESTELLEN = {
   iphone: {
     width: 390, height: 844, deviceScaleFactor: 3, mobile: true,
+    userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_2 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.2 Mobile/15E148 Safari/604.1',
+  },
+  smal: { // het smalste scherm dat we steunen (iPhone SE van de eerste generatie)
+    width: 320, height: 640, deviceScaleFactor: 2, mobile: true,
     userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_2 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.2 Mobile/15E148 Safari/604.1',
   },
   android: {
