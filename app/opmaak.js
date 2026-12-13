@@ -68,17 +68,72 @@
     return url ? `<img class="kg-emoji" src="${esc(url)}" alt=":${esc(naam)}:">` : null;
   }
 
+  // ── De tekstlaag (ctx.sier): tekst van de bot als app-tekst ──
+  // Alleen voor tekst van de bot (de Home, vensters, het postvak, meldingen, berichten van de Kroket God), nooit voor
+  // wat een lid typt. Een balk van blokjes in code wordt een echte balk, een hele regel *IN HOOFDLETTERS* een kopje, een
+  // opdrachtregel een taakrij, en een kort cursief regeltje boven een citaat een tussenkopje. Wat niet past, blijft
+  // gewone opmaak: er gaat nooit tekst verloren.
+  const BALK = /^[▓░█▒]{1,40}$/;
+  const SIER_RAND = '(?:\\p{Extended_Pictographic}|\\uFE0F|\\u200D|\\u0001\\d+\\u0002|\\s)*';
+  const KOPJE = new RegExp(`^(${SIER_RAND})<strong>([^<]+)</strong>(${SIER_RAND})$`, 'u');
+  const TAAK = /^\u0001(\d+)\u0002 <strong>(\d+)\/(\d+)<\/strong> (.+?)(?: — <strong>\+(\d+)<\/strong>(.*))?$/;
+  const LOS = /^(.+?) — <strong>\+(\d+)<\/strong>(.*)$/;
+  const zonderEntiteiten = (s) => String(s).replace(/&[a-z#0-9]+;/gi, '');
+  function isHoofdletters(tekst) {
+    const kaal = zonderEntiteiten(tekst);
+    return (kaal.match(/\p{L}/gu) || []).length >= 2 && kaal === kaal.toLocaleUpperCase('nl');
+  }
+  // HOOFDLETTERS → zinsletters ("UW OPDRACHTEN" → "Uw opdrachten", "IJZEREN WET" → "IJzeren wet"). Anders ongewijzigd.
+  function zinsletters(tekst) {
+    const s = String(tekst == null ? '' : tekst);
+    if (!isHoofdletters(s)) return s;
+    return s.toLocaleLowerCase('nl').replace(/\p{L}/u, (l) => l.toLocaleUpperCase('nl')).replace(/^([^\p{L}]*)Ij/u, '$1IJ');
+  }
+  const taakHtml = ({ naam, sub, n, m, plus, klaar }) =>
+    `<span class="kg-taak${klaar ? ' kg-taak--klaar' : ''}"><span class="kg-taak-tekst"><span class="kg-taak-naam">${naam}</span>`
+    + (sub ? `<small class="kg-taak-sub">${sub}</small>` : '')
+    + (m ? `<progress class="kg-balk kg-balk--mini" value="${n}" max="${m}"></progress>` : '')
+    + `</span>${plus ? `<span class="kg-beloning">+${plus}</span>` : ''}</span>`;
+
+  // De regels van een citaat als taakrijen. Een regel met een balk is altijd een taak; staat er een in het citaat, dan
+  // ook de regels die eindigen op "— *+N*" (een afgevinkte taak, een boete). null: geen taakrij.
+  function taakRijen(regels, balken) {
+    const metBalk = regels.map((r) => {
+      const m = TAAK.exec(r);
+      if (!m || !balken.has(Number(m[1]))) return null;
+      const rest = (m[6] || '').trim();
+      return taakHtml({ naam: m[4], sub: `${m[2]}/${m[3]}${rest ? ` ${rest}` : ''}`, n: m[2], m: m[3], plus: m[5] });
+    });
+    if (!metBalk.some(Boolean)) return metBalk;
+    return metBalk.map((h, i) => {
+      if (h) return h;
+      const m = LOS.exec(regels[i]);
+      if (!m) return null;
+      const klaar = /^✅\s*/.test(m[1]);
+      return taakHtml({ naam: m[1].replace(/^✅\s*/, ''), sub: m[3].trim(), plus: m[2], klaar });
+    });
+  }
+
   // ── mrkdwn → HTML ──
   // Stukken die al af zijn (code, links, mentions, emoji) gaan als plaatsaanduiding \u0001N\u0002 opzij, zodat de
-  // opmaakregels er niet in kunnen knoeien. ctx: { namen: id → naam, emoji: naam → URL, ik: userId, tekens }.
+  // opmaakregels er niet in kunnen knoeien. ctx: { namen: id → naam, emoji: naam → URL, ik: userId, tekens, sier }.
   function opmaak(text, ctx) {
     const c = ctx || {};
+    const sier = c.sier === true;
     const opzij = [];
+    const balken = new Set(); // de plaatsaanduidingen die een balk zijn
     const zet = (html) => `\u0001${opzij.push(html) - 1}\u0002`;
     let t = String(text == null ? '' : text).replace(/[\u0001\u0002]/g, '');
 
     t = t.replace(/```([\s\S]*?)```/g, (_, code) => zet(`<pre class="kg-code"><code>${esc(ontEsc(code.replace(/^\n/, '')))}</code></pre>`));
-    t = t.replace(/`([^`\n]+)`/g, (_, code) => zet(`<code>${esc(ontEsc(code))}</code>`));
+    t = t.replace(/`([^`\n]+)`/g, (_, code) => {
+      const ruw = ontEsc(code);
+      if (!sier || !BALK.test(ruw)) return zet(`<code>${esc(ruw)}</code>`);
+      const vol = [...ruw].filter((x) => x === '▓' || x === '█').length;
+      const p = zet(`<progress class="kg-balk" value="${vol}" max="${ruw.length}">${vol}/${ruw.length}</progress>`);
+      balken.add(opzij.length - 1);
+      return p;
+    });
 
     // <…>: een link, mention, kanaalroep of kanaal. Wat een lid zelf als < typt, komt van Slack als &lt;, dus een
     // echte < hier is van Slack of de bot. Iets anders wordt letterlijke tekst.
@@ -122,18 +177,38 @@
     t = t.replace(/(^|[^\w])_(?!\s)([^_\n]+?)_(?!\w)/g, '$1<em>$2</em>');
     t = t.replace(/(^|[^\w~])~(?!\s)([^~\n]+?)~(?![\w~])/g, '$1<del>$2</del>');
 
-    // Citaten (een regel die met > begint, na het escapen &gt;) en regeleinden.
+    // Citaten (een regel die met > begint, na het escapen &gt;) en regeleinden. Een blok (een citaat, en met sier een
+    // kopje, tussenkopje of taakrij) staat op zijn eigen regel: daaromheen geen <br>.
+    const CITAAT = /^&gt; ?/;
     const regels = t.split('\n');
-    const uit = [];
+    const uit = []; // { html, blok }
+    const voeg = (lijst) => lijst.map((x, k) => (k && !x.blok && !lijst[k - 1].blok ? '<br>' : '') + x.html).join('');
     for (let i = 0; i < regels.length; i++) {
-      if (/^&gt; ?/.test(regels[i])) {
+      const regel = regels[i];
+      if (CITAAT.test(regel)) {
         const quote = [];
-        while (i < regels.length && /^&gt; ?/.test(regels[i])) quote.push(regels[i++].replace(/^&gt; ?/, ''));
+        while (i < regels.length && CITAAT.test(regels[i])) quote.push(regels[i++].replace(CITAAT, ''));
         i--;
-        uit.push(`<blockquote class="kg-citaat">${quote.join('<br>')}</blockquote>`);
-      } else uit.push(regels[i]);
+        const taken = sier ? taakRijen(quote, balken) : quote.map(() => null);
+        const alle = taken.every(Boolean);
+        const binnen = voeg(quote.map((q, k) => ({ html: taken[k] || q, blok: !!taken[k] })));
+        uit.push({ html: `<blockquote class="kg-citaat${alle ? ' kg-citaat--taken' : ''}">${binnen}</blockquote>`, blok: true });
+        continue;
+      }
+      const kop = sier ? KOPJE.exec(regel) : null;
+      if (kop && isHoofdletters(kop[2])) {
+        const html = `${kop[1]}${zinsletters(kop[2])}${kop[3]}`.trim();
+        uit.push({ html: `<span class="kg-kopje" role="heading" aria-level="3">${html}</span>`, blok: true });
+        continue;
+      }
+      const tussen = sier ? /^<em>([^<]+)<\/em>$/.exec(regel) : null;
+      if (tussen && tussen[1].trim().split(/\s+/).length <= 4 && CITAAT.test(regels[i + 1] || '')) {
+        uit.push({ html: `<span class="kg-tussenkop">${tussen[1]}</span>`, blok: true });
+        continue;
+      }
+      uit.push({ html: regel, blok: false });
     }
-    t = uit.join('\n').replace(/(<\/blockquote>)\n/g, '$1').replace(/\n(<blockquote)/g, '$1').replace(/\n/g, '<br>');
+    t = voeg(uit);
 
     return t.replace(/\u0001(\d+)\u0002/g, (_, n) => opzij[Number(n)]);
   }
@@ -204,5 +279,5 @@
   const terugNaar = (nu, voorlopig, oud) => (nu === voorlopig ? oud : nu);
 
   return { opmaak, esc, beeldUrl, linkUrl, emojiTeken, emojiHtml, zetTekens, naarSlack, vanSlack,
-    wisselReactie, reactieUitkomst, terugNaar };
+    wisselReactie, reactieUitkomst, terugNaar, zinsletters };
 }));

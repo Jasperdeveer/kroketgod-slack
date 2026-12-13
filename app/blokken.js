@@ -15,8 +15,9 @@
   const { esc } = Opmaak;
   const NIET_IN_SLACK = '<p class="kg-niet-in-slack">Dit kan alleen in Slack.</p>';
 
-  // mrkdwn: zie app/opmaak.js.
-  const mrkdwnNaarHtml = (text, ctx) => Opmaak.opmaak(text, ctx);
+  // mrkdwn: zie app/opmaak.js. Blokken komen van de bot, dus de tekstlaag staat aan (ctx.sier), tenzij sier: false.
+  const metSier = (ctx) => (ctx && ctx.sier === false ? ctx : { ...(ctx || {}), sier: true });
+  const mrkdwnNaarHtml = (text, ctx) => Opmaak.opmaak(text, metSier(ctx));
 
   // ── bouwstenen ────────────────────────────────────────────────────────────────
   const platTekst = (t) => String(t && typeof t === 'object' ? t.text : (t == null ? '' : t));
@@ -25,6 +26,11 @@
     if (!t) return '';
     if (typeof t === 'object' && t.type === 'mrkdwn') return mrkdwnNaarHtml(t.text, ctx);
     return plat(t);
+  };
+  // Een kop (header, de titel van een container): HOOFDLETTERS worden zinsletters, tenzij sier: false.
+  const kopTekst = (t, ctx) => {
+    if (t && typeof t === 'object' && t.type === 'mrkdwn') return mrkdwnNaarHtml(t.text, ctx);
+    return ctx && ctx.sier === false ? plat(t) : esc(Opmaak.zinsletters(platTekst(t))).replace(/\n/g, '<br>');
   };
   const beeld = (url, alt, klasse) => {
     const src = Opmaak.beeldUrl(url);
@@ -145,7 +151,7 @@
       case 'actions': return `<div class="kg-acties">${(b.elements || []).map((e) => elementHtml(e, b.block_id, ctx, false)).join('')}</div>`;
       case 'context': return `<div class="kg-context">${(b.elements || []).map((e) => (e && e.type === 'image' ? beeld(e.image_url, e.alt_text, 'kg-beeld-klein') : `<span>${tekstHtml(e, ctx)}</span>`)).join('')}</div>`;
       case 'divider': return '<hr class="kg-scheiding">';
-      case 'header': return `<h2 class="kg-kop">${plat(b.text)}</h2>`;
+      case 'header': return `<h2 class="kg-kop">${kopTekst(b.text, ctx)}</h2>`;
       case 'image': {
         const img = beeld(b.image_url, b.alt_text, 'kg-beeld');
         return img ? `<figure class="kg-figuur">${img}${b.title ? `<figcaption>${plat(b.title)}</figcaption>` : ''}</figure>` : '';
@@ -165,8 +171,8 @@
       case 'carousel': return `<div class="kg-carrousel">${(b.elements || []).map((e) => blokHtml(e, ctx)).join('')}</div>`;
       case 'container': {
         const kind = (b.child_blocks || []).map((k) => blokHtml(k, ctx)).join('');
-        if (b.is_collapsible) return `<details class="kg-container"${b.default_collapsed ? '' : ' open'}><summary>${tekstHtml(b.title, ctx)}</summary>${kind}</details>`;
-        return `<div class="kg-container">${b.title ? `<div class="kg-container-titel">${tekstHtml(b.title, ctx)}</div>` : ''}${kind}</div>`;
+        if (b.is_collapsible) return `<details class="kg-container"${b.default_collapsed ? '' : ' open'}><summary>${kopTekst(b.title, ctx)}</summary>${kind}</details>`;
+        return `<div class="kg-container">${b.title ? `<div class="kg-container-titel">${kopTekst(b.title, ctx)}</div>` : ''}${kind}</div>`;
       }
       case 'alert': {
         const niveau = ['info', 'warning', 'error', 'success'].includes(b.level) ? b.level : 'info';
@@ -185,5 +191,5 @@
     return (Array.isArray(blocks) ? blocks : []).map((b) => blokHtml(b, ctx || {})).join('');
   }
 
-  return { blokkenNaarHtml, mrkdwnNaarHtml };
+  return { blokkenNaarHtml, mrkdwnNaarHtml, blokHtml, actieAttrs };
 }));
