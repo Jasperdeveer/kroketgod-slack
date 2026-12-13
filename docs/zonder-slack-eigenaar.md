@@ -48,7 +48,11 @@ In Cloudflare:
 
 - in Zero Trust een tunnel aanmaken, met een public hostname (het adres hierboven) naar `http://kroketgod:3002`
 - voor die hostnaam Rocket Loader en Email Obfuscation uitzetten (die herschrijven de pagina, en dan werkt de app
-  niet meer)
+  niet meer), met een Configuration Rule op `Hostname equals <adres>`
+- staat er Cloudflare Access op het domein (bijvoorbeeld een regel voor `*.<jouw domein>`), maak dan in Zero Trust
+  een eigen Access-app voor alleen deze hostnaam, met een policy `Bypass` voor `Everyone`. Anders krijgen de leden
+  het inlogscherm van Access en werken installeren, passkeys en meldingen niet. De Tempel heeft zelf een slot
+  (uitnodiging en passkey).
 
 Op de server:
 
