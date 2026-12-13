@@ -1000,26 +1000,101 @@ html:not(.schil) h1 { font: 400 34px/1.15 var(--sier); color: var(--titel); }
 .streep:first-child { margin-top: 0; }
 .ongelezen-streep { color: var(--rood); }
 .ongelezen-streep::before, .ongelezen-streep::after { border-top-color: color-mix(in srgb, var(--rood) 55%, transparent); }
+/* De dag als pilletje in het midden; hij blijft bovenaan staan zolang u door die dag scrolt */
+.dagstreep { position: sticky; z-index: 3; top: calc(var(--nav) + 6px); justify-content: center; margin-block: 16px 8px; pointer-events: none; }
+.dagstreep::before, .dagstreep::after { display: none; }
+.dagstreep span {
+  padding: 4px 12px;
+  border-radius: 99px;
+  background: rgba(27, 19, 9, .94);
+  box-shadow: inset 0 0 0 1px var(--kaart-rand), 0 4px 14px rgba(0, 0, 0, .45);
+  color: var(--dim);
+  font-size: 12px;
+  font-weight: 650;
+  letter-spacing: .2px;
+}
+.dagstreep span::first-letter { text-transform: uppercase; }
 
-.bericht { display: grid; grid-template-columns: 38px minmax(0, 1fr); gap: 0 10px; padding: 7px var(--rechts) 3px var(--links); transition: background-color .15s; }
-.bericht--vervolg { padding-top: 1px; }
+.bericht { display: grid; grid-template-columns: 34px minmax(0, 1fr); gap: 0 8px; padding: 10px var(--rechts) 2px var(--links); }
+.bericht--vervolg { padding-top: 3px; }
 .bericht--vervolg .bericht-kop, .bericht--vervolg .bericht-zij > :not(.bericht-uur-zij) { display: none; }
-.bericht-zij { display: flex; justify-content: center; align-items: flex-start; padding-top: 2px; }
+.bericht-zij { display: flex; justify-content: center; align-items: flex-start; padding-top: 20px; }
 .bericht-uur-zij { display: none; }
-.bericht--gedrukt { background: var(--vlak-2); }
-.bericht--noemt-mij { background: color-mix(in srgb, var(--mosterd) 12%, transparent); box-shadow: inset 3px 0 0 var(--mosterd); }
-.avatar { width: 36px; height: 36px; border-radius: 50%; object-fit: cover; }
+.avatar { width: 34px; height: 34px; border-radius: 50%; object-fit: cover; }
 .avatar--beeld { background: var(--vlak-2); }
 .avatar--emoji { display: grid; place-items: center; font-size: 24px; line-height: 1; background: var(--vlak-2); }
-.bericht-hoofd { min-width: 0; }
-.bericht-kop { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 7px; }
-.bericht-naam { font-weight: 700; font-size: 16px; color: var(--tekst); }
-.bericht--god .bericht-naam { font: 400 18px/1.2 var(--sier); color: var(--titel); }
-.bericht-uur { color: var(--zacht); font-size: 12px; }
+.bericht-hoofd { display: flex; flex-direction: column; align-items: flex-start; min-width: 0; }
+.bericht-kop { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 7px; margin: 0 0 3px 4px; }
+.bericht-naam { font-weight: 650; font-size: 13.5px; color: var(--goud); }
+.bericht--god .bericht-naam { font: 400 18px/1.2 var(--sier); color: var(--titel); text-shadow: 0 0 16px rgba(240, 192, 96, .3); }
+.bericht-uur { color: var(--zacht); font-size: 11.5px; }
 .label { padding: 1px 7px; border-radius: 7px; background: var(--vlak-2); color: var(--dim); font-size: 11px; font-weight: 600; letter-spacing: .2px; }
 .label--zacht { background: none; padding: 0; }
 .bericht-lijf { min-width: 0; font-size: 16px; line-height: 1.4; overflow-wrap: anywhere; }
-.bericht-lijf.perkament { margin-top: 4px; padding: 10px 12px; }
+
+/* Leden en gasten: een ballon. De eerste van een reeks heeft een scherpe hoek naar de spreker. */
+.bericht--lid .bericht-lijf, .bericht--persona .bericht-lijf {
+  max-width: 100%;
+  padding: 8px 13px 9px;
+  border: 1px solid rgba(232, 183, 90, .13);
+  border-radius: 6px 18px 18px 18px;
+  background: linear-gradient(180deg, #261b0c, #1c1409);
+  box-shadow: inset 0 1px 0 rgba(255, 220, 150, .05), 0 3px 10px rgba(0, 0, 0, .3);
+  transition: transform .18s var(--veer), filter .18s;
+}
+.bericht--vervolg .bericht-lijf { border-radius: 18px; }
+.bericht-lijf:has(> .bericht-tekst--systeem:only-child), .bericht-lijf:has(> .bericht-weg) { padding-inline: 4px; border-color: transparent; background: none; box-shadow: none; }
+
+/* Uw eigen berichten: rechts, goudbruin, zonder avatar en naam */
+.bericht--eigen { grid-template-columns: minmax(0, 1fr); padding-left: max(56px, var(--links)); }
+.bericht--eigen > .bericht-zij { display: none; }
+.bericht--eigen .bericht-hoofd { align-items: flex-end; }
+.bericht--eigen .bericht-naam { display: none; }
+.bericht--eigen .bericht-kop { margin: 0 4px 3px 0; }
+.bericht--eigen .bericht-lijf {
+  border-color: rgba(240, 192, 96, .38);
+  border-radius: 18px 6px 18px 18px;
+  color: #fff3d9;
+  background: linear-gradient(180deg, color-mix(in srgb, #e8b75a 36%, #1b1309), color-mix(in srgb, #d39a3c 26%, #150e06));
+  box-shadow: inset 0 1px 0 rgba(255, 230, 170, .14), 0 4px 14px rgba(0, 0, 0, .35);
+}
+.bericht--eigen.bericht--vervolg .bericht-lijf { border-radius: 18px; }
+.bericht--eigen .reacties { justify-content: flex-end; }
+
+/* Iemand noemt u: de ballon gloeit */
+.bericht--noemt-mij .bericht-lijf { border-color: rgba(240, 192, 96, .65); box-shadow: 0 0 0 1px rgba(240, 192, 96, .25), 0 0 22px rgba(245, 204, 112, .28); }
+
+/* De Kroket God: een decreet over de volle breedte, met zijn icoon en naam erboven */
+.bericht--god { grid-template-columns: 30px minmax(0, 1fr); gap: 0 9px; padding-top: 16px; }
+.bericht--god > .bericht-hoofd { display: contents; }
+.bericht--god > .bericht-zij { grid-row: 1; padding-top: 0; }
+.bericht--god .avatar { width: 30px; height: 30px; box-shadow: 0 0 0 1.5px rgba(240, 192, 96, .55), 0 0 14px rgba(245, 204, 112, .3); }
+.bericht--god .bericht-kop { grid-column: 2; grid-row: 1; align-self: center; margin: 0; }
+.bericht--god .bericht-lijf, .bericht--god .reacties, .bericht--god .draadknop { grid-column: 1 / -1; }
+.bericht--god.bericht--vervolg { padding-top: 8px; }
+.bericht--god.bericht--vervolg > .bericht-zij { display: none; }
+.bericht-lijf.decreet {
+  position: relative;
+  margin-top: 8px;
+  padding: 14px 16px 13px;
+  overflow: hidden;
+  border: 1px solid rgba(240, 192, 96, .4);
+  border-radius: var(--r);
+  background: radial-gradient(120% 70% at 50% 0%, rgba(240, 192, 96, .13), transparent 60%), var(--kaart);
+  box-shadow: var(--kaart-glans), 0 0 26px rgba(245, 204, 112, .1);
+  transition: transform .18s var(--veer), filter .18s;
+}
+.bericht-lijf.decreet::before { /* een glimlijn langs de bovenrand van het decreet */
+  content: '';
+  position: absolute;
+  inset: 0 12% auto;
+  height: 1px;
+  background: linear-gradient(90deg, transparent, rgba(255, 220, 150, .7), transparent);
+}
+.bericht--vervolg .bericht-lijf.decreet { margin-top: 0; }
+
+/* Lang indrukken: de ballon of het decreet deukt even in */
+.bericht--gedrukt .bericht-lijf { transform: scale(.97); filter: brightness(1.18); }
 .bericht-tekst--systeem { color: var(--dim); font-style: italic; }
 .bericht-bewerkt { color: var(--zacht); font-size: 12px; }
 .bericht-weg { margin: 0; color: var(--zacht); font-style: italic; }
@@ -1035,10 +1110,12 @@ html:not(.schil) h1 { font: 400 34px/1.15 var(--sier); color: var(--titel); }
 .bestand-naam { min-width: 0; overflow: hidden; font-weight: 600; white-space: nowrap; text-overflow: ellipsis; }
 .bestand-maat { flex: none; color: var(--dim); font-size: 13px; }
 
-.reacties { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
-.reactie { display: inline-flex; align-items: center; gap: 4px; min-height: 32px; padding: 2px 10px; border: 1px solid var(--lijn); border-radius: 16px; background: var(--vlak); color: var(--tekst); font-size: 14px; font-weight: 600; cursor: pointer; }
+.reacties { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 5px; }
+.reactie { display: inline-flex; align-items: center; gap: 4px; min-height: 32px; padding: 2px 10px; border: 1px solid var(--lijn); border-radius: 16px; background: rgba(13, 9, 5, .75); color: var(--tekst); font-size: 14px; font-weight: 600; cursor: pointer; transition: transform .14s var(--veer); }
+.reactie:active { transform: scale(.92); }
 span.reactie { cursor: default; }
-.reactie--eigen { border-color: var(--tint); background: color-mix(in srgb, var(--tint) 15%, var(--vlak)); color: var(--tint); }
+.reactie--eigen { border-color: rgba(240, 192, 96, .75); background: color-mix(in srgb, var(--tint) 14%, #0d0905); color: var(--goud-licht); box-shadow: 0 0 10px rgba(245, 204, 112, .18); }
+.reactie-aantal { font-variant-numeric: tabular-nums; }
 .reactie-emoji { font-size: 17px; line-height: 1; }
 .reactie-emoji .kg-emoji, .snel-emoji .kg-emoji, .emoji-knop .kg-emoji { width: 1.25em; height: 1.25em; vertical-align: middle; }
 .reactie-plus { padding: 2px 8px; color: var(--dim); }
@@ -1057,10 +1134,12 @@ span.reactie { cursor: default; }
 .scherm--kanaal > .invoer-balk { position: absolute; z-index: 15; left: 0; right: 0; bottom: max(var(--tabs), var(--toetsenbord, 0px)); }
 .vel > .invoer-balk { flex: none; padding-bottom: calc(8px + var(--onder)); }
 .invoer-rij { display: flex; align-items: flex-end; gap: 8px; }
-.invoer-tekst { flex: 1; min-height: 40px; max-height: 150px; padding: 8px 14px; border-radius: 20px; line-height: 1.35; resize: none; }
+.invoer-tekst { flex: 1; min-height: 40px; max-height: 150px; padding: 8px 14px; border-radius: 20px; border-color: rgba(232, 183, 90, .2); background: rgba(5, 3, 1, .55); line-height: 1.35; resize: none; }
 .invoer-knop { flex: none; display: grid; place-items: center; width: 40px; height: 40px; padding: 0; border: 0; border-radius: 50%; background: none; color: var(--tint); cursor: pointer; }
 .invoer-knop svg { width: 26px; height: 26px; }
-.invoer-stuur { background: var(--knop-hoofd); color: var(--tint-tekst); }
+.invoer-stuur { background: var(--knop-hoofd); color: var(--tint-tekst); box-shadow: 0 1px 0 rgba(255, 245, 210, .55) inset, 0 0 16px rgba(245, 204, 112, .35); transition: transform .14s var(--veer), opacity .2s, box-shadow .2s; }
+.invoer-stuur:active { transform: scale(.9); }
+.invoer-stuur:disabled { box-shadow: none; }
 .invoer-stuur svg { width: 22px; height: 22px; stroke-width: 2.4; }
 .invoer-knop:disabled { opacity: .4; cursor: default; }
 .invoer-tekst:read-only { opacity: .6; }
@@ -1084,16 +1163,16 @@ span.reactie { cursor: default; }
 
 /* Het menu bij een bericht en de emoji-kiezer */
 .snelreacties { display: flex; justify-content: space-between; gap: 6px; margin-bottom: 14px; }
-.snel { display: grid; place-items: center; width: 48px; height: 48px; padding: 0; border: 0; border-radius: 50%; background: var(--vlak-2); font-size: 26px; line-height: 1; cursor: pointer; }
-.snel:active { opacity: .7; }
+.snel { display: grid; place-items: center; width: 48px; height: 48px; padding: 0; border: 0; border-radius: 50%; background: var(--vlak-2); box-shadow: inset 0 0 0 1px var(--lijn); font-size: 26px; line-height: 1; cursor: pointer; transition: transform .16s var(--stuiter), box-shadow .16s; }
+.snel:active { transform: scale(1.18); box-shadow: inset 0 0 0 1px rgba(240, 192, 96, .6), 0 0 16px rgba(245, 204, 112, .3); }
 .snel svg { width: 24px; height: 24px; color: var(--dim); }
 .berichtmenu .groep { margin: 0; background: var(--vlak-2); } /* op een vel is --vlak bijna de achtergrond */
 .koppelvel p { margin: 0 0 14px; }
 .vel--emoji .vel-inhoud { min-height: 55vh; padding-top: 0; }
 .emojikiezer { display: flex; flex-direction: column; gap: 8px; }
 .emoji-zoek { position: sticky; z-index: 1; top: 0; min-height: 40px; margin-top: 4px; border-radius: 10px; }
-.emoji-groep-kop { margin: 8px 0 4px; color: var(--dim); font-size: 13px; font-weight: 600; letter-spacing: .4px; text-transform: uppercase; }
+.emoji-groep-kop { margin: 10px 0 4px; color: var(--goud); font-size: 12px; font-weight: 700; letter-spacing: .8px; text-transform: uppercase; }
 .emoji-raster { display: grid; grid-template-columns: repeat(auto-fill, minmax(44px, 1fr)); gap: 2px; }
 .emoji-knop { display: grid; place-items: center; height: 44px; padding: 0; border: 0; border-radius: 10px; background: none; font-size: 28px; line-height: 1; cursor: pointer; }
-.emoji-knop:active { background: var(--vlak-2); }
+.emoji-knop:active { background: var(--goud-zacht); }
 .emoji-wacht { margin: 12px 0; color: var(--dim); text-align: center; }

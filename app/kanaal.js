@@ -1,7 +1,7 @@
 // De Tempel: Het Kanaal (spec §5). Het gedeelde kanaal lezen en erin schrijven, in beide standen.
 // - de lijst: 50 berichten per keer, naar boven scrollen laadt ouder (de plek blijft staan); berichten van dezelfde
 //   spreker binnen 5 minuten vormen een groep; dagstrepen, en een streep "Nieuw" vanaf laatstGelezen
-// - wie er spreekt: de Kroket God als perkament met zijn icoon, een persona met haar naam en icoon (https, een
+// - wie er spreekt: de Kroket God als decreet met zijn icoon, een persona met haar naam en icoon (https, een
 //   emoji of de kluis; anders een paneerbal), een lid met zijn avatar of een paneerbal; bot-blokken via blokken.js
 // - onder een bericht: reacties met een teller (de eigen gemarkeerd), "N antwoorden" opent de draad als vel;
 //   lang indrukken geeft snelle reacties, de kiezer, de draad, kopiëren, en bij een eigen bericht bewerken en weghalen
@@ -287,7 +287,7 @@
     const tijd = maak('time', 'bericht-uur', uur(m.ts));
     tijd.dateTime = datum(m.ts).toISOString();
     kop.append(tijd);
-    const lijf = maak('div', `bericht-lijf${s.soort === 'god' ? ' perkament' : ''}`);
+    const lijf = maak('div', `bericht-lijf${s.soort === 'god' ? ' decreet' : ''}`);
     inhoud(m, lijf);
     hoofd.append(kop, lijf);
     const r = reacties(m);
