@@ -39,10 +39,14 @@
   const isKnop = (el) => !!el && el.type === 'button' && !!el.action_id;
   const groepVan = (b) => { const m = /^top_([a-z0-9]+)_\d+$/.exec((b && b.block_id) || ''); return m ? m[1] : null; };
   const kaart = (html) => `<div class="kaart tl-kaart">${html}</div>`;
+  const ontSlack = (s) => String(s).replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&'); // Slack-mrkdwn → tekst
+  const isObject = (x) => !!x && typeof x === 'object';
 
   // ── Profielkaart: top_kop (de naam), top_wie (rang en cijfers), top_voortgang (de balk naar de volgende rang) ──
+  // De eerste regel geeft rang en cijfers; wat eronder staat (een bondgenoot …) komt onder de tegels.
   function cijfers(tekst, ctx) {
-    const delen = String(tekst).split(' · ');
+    const [regel, ...meer] = String(tekst).split('\n');
+    const delen = regel.split(' · ');
     const tegels = [];
     for (const d of delen.slice(1)) {
       const m = /^\*?(#?\d[\d.,]*)\*?\s+(.+)$/.exec(d.trim());
@@ -50,7 +54,9 @@
       tegels.push(`<div class="tl-cijfer"><b>${esc(m[1])}</b><span>${opmaak(m[2], ctx)}</span></div>`);
     }
     if (tegels.length < 2) return null;
-    return { rang: `<span class="tl-rang">${opmaak(delen[0], ctx)}</span>`, cijfers: `<div class="tl-cijfers">${tegels.join('')}</div>` };
+    const extra = meer.join('\n').trim();
+    return { rang: `<span class="tl-rang">${opmaak(delen[0], ctx)}</span>`,
+      cijfers: `<div class="tl-cijfers">${tegels.join('')}</div>${extra ? `<div class="tl-profiel-extra">${opmaak(extra, ctx)}</div>` : ''}` };
   }
   function voortgang(b, ctx) {
     const e = (b.elements || [])[0];
@@ -80,13 +86,14 @@
   }
 
   // ── Tegels: een carrousel van kaarten met één knop, of een rij van minstens vier knoppen ──
-  function tegel({ el, blockId, titel, body, ctx }) {
+  function tegel({ el, blockId, titel, body, foto, ctx }) {
     const naamBron = titel != null ? titel : platTekst(el.text);
     const { icoon, rest: naam } = splitIcoon(naamBron, ctx);
     const knopIcoon = splitIcoon(platTekst(el.text), ctx);
     let beeld = icoon || knopIcoon.icoon;
-    beeld = beeld ? `<span class="tl-tegel-icoon">${beeld}</span>`
-      : el.style === 'primary' ? '<img class="tl-tegel-beeld" src="icoon-180.png" alt="">' : '<span class="tl-tegel-icoon tl-punt" aria-hidden="true"></span>';
+    beeld = foto ? `<img class="tl-tegel-foto" src="${esc(foto)}" alt="" loading="lazy" decoding="async">`
+      : beeld ? `<span class="tl-tegel-icoon">${beeld}</span>`
+        : el.style === 'primary' ? '<img class="tl-tegel-beeld" src="icoon-180.png" alt="">' : '<span class="tl-tegel-icoon tl-punt" aria-hidden="true"></span>';
     const knopNaam = knopIcoon.rest;
     return `<button type="button" class="tl-tegel${stijlKlas(el, 'tl-tegel')}"${Blokken.actieAttrs(el, blockId, ctx)}${bevestig(el)}>`
       + `${beeld}<span class="tl-tegel-naam">${esc(naam)}</span>`
@@ -94,11 +101,14 @@
       + (titel != null && knopNaam.toLocaleLowerCase('nl') !== naam.toLocaleLowerCase('nl') ? `<span class="tl-tegel-knop">${esc(knopNaam)}</span>` : '')
       + '</button>';
   }
-  const tegelKaart = (k) => k && k.type === 'card' && !k.hero_image && (k.actions || []).length === 1 && isKnop(k.actions[0])
-    && !(k.body && /[<\n]/.test(platTekst(k.body)));
+  // Een kaart met een plaatje (homeBeelden in productie) mag ook: het plaatje komt op de tegel. Een ondertitel niet,
+  // want die heeft op een tegel geen plek (er gaat niets weg).
+  const tegelKaart = (k) => isObject(k) && k.type === 'card' && !k.subtitle && Array.isArray(k.actions) && k.actions.length === 1
+    && isKnop(k.actions[0]) && !(k.body && /[<\n]/.test(platTekst(k.body)));
+  const fotoVan = (k) => (isObject(k.hero_image) ? Opmaak.beeldUrl(k.hero_image.image_url) : null);
   function tegels(b, ctx) {
     if (b.type === 'carousel' && (b.elements || []).length && b.elements.every(tegelKaart)) {
-      return `<div class="tl-tegels">${b.elements.map((k) => tegel({ el: k.actions[0], blockId: k.block_id, titel: platTekst(k.title), body: k.body, ctx })).join('')}</div>`;
+      return `<div class="tl-tegels">${b.elements.map((k) => tegel({ el: k.actions[0], blockId: k.block_id, titel: platTekst(k.title), body: k.body, foto: fotoVan(k), ctx })).join('')}</div>`;
     }
     if (b.type === 'actions' && (b.elements || []).length >= 4 && b.elements.every(isKnop)) {
       return `<div class="tl-tegels">${b.elements.map((el) => tegel({ el, blockId: b.block_id, ctx })).join('')}</div>`;
@@ -107,7 +117,9 @@
   }
 
   // ── Lijst: secties met alleen tekst en een knop ernaast worden rijen ──
-  const lijstSectie = (b) => b && b.type === 'section' && b.text && !b.fields && isKnop(b.accessory);
+  // Niet met een link in de tekst: een <a> in de rij-knop zou de link openen én de knop indrukken.
+  const lijstSectie = (b) => isObject(b) && b.type === 'section' && isObject(b.text) && !b.fields && isKnop(b.accessory)
+    && !/<(?:https?:|mailto:)/i.test(platTekst(b.text));
   function rij(b, ctx) {
     const el = b.accessory;
     const ruw = b.text.type === 'mrkdwn' ? b.text.text : platTekst(b.text);
@@ -131,9 +143,12 @@
     const li = data.map((r) => {
       const ik = /\(u\)\s*$/.test(r[1] || '');
       const plek = String(r[0] || '').trim();
-      return `<li class="tl-ranglijst-rij${ik ? ' tl-ranglijst-ik' : ''}"><span class="tl-plek" aria-label="${esc(plek)}">${MEDAILLE[plek] || esc(plek)}</span>`
+      const medaille = Object.hasOwn(MEDAILLE, plek) ? MEDAILLE[plek] : null;
+      // De kopregel is voor schermlezers verborgen: de eenheid staat daarom onzichtbaar achter elke waarde.
+      return `<li class="tl-ranglijst-rij${ik ? ' tl-ranglijst-ik' : ''}">`
+        + (medaille ? `<span class="tl-plek" role="img" aria-label="Plek ${esc(plek)}">${medaille}</span>` : `<span class="tl-plek">${esc(plek)}</span>`)
         + `<span class="tl-naam-rij">${esc(r[1])}</span>`
-        + r.slice(2).map((w) => `<span class="tl-waarde">${esc(w)}</span>`).join('')
+        + r.slice(2).map((w, j) => `<span class="tl-waarde">${esc(w)}${kop[j + 2] ? `<span class="tl-vh"> ${esc(kop[j + 2])}</span>` : ''}</span>`).join('')
         + '</li>';
     });
     return `<ol class="tl-ranglijst kaart"><li class="tl-ranglijst-kop" aria-hidden="true">${kop.map((h) => `<span>${esc(h)}</span>`).join('')}</li>${li.join('')}</ol>`;
@@ -161,10 +176,11 @@
   }
   function keuzeRij(b, el, ctx) {
     const t = splitIcoon(platTekst(el.placeholder), ctx);
-    const aantal = (el.options || []).length + (el.option_groups || []).reduce((n, g) => n + (g.options || []).length, 0);
+    const aantal = opties(el.options).length + opties(el.option_groups).reduce((n, g) => n + opties(g.options).length, 0);
     return menurij(keuzeSleutel(b, el), t.rest || el.action_id, t.icoon, aantal);
   }
 
+  const opties = (l) => (Array.isArray(l) ? l.filter(isObject) : []); // een kapotte optie (null …) valt weg
   function keuzeLijst(b, el, ctx) {
     const gekozen = el.initial_option ? String(el.initial_option.value) : null;
     const optieRij = (o) => {
@@ -178,8 +194,8 @@
         + `${aan ? '<span class="tl-vink" aria-hidden="true">✓</span>' : ''}${DOOR}</button>`;
     };
     const lijst = (opties) => `<div class="tl-lijst kaart">${opties.map(optieRij).join('')}</div>`;
-    let html = (el.options || []).length ? lijst(el.options) : '';
-    for (const g of el.option_groups || []) html += `<div class="kg-tussenkop">${esc(platTekst(g.label))}</div>${lijst(g.options || [])}`;
+    let html = opties(el.options).length ? lijst(opties(el.options)) : '';
+    for (const g of opties(el.option_groups)) html += `<div class="kg-tussenkop">${esc(platTekst(g.label))}</div>${lijst(opties(g.options))}`;
     return html;
   }
 
@@ -191,47 +207,61 @@
     const uit = [];
     const thuis = !!ctx.home;
     for (let i = 0; i < lijst.length; i++) {
-      const b = lijst[i];
-      const groep = thuis ? groepVan(b) : null;
-
-      if (thuis && b.type === 'header' && groep === 'kop') {
-        const wie = lijst[i + 1] && groepVan(lijst[i + 1]) === 'wie' ? lijst[++i] : null;
-        const verder = [];
-        while (lijst[i + 1] && groepVan(lijst[i + 1]) === 'voortgang') verder.push(lijst[++i]);
-        uit.push({ html: profiel(b, wie, verder, ctx), eigen: true });
-        continue;
+      const voor = uit.length;
+      try {
+        i = onderdeel(lijst, i, uit, ctx, thuis);
+      } catch (e) {
+        // Een kapot blok mag het scherm niet leegmaken (zoals in blokken.js): het gaat zoals het is, en de blokken die
+        // het meenam, komen elk weer langs.
+        uit.length = voor;
+        uit.push({ html: Blokken.blokHtml(lijst[i], ctx), eigen: false });
       }
-      if (groep && !['kop', 'wie', 'voortgang'].includes(groep)) {
-        const leden = [b];
-        while (lijst[i + 1] && groepVan(lijst[i + 1]) === groep) leden.push(lijst[++i]);
-        const html = groepKaart(leden, ctx);
-        if (html) uit.push({ html, eigen: true });
-        continue;
-      }
-      if (thuis && b.type === 'actions' && (b.elements || []).length === 1 && isKnop(b.elements[0]) && b.elements[0].action_id === 'home_verversen') {
-        let voet = `<button type="button" class="tl-voet-knop"${Blokken.actieAttrs(b.elements[0], b.block_id, ctx)}>${esc(platTekst(b.elements[0].text))}</button>`;
-        while (lijst[i + 1] && lijst[i + 1].type === 'context') voet += Blokken.blokHtml(lijst[++i], ctx);
-        uit.push({ html: `<footer class="tl-voet">${voet}</footer>`, eigen: true });
-        continue;
-      }
-      if (thuis && isMenuGroep(b)) { uit.push({ html: groepRij(b, ctx), eigen: true, menu: true }); continue; }
-      if (thuis && isMenuKeuzes(b)) { for (const el of b.elements) uit.push({ html: keuzeRij(b, el, ctx), eigen: true, menu: true }); continue; }
-
-      if (b.type === 'container') { uit.push({ html: container(b, ctx), eigen: true }); continue; }
-      if (lijstSectie(b)) {
-        const rijen = [rij(b, ctx)];
-        while (lijstSectie(lijst[i + 1])) rijen.push(rij(lijst[++i], ctx));
-        uit.push({ html: `<div class="tl-lijst kaart">${rijen.join('')}</div>`, eigen: true });
-        continue;
-      }
-      const t = tegels(b, ctx);
-      if (t) { uit.push({ html: t, eigen: true }); continue; }
-      const r = (b.type === 'table' || b.type === 'data_table') ? ranglijst(b) : null;
-      if (r) { uit.push({ html: r, eigen: true }); continue; }
-
-      uit.push({ html: Blokken.blokHtml(b, ctx), eigen: false });
     }
     return uit;
+  }
+
+  // Eén onderdeel vanaf lijst[i] in uit; geeft de index van het laatste blok dat het gebruikte.
+  function onderdeel(lijst, i, uit, ctx, thuis) {
+    const b = lijst[i];
+    const groep = thuis ? groepVan(b) : null;
+
+    if (thuis && b.type === 'header' && groep === 'kop') {
+      const wie = lijst[i + 1] && groepVan(lijst[i + 1]) === 'wie' ? lijst[++i] : null;
+      const verder = [];
+      while (lijst[i + 1] && groepVan(lijst[i + 1]) === 'voortgang') verder.push(lijst[++i]);
+      uit.push({ html: profiel(b, wie, verder, ctx), eigen: true });
+      return i;
+    }
+    if (groep && !['kop', 'wie', 'voortgang'].includes(groep)) {
+      const leden = [b];
+      while (lijst[i + 1] && groepVan(lijst[i + 1]) === groep) leden.push(lijst[++i]);
+      const html = groepKaart(leden, ctx);
+      if (html) uit.push({ html, eigen: true });
+      return i;
+    }
+    if (thuis && b.type === 'actions' && (b.elements || []).length === 1 && isKnop(b.elements[0]) && b.elements[0].action_id === 'home_verversen') {
+      let voet = `<button type="button" class="tl-voet-knop"${Blokken.actieAttrs(b.elements[0], b.block_id, ctx)}>${esc(platTekst(b.elements[0].text))}</button>`;
+      while (lijst[i + 1] && lijst[i + 1].type === 'context') voet += Blokken.blokHtml(lijst[++i], ctx);
+      uit.push({ html: `<footer class="tl-voet">${voet}</footer>`, eigen: true });
+      return i;
+    }
+    if (thuis && isMenuGroep(b)) { uit.push({ html: groepRij(b, ctx), eigen: true, menu: true }); return i; }
+    if (thuis && isMenuKeuzes(b)) { for (const el of b.elements) uit.push({ html: keuzeRij(b, el, ctx), eigen: true, menu: true }); return i; }
+
+    if (b.type === 'container') { uit.push({ html: container(b, ctx), eigen: true }); return i; }
+    if (lijstSectie(b)) {
+      const rijen = [rij(b, ctx)];
+      while (lijstSectie(lijst[i + 1])) rijen.push(rij(lijst[++i], ctx));
+      uit.push({ html: `<div class="tl-lijst kaart">${rijen.join('')}</div>`, eigen: true });
+      return i;
+    }
+    const t = tegels(b, ctx);
+    if (t) { uit.push({ html: t, eigen: true }); return i; }
+    const r = (b.type === 'table' || b.type === 'data_table') ? ranglijst(b) : null;
+    if (r) { uit.push({ html: r, eigen: true }); return i; }
+
+    uit.push({ html: Blokken.blokHtml(b, ctx), eigen: false });
+    return i;
   }
 
   // Onderdelen aan elkaar; menurijen samen in één kaart, en met inKaart ook de losse onderdelen.
@@ -278,7 +308,7 @@
       const [regel, ...rest] = eerste.text.text.split('\n');
       const m = KOPREGEL.exec(regel);
       if (m && Opmaak.zinsletters(m[2]) !== m[2]) {
-        titel = esc(`${m[1]}${Opmaak.zinsletters(m[2])}${m[3]}`.trim());
+        titel = esc(`${m[1]}${Opmaak.zinsletters(ontSlack(m[2]), ctx.namen)}${m[3]}`.trim());
         if (rest.join('\n').trim()) blokken[0] = { ...eerste, text: { ...eerste.text, text: rest.join('\n') } };
         else blokken.shift();
       }
@@ -295,6 +325,9 @@
 
   // Het scherm achter een menurij: { titel, html }, of null als dat menu er niet (meer) is.
   function menuScherm(blocks, sleutel, ctx) {
+    try { return menuSchermBinnen(blocks, sleutel, ctx); } catch (e) { return null; } // kapot: dan "Dat menu is er niet meer."
+  }
+  function menuSchermBinnen(blocks, sleutel, ctx) {
     const c = { ...(ctx || {}), home: false };
     const lijst = Array.isArray(blocks) ? blocks : [];
     if (String(sleutel).startsWith('groep:')) {

@@ -84,10 +84,27 @@
     return (kaal.match(/\p{L}/gu) || []).length >= 2 && kaal === kaal.toLocaleUpperCase('nl');
   }
   // HOOFDLETTERS → zinsletters ("UW OPDRACHTEN" → "Uw opdrachten", "IJZEREN WET" → "IJzeren wet"). Anders ongewijzigd.
-  function zinsletters(tekst) {
+  // Ook op ontsnapte tekst: een entiteit (&quot; &amp; …) blijft heel. namen (een lijst, of ctx.namen) houden hun
+  // hoofdletters: "LAATSTE OPROEP AAN BRAVO" → "Laatste oproep aan Bravo". Alleen hele woorden.
+  const escRe = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  function zinsletters(tekst, namen) {
     const s = String(tekst == null ? '' : tekst);
     if (!isHoofdletters(s)) return s;
-    return s.toLocaleLowerCase('nl').replace(/\p{L}/u, (l) => l.toLocaleUpperCase('nl')).replace(/^([^\p{L}]*)Ij/u, '$1IJ');
+    const lijst = (Array.isArray(namen) ? namen : namen && typeof namen === 'object' ? Object.values(namen) : [])
+      .filter((n) => typeof n === 'string' && n.trim().length >= 2).map((n) => n.trim());
+    let eerste = true;
+    return s.split(/(&[a-z#0-9]+;)/gi).map((stuk, i) => {
+      if (i % 2) return stuk; // een entiteit
+      let t = stuk.toLocaleLowerCase('nl');
+      if (eerste && /\p{L}/u.test(t)) {
+        eerste = false;
+        t = t.replace(/\p{L}/u, (l) => l.toLocaleUpperCase('nl')).replace(/^([^\p{L}]*)Ij/u, '$1IJ');
+      }
+      for (const naam of lijst) {
+        t = t.replace(new RegExp(`(^|[^\\p{L}\\p{N}])(${escRe(naam)})(?![\\p{L}\\p{N}])`, 'giu'), (_, voor) => voor + naam);
+      }
+      return t;
+    }).join('');
   }
   const taakHtml = ({ naam, sub, n, m, plus, klaar }) =>
     `<span class="kg-taak${klaar ? ' kg-taak--klaar' : ''}"><span class="kg-taak-tekst"><span class="kg-taak-naam">${naam}</span>`
@@ -211,7 +228,8 @@
       }
       const kop = sier ? KOPJE.exec(regel) : null;
       if (kop && isHoofdletters(kop[2])) {
-        const html = `${kop[1]}${zinsletters(kop[2])}${kop[3]}`.trim();
+        const namen = Object.values(c.namen && typeof c.namen === 'object' ? c.namen : {}).map((n) => esc(n));
+        const html = `${kop[1]}${zinsletters(kop[2], namen)}${kop[3]}`.trim();
         uit.push({ html: `<span class="kg-kopje" role="heading" aria-level="3">${html}</span>`, blok: true });
         continue;
       }

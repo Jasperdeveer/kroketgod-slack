@@ -739,6 +739,7 @@ label.rij { cursor: pointer; }
 .kg-blok--vol { background: linear-gradient(180deg, #f5cc70, #d39a3c); box-shadow: 0 0 8px rgba(245, 204, 112, .35); }
 code { font: 13px ui-monospace, Menlo, monospace; }
 .kg-noemer { padding: 0 4px; color: var(--tint); background: var(--goud-zacht); border-radius: 5px; }
+.bericht--eigen .kg-noemer { color: #fff3d9; background: rgba(13, 9, 5, .5); } /* contrast op de gouden ballon */
 .kg-emoji { width: 1.3em; height: 1.3em; vertical-align: -.3em; }
 .kg-niet-in-slack { color: var(--zacht); font-style: italic; }
 
@@ -843,7 +844,16 @@ code { font: 13px ui-monospace, Menlo, monospace; }
   transition: transform .18s var(--veer), box-shadow .2s, border-color .2s;
 }
 .tl-tegel:active { transform: scale(.95); border-color: rgba(240, 192, 96, .55); }
-.tl-tegel:focus-visible, .tl-menurij:focus-visible, .tl-rij:focus-visible, .tl-voet-knop:focus-visible { outline: 2px solid var(--goud-licht); outline-offset: 2px; }
+.tl-tegel:focus-visible, .tl-voet-knop:focus-visible { outline: 2px solid var(--goud-licht); outline-offset: 2px; }
+/* rijen zitten in een kaart met overflow: hidden, dus de focusrand naar binnen */
+.tl-menurij:focus-visible, .tl-rij:focus-visible { outline: 2px solid var(--goud-licht); outline-offset: -3px; }
+/* tekst alleen voor schermlezers (de eenheid in de ranglijst) */
+.tl-vh { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
+/* een plaatje van de bot op een tegel (homeBeelden) */
+.tl-tegel-foto { width: 44px; height: 44px; border-radius: 12px; object-fit: cover; background: var(--vlak-2); box-shadow: 0 0 0 1px rgba(240, 192, 96, .35), 0 4px 12px rgba(0, 0, 0, .45); }
+.tl-tegel--hoofd .tl-tegel-foto { box-shadow: 0 0 0 1.5px rgba(26, 18, 8, .35), 0 4px 12px rgba(90, 50, 0, .35); }
+/* onder de cijfertegels: een bondgenoot en wat de bot nog meer over u zegt */
+.tl-profiel-extra { margin-top: 12px; color: var(--dim); font-size: 14px; line-height: 1.4; }
 .tl-tegel-icoon { font-size: 26px; line-height: 1.05; filter: drop-shadow(0 2px 6px rgba(0, 0, 0, .55)); }
 .tl-tegel-icoon .kg-emoji { width: 28px; height: 28px; vertical-align: 0; }
 .tl-tegel-icoon.tl-punt { margin: 6px 0 4px; font-size: 0; }
@@ -905,7 +915,7 @@ code { font: 13px ui-monospace, Menlo, monospace; }
 .tl-menurij-naam, .tl-rij-tekst { flex: 1; min-width: 0; font-size: 16.5px; line-height: 1.3; overflow-wrap: anywhere; }
 .tl-menurij-naam { font-weight: 550; }
 .tl-aantal { flex: none; min-width: 22px; color: var(--zacht); font-size: 14.5px; text-align: right; font-variant-numeric: tabular-nums; }
-.tl-rij-knop { flex: none; color: var(--goud-licht); font-size: 14px; font-weight: 600; }
+.tl-rij-knop { flex: 0 1 auto; max-width: 42%; color: var(--goud-licht); font-size: 14px; font-weight: 600; text-align: right; overflow-wrap: anywhere; }
 .tl-rij-sub { flex: none; max-width: 40%; color: var(--zacht); font-size: 13px; text-align: right; }
 .tl-door { flex: none; width: 8px; height: 14px; fill: none; stroke: var(--zacht); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 .tl-vink { flex: none; color: var(--goud-licht); font-weight: 800; text-shadow: var(--goud-gloed); }
@@ -988,7 +998,7 @@ code { font: 13px ui-monospace, Menlo, monospace; }
 @keyframes veeg { 0%, 72% { transform: translateX(-130%); } 100% { transform: translateX(130%); } }
 
 /* Balken: het goud glimt, alleen de grote (de kleine in een taakrij blijven rustig) */
-.kg-balk:not(.kg-balk--mini)::-webkit-progress-value {
+#home .kg-balk:not(.kg-balk--mini)::-webkit-progress-value { /* alleen op de Home: een lang kanaal vol glimmende balken kost accu */
   background: linear-gradient(90deg, #a8661c, #f5cc70 42%, #fff0c4 50%, #f5cc70 58%, #d39a3c) 0 0 / 300% 100%;
   animation: balkglans 4.5s linear infinite;
 }

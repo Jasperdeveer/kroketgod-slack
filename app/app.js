@@ -297,6 +297,9 @@
     kopieVan = null;
     if (!van || !ik || van === ik.userId) return;
     $('home').innerHTML = '';
+    laatsteHomeBlokken = null; // ook de menuschermen van die kopie gaan weg
+    menuSchermen.clear();
+    N.naarBegin('heiligdom');
     ctx = { namen: {}, emoji: {}, emojiVersie: null };
     document.dispatchEvent(new Event('tempel:ctx'));
     vergeetHome();
@@ -315,23 +318,27 @@
     if (r.status === 0) return toonBewaardeHome();
     if (r.status === 401) return;
     toast(r.fout);
-    // Kwam er nog geen Home, dan geen kroket die eeuwig blijft wachten (app.css, #home:empty): zeg hoe het opnieuw kan.
-    if (!$('home').childElementCount) $('home').innerHTML = leeg('Het Heiligdom laat even op zich wachten', 'Trek het scherm omlaag om het opnieuw te proberen.');
+    // Kwam er nog geen Home (een serverfout, te vaak), dan de bewaarde kopie; is die er niet, dan geen kroket die
+    // eeuwig blijft wachten (app.css, #home:empty) maar uitleg hoe het opnieuw kan.
+    await toonBewaardeHome(['Het Heiligdom laat even op zich wachten', 'Trek het scherm omlaag om het opnieuw te proberen.']);
   }
 
+  // Staat er een echte Home (of een kopie)? Een uitlegkaart (leeg--tijdelijk) telt niet: die mag een kopie vervangen.
+  const heeftHome = () => !!$('home').firstElementChild && !$('home').querySelector(':scope > .leeg--tijdelijk');
+
   // Zonder netwerk: wat er staat, blijft staan; anders de bewaarde kopie, met de balk "Geen verbinding".
-  async function toonBewaardeHome() {
-    if ($('home').childElementCount) return;
+  async function toonBewaardeHome(zonderKopie = ['Geen verbinding met de Tempel', 'Zodra het vet weer stroomt, verschijnt hier het Heiligdom.']) {
+    if (heeftHome()) return;
     let kopie = await leesHome();
     // Werd het lid bekend na het lezen (api/ik antwoordde net), dan is kijkKopieNa al geweest: zelf nakijken.
     if (kopie && !magKopieTonen(kopie, wieIk())) { vergeetHome(); kopie = null; }
-    if ($('home').childElementCount) return; // intussen kwam de echte Home
+    if (heeftHome()) return; // intussen kwam de echte Home
     if (kopie) {
       if (!ik) kopieVan = kopie.userId;
       zetCtx(kopie.ctx);
       pasToe(kopie.effecten);
     } else {
-      $('home').innerHTML = leeg('Geen verbinding met de Tempel', 'Zodra het vet weer stroomt, verschijnt hier het Heiligdom.');
+      $('home').innerHTML = leeg(...zonderKopie, 'leeg--tijdelijk');
     }
   }
 
@@ -402,7 +409,8 @@
     menuSchermen.add(s);
   }
 
-  const leeg = (titel, tekst) => `<div class="leeg perkament"><p class="leeg-titel">${esc(titel)}</p><p>${esc(tekst)}</p></div>`;
+  const leeg = (titel, tekst, klasse = '') =>
+    `<div class="leeg perkament${klasse ? ` ${klasse}` : ''}"><p class="leeg-titel">${esc(titel)}</p><p>${esc(tekst)}</p></div>`;
 
   // ── Meldingen van de server: een kaart bovenaan tot hij wordt weggetikt; met schermId vervangt hij die kaart (waar
   // hij ook staat, ook in Het Kanaal) op zijn plek. Een nieuwe kaart gaat bovenaan, of naar plek(kaart). ──

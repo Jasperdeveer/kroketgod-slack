@@ -31,8 +31,9 @@ node scripts/rooktest/app-pariteit.js
 ```
 
 Die test bouwt de klassieke Home en Home 2.0, met en zonder voortgang, en vergelijkt ze met wat de app tekent. Mist
-de app een knop, keuze, veld of woord, dan zegt hij welke en waar die vandaan kwam. Groen betekent: in de app werkt
-alles wat in Slack werkt.
+de app een knop, keuze, veld of woord, dan zegt hij welke en waar die vandaan kwam. Groen betekent: elke knop, keuze,
+veld en elk woord van de Home en zijn menu's staat ook in de app. Vensters, het postvak en berichten tekent de app met
+dezelfde onderdelen, maar die toetst deze test niet; kijk een nieuw venster dus ook even na op je telefoon.
 
 De grapjes van de app (bij het laden, bij trekken om te verversen, onder het Heiligdom, en als je op je eigen
 paneerbal tikt) staan in `app/grapjes.js`. Voeg er gerust een toe; de test `lib/appgrapjes.test.js` let op lengte en
