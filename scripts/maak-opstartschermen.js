@@ -1,12 +1,11 @@
-// Maakt de opstartschermen van De Tempel (app/opstart/<breedte>x<hoogte>.png voor de nachtstand en
-// <breedte>x<hoogte>-licht.png voor de dagstand), één paar per iPhone-formaat, en de twee ondoorzichtige iconen:
+// Maakt de opstartschermen van De Tempel (app/opstart/<breedte>x<hoogte>.png, Nachtfrituur: De Tempel is altijd
+// donker), één per iPhone-formaat, en de twee ondoorzichtige iconen:
 // app/icoon-apple-180.png (het beginscherm van de iPhone) en app/icoon-maskable-512.png (manifest, purpose maskable).
 // Met resvg (al een afhankelijkheid), het lettertype uit app/fonts en app/icoon-512.png. Niets gaat het netwerk op.
 // Opnieuw maken na een nieuw icoon of een nieuw iPhone-formaat:
 //   node scripts/maak-opstartschermen.js
 // Het script schrijft de PNG's en drukt de <link>-regels af voor app/index.html (apple-touch-startup-image).
-// De kleuren zijn die van app/app.css: "frituurvet bij nacht" (zoals background_color in het manifest) en het perkament
-// van de dagstand.
+// De kleuren zijn die van app/app.css (Nachtfrituur): --bg (zoals background_color in het manifest) en het goud.
 
 'use strict';
 
@@ -30,11 +29,8 @@ const FORMATEN = [
   [414, 896, 2], // iPhone XR, 11
 ];
 
-// De twee standen, met de kleuren van --bg en --titel uit app/app.css.
-const STANDEN = [
-  { achtervoegsel: '', schema: 'dark', achtergrond: '#120c06', titel: '#f0c060' },
-  { achtervoegsel: '-licht', schema: 'light', achtergrond: '#f3e9d2', titel: '#3a210b' },
-];
+// De kleuren van --bg en --goud-licht uit app/app.css.
+const STAND = { achtergrond: '#0d0905', titel: '#f0c060' };
 
 const ICOON_PNG = fs.readFileSync(path.join(APP, 'icoon-512.png'));
 const icoon = `data:image/png;base64,${ICOON_PNG.toString('base64')}`;
@@ -95,12 +91,10 @@ for (const [naam, maat] of [['icoon-maskable-512.png', 512], ['icoon-apple-180.p
 fs.mkdirSync(path.join(APP, 'opstart'), { recursive: true });
 const regels = [];
 for (const [b, h, d] of FORMATEN) {
-  for (const stand of STANDEN) {
-    const naam = `${b * d}x${h * d}${stand.achtervoegsel}.png`;
-    const png = new Resvg(opstartSvg(b, h, stand), { ...OPTIES, fitTo: { mode: 'width', value: b * d } }).render().asPng();
-    fs.writeFileSync(path.join(APP, 'opstart', naam), png);
-    console.error(`${naam}: ${Math.round(png.length / 1024)} KB`);
-    regels.push(`<link rel="apple-touch-startup-image" href="opstart/${naam}" media="(device-width: ${b}px) and (device-height: ${h}px) and (-webkit-device-pixel-ratio: ${d}) and (orientation: portrait) and (prefers-color-scheme: ${stand.schema})">`);
-  }
+  const naam = `${b * d}x${h * d}.png`;
+  const png = new Resvg(opstartSvg(b, h, STAND), { ...OPTIES, fitTo: { mode: 'width', value: b * d } }).render().asPng();
+  fs.writeFileSync(path.join(APP, 'opstart', naam), png);
+  console.error(`${naam}: ${Math.round(png.length / 1024)} KB`);
+  regels.push(`<link rel="apple-touch-startup-image" href="opstart/${naam}" media="(device-width: ${b}px) and (device-height: ${h}px) and (-webkit-device-pixel-ratio: ${d}) and (orientation: portrait)">`);
 }
 console.log(regels.join('\n'));
