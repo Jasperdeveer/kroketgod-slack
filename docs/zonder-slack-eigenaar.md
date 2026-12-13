@@ -16,6 +16,28 @@ Het ontwerp staat in `docs/superpowers/specs/2026-12-11-zonder-slack-design.md`.
 | Meldingen | Een melding als de Kroket God je iets toevertrouwt, als iemand je noemt, bij winst en bij wraak van de weekvijand. Hoogstens drie per dag, nooit tussen 22:00 en 08:00. |
 | Dashboard | De kaart Stand (overstappen en terug) en de kaart Emojikluis (eigen emoji voor stand `app`). |
 | Cloudflare Tunnel | Een extra container in `compose.yml` die De Tempel op internet zet. Hij start pas als je het profiel `tempel` aanzet. |
+| Nachtfrituur | De uitstraling sinds 14 december: altijd donker, zwart met gloeiend goud. De app geeft de blokken van de bot zelf vorm: een profielkaart, tegels, lijsten, menu's als eigen schermen, een ranglijst met medailles, echte balken, en Het Kanaal als chat met ballonnen. In Slack verandert niets. |
+
+## Een nieuwe functie toevoegen
+
+Je bouwt een functie alleen in de bot, zoals altijd: blokken in de Home, een venster, een bericht. De app neemt hem
+vanzelf over, want hij tekent wat de bot stuurt. Herkent hij een vorm niet, dan tekent hij de blokken gewoon zoals
+ze zijn. Er gaat dus nooit een knop verloren.
+
+Kijk daarna of de app alles heeft:
+
+```bash
+node scripts/rooktest/app-pariteit.js
+```
+
+Die test bouwt de klassieke Home en Home 2.0, met en zonder voortgang, en vergelijkt ze met wat de app tekent. Mist
+de app een knop, keuze, veld of woord, dan zegt hij welke en waar die vandaan kwam. Groen betekent: in de app werkt
+alles wat in Slack werkt.
+
+De grapjes van de app (bij het laden, bij trekken om te verversen, onder het Heiligdom, en als je op je eigen
+paneerbal tikt) staan in `app/grapjes.js`. Voeg er gerust een toe; de test `lib/appgrapjes.test.js` let op lengte en
+dubbele. Verander je iets aan de app, zet dan `VERSIE` in `app/sw.js` één omhoog, zodat telefoons de nieuwe versie
+ophalen.
 
 ## Wat je zelf doet
 
@@ -158,7 +180,8 @@ Kleine dingen die opvielen, en die na de eindreview zijn aangepast:
 ## Schermafdrukken
 
 Gemaakt met `scripts/schermafdrukken.js` (headless Chrome) terwijl de proef draaide. Ze staan in
-`.superpowers/schermen-zonder-slack/`, niet in git.
+`.superpowers/schermen-zonder-slack/`, niet in git. Ze zijn van vóór Nachtfrituur: sinds 14 december is De Tempel
+altijd donker en ziet hij er anders uit.
 
 | Bestand | Wat |
 |---|---|

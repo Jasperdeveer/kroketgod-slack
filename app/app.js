@@ -313,7 +313,10 @@
       return;
     }
     if (r.status === 0) return toonBewaardeHome();
-    if (r.status !== 401) toast(r.fout);
+    if (r.status === 401) return;
+    toast(r.fout);
+    // Kwam er nog geen Home, dan geen kroket die eeuwig blijft wachten (app.css, #home:empty): zeg hoe het opnieuw kan.
+    if (!$('home').childElementCount) $('home').innerHTML = leeg('Het Heiligdom laat even op zich wachten', 'Trek het scherm omlaag om het opnieuw te proberen.');
   }
 
   // Zonder netwerk: wat er staat, blijft staan; anders de bewaarde kopie, met de balk "Geen verbinding".

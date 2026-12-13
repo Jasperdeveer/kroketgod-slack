@@ -125,7 +125,14 @@
     const zet = (html) => `\u0001${opzij.push(html) - 1}\u0002`;
     let t = String(text == null ? '' : text).replace(/[\u0001\u0002]/g, '');
 
-    t = t.replace(/```([\s\S]*?)```/g, (_, code) => zet(`<pre class="kg-code"><code>${esc(ontEsc(code.replace(/^\n/, '')))}</code></pre>`));
+    t = t.replace(/```([\s\S]*?)```/g, (_, code) => {
+      let html = esc(ontEsc(code.replace(/^\n/, '')));
+      // Met sier worden blokjes (een ranglijst van de bot) effen balkjes: de tekens blijven staan, dus ook de uitlijning.
+      if (sier) {
+        html = html.replace(/[▓█]+|[░▒]+/g, (b) => `<span class="kg-blok${/[▓█]/.test(b) ? ' kg-blok--vol' : ''}">${b}</span>`);
+      }
+      return zet(`<pre class="kg-code"><code>${html}</code></pre>`);
+    });
     t = t.replace(/`([^`\n]+)`/g, (_, code) => {
       const ruw = ontEsc(code);
       if (!sier || !BALK.test(ruw)) return zet(`<code>${esc(ruw)}</code>`);
@@ -134,6 +141,13 @@
       balken.add(opzij.length - 1);
       return p;
     });
+    // Met sier ook een balk tussen haken in gewone tekst (hpBalk in lib/blocks.js: "[▓▓░░░░░░░░]").
+    if (sier) {
+      t = t.replace(/\[([▓░█▒]{2,40})\]/g, (_, b) => {
+        const vol = [...b].filter((x) => x === '▓' || x === '█').length;
+        return zet(`<progress class="kg-balk" value="${vol}" max="${b.length}">${vol}/${b.length}</progress>`);
+      });
+    }
 
     // <…>: een link, mention, kanaalroep of kanaal. Wat een lid zelf als < typt, komt van Slack als &lt;, dus een
     // echte < hier is van Slack of de bot. Iets anders wordt letterlijke tekst.

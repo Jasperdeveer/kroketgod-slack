@@ -734,6 +734,9 @@ label.rij { cursor: pointer; }
   box-shadow: inset 0 0 0 1px rgba(232, 183, 90, .3);
 }
 .kg-code { margin: 4px 0; padding: 8px; overflow-x: auto; white-space: pre-wrap; background: var(--code-bg); border: 1px solid var(--lijn); border-radius: 8px; }
+/* Blokjes in een codeblok van de bot (opmaak.js, sier): effen balkjes, even breed als de tekens */
+.kg-blok { border-radius: 2px; color: transparent; background: rgba(240, 192, 96, .14); }
+.kg-blok--vol { background: linear-gradient(180deg, #f5cc70, #d39a3c); box-shadow: 0 0 8px rgba(245, 204, 112, .35); }
 code { font: 13px ui-monospace, Menlo, monospace; }
 .kg-noemer { padding: 0 4px; color: var(--tint); background: var(--goud-zacht); border-radius: 5px; }
 .kg-emoji { width: 1.3em; height: 1.3em; vertical-align: -.3em; }
