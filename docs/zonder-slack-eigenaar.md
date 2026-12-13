@@ -28,7 +28,8 @@ Op api.slack.com, bij de app van de Kroket God:
 - user scope `files:write`, voor foto's uit de app
 - bot scopes `files:read` (foto's uit Slack bewaren), `groups:read` (wie er in het kanaal zit) en `users:read`
   (profielfoto's), voor zover ze er nog niet zijn
-- de gebeurtenissen `reaction_removed` en `emoji_changed`
+- de gebeurtenissen `reaction_removed`, `emoji_changed` en `member_left_channel` (die laatste zorgt dat wie uit het
+  kanaal gaat of gezet wordt, meteen ook De Tempel kwijt is)
 - "Manage Distribution" uit laten, want een verspreide app krijgt van Slack strengere grenzen op de geschiedenis
 - wat uit fase 1 nog openstaat: de redirect-URL (zie stap 2), de user scopes `chat:write` en `reactions:write`,
   `groups:history`, `emoji:read`, de client-ID en het client-secret
