@@ -172,8 +172,8 @@
     }).filter((x) => x.chips.length);
   }
 
-  // De stand van een groep: de eerste statusregel van de bot (geen "klaar" en geen "—"), ook van een spel achter meer.
-  const standVan = (chips) => (chips.find((c) => c.status !== 'klaar' && c.status !== '—') || {}).status || '';
+  // De stand van een groep: de chip met de eerste statusregel van de bot (geen "klaar" en geen "—"), ook achter meer.
+  const standVan = (chips) => chips.find((c) => c.status !== 'klaar' && c.status !== '—') || null;
 
   // ── Overig: een sleutel (cmd:, knop:, menu:) wordt een kaart ──
   // → { sleutel, soort, titel, icoon, ... }: cmd met def (een definitie voor Actiescherm.openDef), knop met actie
@@ -225,10 +225,10 @@
     return `<span class="sp-status${s === 'klaar' ? ' sp-status--klaar' : ''}">${esc(s)}</span>${u ? Uitkomst.regelHtml(u) : ''}`;
   };
   // Een chip (F6): icoon en korte naam, dan de status en de uitkomst zoals op de oude kaart (statusHtml). sp-chip--kop: de
-  // kop van de groep toont deze statusregel al (niet twee keer in beeld); sp-chip--stil: geen stand en geen uitkomst, dus
+  // kop van de groep toont de statusregel van deze chip al (niet twee keer in beeld); sp-chip--stil: geen stand en geen uitkomst, dus
   // geen streepje in beeld. In de HTML staat de status altijd (voor schermlezers, en de uitkomstregel van F5 blijft gelijk).
-  function chipHtml(c, kop, u) {
-    const extra = c.status === '—' ? (u ? '' : ' sp-chip--stil') : kop && c.status === kop ? ' sp-chip--kop' : '';
+  function chipHtml(c, isKop, u) {
+    const extra = c.status === '—' ? (u ? '' : ' sp-chip--stil') : isKop ? ' sp-chip--kop' : '';
     return `<li><button type="button" class="sp-chip${extra}" data-sp-open="${esc(c.def.id)}">`
       + `<span class="sp-chip-kop"><span class="sp-icoon" aria-hidden="true">${esc(c.def.icoon || '🎲')}</span>`
       + `<span class="sp-titel">${esc(chipNaam(c.def))}</span></span>`
@@ -241,12 +241,12 @@
     const kop = standVan(chips);
     const gewoon = chips.filter((c) => !c.meer);
     const zelden = chips.filter((c) => c.meer);
-    const lijstHtml = (cs) => cs.map((c) => chipHtml(c, kop, uitkomstVan(c.def.id))).join('');
+    const lijstHtml = (cs) => cs.map((c) => chipHtml(c, c === kop, uitkomstVan(c.def.id))).join('');
     const id = `sp-meer-${g.id}`;
     return `<section class="sp-groep sp-groep--${esc(g.id)} kaart" aria-labelledby="sp-groep-${esc(g.id)}" data-sp-groep="${esc(g.id)}">`
       + `<div class="sp-groep-kop"><span class="sp-groep-icoon" aria-hidden="true">${esc(g.icoon)}</span>`
       + `<div class="sp-groep-tx"><h2 class="sp-groep-titel" id="sp-groep-${esc(g.id)}">${esc(g.titel)}</h2>`
-      + `<p class="sp-groep-stand">${esc(kop || g.regel)}</p></div></div>`
+      + `<p class="sp-groep-stand">${esc(kop ? kop.status : g.regel)}</p></div></div>`
       + (gewoon.length ? `<ul class="sp-chips sp-rij tl-raster">${lijstHtml(gewoon)}</ul>` : '')
       + (zelden.length
         ? `<button type="button" class="sp-meer" data-sp-meer="${esc(g.id)}" aria-expanded="${open ? 'true' : 'false'}" aria-controls="${esc(id)}">`
