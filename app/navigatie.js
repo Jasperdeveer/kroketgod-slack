@@ -74,9 +74,23 @@
     const strook = Math.max(0, hoog - m.innerH);
     return { herstel, onder: Math.max(0, Math.round(m.safeOnder - strook)) };
   }
-  if (typeof window === 'undefined') { module.exports = { maakTabkeuze, TAB_ALIAS, TABS, doelUit, zoomUit, onderrand }; return; }
+  // Opent dit veld het toetsenbord? Dan wijkt de tabbalk (html.typt), zoals in een gewone iPhone-app.
+  const TYPT = new Set(['text', 'search', 'email', 'url', 'tel', 'password', 'number', '']);
+  function typtIn(el) {
+    if (!el || el.disabled || el.readOnly) return false;
+    if (el.isContentEditable) return true;
+    if (el.tagName === 'TEXTAREA') return true;
+    return el.tagName === 'INPUT' && TYPT.has(String(el.type || '').toLowerCase());
+  }
+
+  if (typeof window === 'undefined') { module.exports = { maakTabkeuze, TAB_ALIAS, TABS, doelUit, zoomUit, onderrand, typtIn }; return; }
 
   zoomUit(document);
+
+  // Het toetsenbord: de tabbalk wijkt zolang er in een tekstveld getypt wordt (ook buiten de geïnstalleerde app).
+  const zetTypt = () => document.documentElement.classList.toggle('typt', typtIn(document.activeElement));
+  document.addEventListener('focusin', zetTypt);
+  document.addEventListener('focusout', () => setTimeout(zetTypt, 60));
 
   // Meet de onderrand bij elke verandering van de laag; zet --onder (de CSS-terugval geldt tot de eerste meting).
   // Een verse start schuift de laag pas na het laden omhoog, dus ook nog even na de start kijken.

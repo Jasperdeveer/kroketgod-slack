@@ -156,6 +156,9 @@ svg { fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round
   pointer-events: none;
 }
 .tempel:has(.tabbalk[data-tab="kanaal"])::after { display: none; } /* daar staat het invoerveld boven de balk */
+/* Typen: de tabbalk (en de vervaging eronder) wijkt voor het toetsenbord, zoals in een gewone iPhone-app. */
+html.typt .tabbalk { opacity: 0; visibility: hidden; pointer-events: none; transform: translateY(16px); }
+html.typt .tempel::after { opacity: 0; }
 body.vel-open .tempel {
   transform: translateY(calc(var(--boven) * .4 + 8px)) scale(.94);
   border-radius: 12px;
@@ -332,6 +335,7 @@ body.vel-open .tempel {
 .tabbalk[data-tab="ik"] .tabdruppel { --druppel-nr: 4; }
 @media (prefers-reduced-motion: no-preference) {
   .tabdruppel { transition: transform .55s cubic-bezier(.3, 1.32, .42, 1), opacity .2s; }
+  .tabbalk { transition: opacity .2s, transform .25s cubic-bezier(.2, .85, .25, 1), visibility .25s; }
   .tabknop .tabknop-icoon { transition: transform .18s var(--veer); }
   .tabknop:active .tabknop-icoon { transform: scale(.86); }
 }
@@ -1335,6 +1339,10 @@ span.reactie { cursor: default; }
 /* Het invoerveld: boven de tabbalk, of boven het toetsenbord */
 .invoer-balk { display: flex; flex-direction: column; gap: 6px; padding: 8px var(--rechts) 8px var(--links); border-top: .5px solid var(--lijn); background: var(--balk); -webkit-backdrop-filter: saturate(170%) blur(20px); backdrop-filter: saturate(170%) blur(20px); }
 .scherm--kanaal > .invoer-balk { position: absolute; z-index: 15; left: 0; right: 0; bottom: max(calc(var(--tabs) + 6px), var(--toetsenbord, 0px)); }
+/* Typen (html.typt): de tabbalk is weg, dus het invoerveld zakt naar zijn plek, vlak boven het toetsenbord */
+html.typt .scherm--kanaal > .invoer-balk { bottom: max(6px, var(--toetsenbord, 0px)); }
+html.typt .scherm--kanaal .rol { padding-bottom: calc(max(6px, var(--toetsenbord, 0px)) + var(--invoer-h, 58px) + 8px); }
+html.typt .naar-onder { bottom: calc(max(6px, var(--toetsenbord, 0px)) + var(--invoer-h, 58px) + 10px); }
 .vel > .invoer-balk { flex: none; padding-bottom: calc(8px + var(--onder)); }
 .invoer-rij { display: flex; align-items: flex-end; gap: 8px; }
 .invoer-tekst { flex: 1; min-height: 40px; max-height: 150px; padding: 8px 14px; border-radius: 20px; border-color: rgba(232, 183, 90, .2); background: rgba(5, 3, 1, .55); line-height: 1.35; resize: none; }
