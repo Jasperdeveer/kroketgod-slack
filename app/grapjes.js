@@ -92,5 +92,41 @@
     return lijst[i];
   }
 
-  return { GRAPJES, kies };
+  // Wat de tabs tonen zolang er geen stand is. Spelen, Het Rijk en Ik komen helemaal uit de stand: een grapje onder de
+  // zwevende Kroket God (laden) of, na een mislukte lading (Tempel.standFout), de uitleg hoe het opnieuw kan (fout).
+  // Vandaag heeft ook de Home: laden alleen zolang er nog niets is (de oude weergave in #home staat er anders al), en
+  // geen fout als de Home ook niet lukte (dan staat die uitleg al in #home). '' als er niets hoeft.
+  function wachtSoort({ stand, standFout, homeBlokken, homeFout } = {}, { vandaag = false } = {}) {
+    if (stand) return '';
+    if (!vandaag) return standFout ? 'fout' : 'laden';
+    if (standFout) return homeFout ? '' : 'fout';
+    return homeBlokken || homeFout ? '' : 'laden';
+  }
+
+  // De html daarvan. De tekst staat in de DOM, in een role="status", zodat een schermlezer hem vindt en voorleest; de
+  // Kroket God erboven is versiering (app.css). data-wacht: wat er staat (toonWacht tekent het niet nog eens).
+  const STAND_FOUT = Object.freeze(['De stand laat even op zich wachten', 'Trek het scherm omlaag om het opnieuw te proberen.']);
+  const esc = (t) => String(t == null ? '' : t).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
+  function standWachtHtml({ fout = false, grap = '' } = {}) {
+    if (fout) {
+      return `<div class="leeg perkament stand-fout" role="status" data-wacht="fout"><p class="leeg-titel">${esc(STAND_FOUT[0])}</p><p>${esc(STAND_FOUT[1])}</p></div>`;
+    }
+    return `<div class="stand-wacht" role="status" data-wacht="laden"><p class="stand-wacht-grap">${esc(grap || GRAPJES['stand-laden'][0])}</p></div>`;
+  }
+
+  const api = { GRAPJES, kies, STAND_FOUT, wachtSoort, standWachtHtml };
+  if (typeof document === 'undefined') return api;
+
+  // In de browser: zet de wachttoestand (wachtSoort) in el, met het grapje uit el.dataset.grap (app.js kiest het);
+  // staat hij er al, dan niets. Geeft true als el nu wacht (de tab tekent dan niets anders), false bij ''.
+  api.toonWacht = (el, soort) => {
+    if (!soort) {
+      if (el.querySelector(':scope > [data-wacht]')) el.textContent = '';
+      return false;
+    }
+    const nu = el.childElementCount === 1 && el.firstElementChild.dataset.wacht;
+    if (nu !== soort) el.innerHTML = standWachtHtml({ fout: soort === 'fout', grap: el.dataset.grap });
+    return true;
+  };
+  return api;
 }));

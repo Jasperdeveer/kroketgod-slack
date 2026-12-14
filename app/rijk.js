@@ -174,7 +174,10 @@
   function teken() {
     const el = $('rijk');
     const T = window.Tempel;
-    if (!el || !T || !T.stand) return;
+    if (!el || !T) return;
+    // Nog geen stand: het grapje dat wacht, of na een mislukte lading de uitleg (grapjes.js, wachtSoort).
+    if (window.Grapjes && window.Grapjes.toonWacht(el, window.Grapjes.wachtSoort(T))) return;
+    if (!T.stand) return;
     if (vinger) { later = true; return; }
     const html = rijkHtml(T.stand, T.homeBlokken);
     if (html === vorige) return;
@@ -234,6 +237,7 @@
     podiumNu = null;
     podiumGezien = null;
     if ($('rijk')) $('rijk').innerHTML = '';
+    teken(); // het wachten, voor wie straks weer inlogt
   });
 
   return { ...api, teken };

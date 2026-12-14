@@ -173,16 +173,22 @@
     if (overig.length) t.pasToe(overig);
   }
 
-  // Eén tik, van uitkomst tot uitslag (of het antwoord ter plekke). Geeft true als de server hem aannam.
+  // Eén tik, van uitkomst tot uitslag (of het antwoord ter plekke). Geeft true als de server hem aannam. De uitslag hoort
+  // of het een klap op de eindbaas was (Uitslag.isAanval) en krijgt de stand van vlak vóór de klap mee: alleen zo kan hij
+  // zeggen dat juist deze klap de weekvijand velde. Bij een aanval wordt die stand eerst ververst (wie de app uren open
+  // liet staan, heeft een oude: de vijand kan intussen al gevallen of ontsnapt zijn).
   async function stuur(uit, { vorigePunten, vanaf, terugNaar, antwoord }) {
     const t = T();
+    const aanval = window.Uitslag.isAanval(uit);
+    if (aanval) await Promise.resolve(t.laadStand()).catch(() => null);
+    const vorigeStand = t.stand;
     const u = await verstuur(uit, wegVia(t));
     if (u.fout) { t.toast(u.fout === 'niet_in_home' ? NIET_NU : t.fout('hapert')); return false; }
     const { r, vorm } = u;
     if (!r.ok) { if (r.status !== 401) t.toast(r.fout); return false; }
     const effecten = (r.data && r.data.effecten) || [];
     if (vorm.toon && antwoord) toonAntwoord(antwoord, effecten);
-    else window.Uitslag.open({ effecten, vorigePunten, terugNaar, vanaf });
+    else window.Uitslag.open({ effecten, vorigePunten, terugNaar, vanaf, aanval, vorigeStand });
     return true;
   }
 

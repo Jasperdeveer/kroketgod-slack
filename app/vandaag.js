@@ -249,7 +249,10 @@
   function teken() {
     const el = $('vandaag');
     const T = window.Tempel;
-    if (!el || !T || !T.stand) return;
+    if (!el || !T) return;
+    // Nog geen stand: het grapje dat wacht, of na een mislukte lading de uitleg (grapjes.js, wachtSoort).
+    if (window.Grapjes && window.Grapjes.toonWacht(el, window.Grapjes.wachtSoort(T, { vandaag: true }))) return;
+    if (!T.stand) return;
     if (vinger) { later = true; return; }
     const wachten = schudTot - Date.now();
     if (wachten > 0) { clearTimeout(naSchud); naSchud = setTimeout(teken, wachten); return; }
@@ -349,6 +352,7 @@
       $('vandaag').style.removeProperty('--al');
     }
     if ($('home')) $('home').hidden = false;
+    teken(); // het wachten, voor wie straks weer inlogt
   });
 
   return { ...api, teken };

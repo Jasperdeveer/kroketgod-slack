@@ -60,21 +60,32 @@
     return { kaarten, overig, tonen: !alleenVenster };
   }
 
-  // Het grapje onder de kop (grapjes.js), of '' als er geen hoort. voor: de stand van vóór de actie; na: de stand na het
-  // herladen (dezelfde als voor: hij laadde niet opnieuw, dan zeggen we niets).
-  //   'eindbaas-geveld': de weekvijand stond er vóór de actie met HP en is in de verse stand weg. De stand zegt niet of
-  //     hij verslagen werd of ontsnapte, maar ontsnappen doet hij vrijdag om 14:50, niet midden in een aanval.
+  // Is deze uitkomst (acties.js: { commando } of { actie }) een klap op de eindbaas? De knoppen op de weekvijand
+  // (bamischijf_aanval, bamischijf_offer) en het commando aanval (ook "aanval offer"); een toon-commando nooit.
+  const AANVAL_KNOPPEN = ['bamischijf_aanval', 'bamischijf_offer'];
+  function isAanval(uit) {
+    if (!uit || typeof uit !== 'object') return false;
+    if (uit.actie && AANVAL_KNOPPEN.includes(uit.actie.action_id)) return true;
+    return typeof uit.commando === 'string' && /^aanval(\s|$)/i.test(uit.commando.trim());
+  }
+
+  // Het grapje onder de kop (grapjes.js), of '' als er geen hoort. voor: de stand vlak vóór de klap (actiescherm.js laadt
+  // hem bij een aanval eerst opnieuw); na: de stand na het herladen (dezelfde als voor: hij laadde niet opnieuw, dan
+  // zeggen we niets).
+  //   'eindbaas-geveld': alleen na een klap op de eindbaas (aanval, zie isAanval) terwijl de weekvijand er vóór de klap
+  //     nog met HP stond, en hij in de verse stand weg is. De stand zegt niet of hij verslagen werd of ontsnapte: na een
+  //     andere actie zegt zijn verdwijnen dus niets.
   //   'uitslag-neutraal': de punten van voor en na zijn allebei bekend en gelijk (feest en somber hebben hun eigen kop).
-  function grapSoort({ vorigePunten, voor, na } = {}) {
+  function grapSoort({ vorigePunten, voor, na, aanval = false } = {}) {
     if (!na || typeof na !== 'object' || na === voor) return '';
     const vijand = (s) => (s && typeof s === 'object' && s.vijand && typeof s.vijand === 'object' ? s.vijand : null);
     const v = vijand(voor);
-    if (v && getal(v.hp) && v.hp > 0 && !vijand(na)) return 'eindbaas-geveld';
+    if (aanval === true && v && getal(v.hp) && v.hp > 0 && !vijand(na)) return 'eindbaas-geveld';
     const nu = na.ik && na.ik.punten;
     return getal(vorigePunten) && getal(nu) && nu === vorigePunten ? 'uitslag-neutraal' : '';
   }
 
-  const api = { toon, kanaalVanActie, uitslagKaarten, splits, grapSoort, LUISTER_MS };
+  const api = { toon, kanaalVanActie, uitslagKaarten, splits, grapSoort, isAanval, LUISTER_MS };
   if (typeof document === 'undefined') return api;
 
   // ── DOM ──
@@ -151,14 +162,16 @@
     return vorigeGrap[soort];
   }
 
-  // Uitslag.open({ effecten, vorigePunten, terugNaar, vanaf? })
+  // Uitslag.open({ effecten, vorigePunten, terugNaar, vanaf?, aanval?, vorigeStand? })
   //   effecten: de effecten die de server na de actie gaf.
   //   vorigePunten: Tempel.stand.ik.punten vóór de actie (onbekend: neutraal).
+  //   aanval: true als de actie een klap op de eindbaas was (isAanval); alleen dan kan het grapje 'eindbaas-geveld' zijn.
+  //   vorigeStand: Tempel.stand op het moment van de tik (standaard: de stand bij het openen).
   //   terugNaar: 'Spelen' of { label: 'Spelen', op?: () => void }; de knop sluit en roept op() aan.
   //   vanaf: ms waarop de actie werd verstuurd (standaard: nu min 5 s); bot-berichten in het kanaal vanaf dan
   //          tot LUISTER_MS na het openen komen erbij.
   // Geeft { el, sluit } terug, of null als er geen uitslag is (alleen open/push-effecten).
-  function open({ effecten, vorigePunten, terugNaar, vanaf } = {}) {
+  function open({ effecten, vorigePunten, terugNaar, vanaf, aanval = false, vorigeStand } = {}) {
     const s = splits(effecten);
     const t = T();
     if (!s.tonen) { t.pasToe(s.overig); return null; }
@@ -226,13 +239,12 @@
     // Eerst het vel, dan pas een venster van de bot erbovenop.
     if (s.overig.length) t.pasToe(s.overig);
 
-    // De toon: de punten na de actie tegen die van ervoor; het grapje: ook de weekvijand van ervoor (de stand is nu nog
-    // die van vóór de actie: de verse komt pas na een netwerkronde binnen).
-    const voor = t.stand;
+    // De toon: de punten na de actie tegen die van ervoor; het grapje: ook de weekvijand van vóór de tik.
+    const voor = vorigeStand !== undefined ? vorigeStand : t.stand;
     Promise.resolve(t.laadStand()).catch(() => null).then(() => {
       if (!vel.el.isConnected) return;
       const na = t.stand;
-      zetToon(d, toon(vorigePunten, na && na.ik && na.ik.punten), grapje(grapSoort({ vorigePunten, voor, na })));
+      zetToon(d, toon(vorigePunten, na && na.ik && na.ik.punten), grapje(grapSoort({ vorigePunten, voor, na, aanval })));
     });
 
     d.kop.focus({ preventScroll: true }); // schermlezers lezen de kop voor, de rest volgt via aria-live

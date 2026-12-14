@@ -498,15 +498,23 @@
   // (naEffecten), bij trekken om te verversen en mee met elke Home die vanzelf ververst (maakVerversing, hoogstens één
   // per I.homeVerversen); niet vaker, want stand, postvak en acties delen op de server één teller
   // van 30 per minuut. Loopt er al een, dan komt er hoogstens één achteraan. Na elke nieuwe stand: 'tempel:stand'. Een
-  // fout zegt niets: de schermen houden de vorige stand (of tonen hun lege toestand bij null).
+  // fout zegt niets als er al een stand is: de schermen houden de vorige. Is er nog geen, dan wordt Tempel.standFout
+  // waar en komt er ook 'tempel:stand' (de tabs tonen dan hoe het opnieuw kan, geen lader die eeuwig blijft), tot een
+  // lading wel lukt.
   let stand = null;
+  let standMislukt = false;
   let standRonde = 0; // uitgelogd() telt op: een stand die daarna nog binnenkomt, is van het vorige lid
   const laadStand = maakSamenloop(async () => {
     const ronde = standRonde;
     const r = await api('api/stand');
+    if (ronde !== standRonde) return stand;
     const nieuw = r.ok && r.data && r.data.stand;
-    if (nieuw && typeof nieuw === 'object' && ronde === standRonde) {
+    if (nieuw && typeof nieuw === 'object') {
       stand = nieuw;
+      standMislukt = false;
+      document.dispatchEvent(new Event('tempel:stand'));
+    } else if (r.status !== 401 && !stand && !standMislukt) {
+      standMislukt = true;
       document.dispatchEvent(new Event('tempel:stand'));
     }
     return stand;
@@ -980,6 +988,7 @@
     sluitStroom();
     ik = null;
     stand = null;
+    standMislukt = false;
     standRonde += 1;
     laatsteHome = 0;
     laatsteHomeBlokken = null;
@@ -1190,6 +1199,7 @@
   //   Tempel.ik: het laatste antwoord van api/ik ({ userId, naam, passkeys, stand, slackGekoppeld }), of null.
   //   Tempel.stand: de laatst geladen stand van api/stand (lib/appstand.js), of null. Tempel.laadStand() → Promise
   //       (de stand, of null): laadt hem opnieuw; daarna 'tempel:stand'. Gebruik het spaarzaam (zie laadStand).
+  //       Tempel.standFout: true als er geen stand is en de laatste lading mislukte (de tabs tonen dan Grapjes.STAND_FOUT).
   //   Tempel.homeBlokken: de blokken van de laatste Home, of null. Tempel.zorgVoorHome() → Promise<boolean>: laadt
   //       de Home opnieuw als de laatste ouder is dan 25 minuten of er nog niet is (of wacht op een lading die al
   //       loopt); true als er daarna een verse Home is, false als het laden mislukte (vóór een actie uit een eigen
@@ -1221,6 +1231,7 @@
     get ik() { return ik; },
     get ctx() { return ctx; },
     get stand() { return stand; },
+    get standFout() { return !stand && standMislukt; },
     get homeBlokken() { return laatsteHomeBlokken; },
     get homeFout() { return homeFout; },
     get verversing() { return verversing.bezig(); },
@@ -1232,12 +1243,13 @@
   document.addEventListener('DOMContentLoaded', () => {
     if ('serviceWorker' in navigator && !I.server) navigator.serviceWorker.register(I.serviceWorker, { scope: './' }).catch(() => {});
     N.init({ opTab: bijTab, opBel: openBel });
-    $('home').dataset.grap = grap('laden');
-    // Spelen, Het Rijk en Ik komen helemaal uit de stand: tot die er is een grapje (app.css, :empty), elk een ander (drie
-    // op een rij, vanaf een willekeurige plek in de lijst).
+    $('home').dataset.grap = $('vandaag').dataset.grap = grap('laden');
+    // Spelen, Het Rijk en Ik komen helemaal uit de stand: tot die er is een grapje (grapjes.js, toonWacht), elk een
+    // ander (drie op een rij, vanaf een willekeurige plek in de lijst). Vandaag wacht met dat van laden.
     const standGrap = window.Grapjes ? window.Grapjes.GRAPJES['stand-laden'] : [];
     const vanaf = Math.floor(Math.random() * standGrap.length);
     ['spelen', 'rijk', 'ik'].forEach((id, i) => { $(id).dataset.grap = standGrap.length ? standGrap[(vanaf + i) % standGrap.length] : ''; });
+    if (window.Grapjes) for (const id of ['vandaag', 'spelen', 'rijk', 'ik']) window.Grapjes.toonWacht($(id), 'laden');
     // Trekken om te verversen: de Home en de stand (en op Ik ook wie u bent). Het Kanaal ververst zichzelf.
     for (const tab of ['vandaag', 'spelen', 'rijk', 'ik']) {
       const ververs = tab === 'ik' ? () => Promise.all([verversAlles(), verversIk()]) : verversAlles;
