@@ -72,13 +72,16 @@
       + (leden || []).map((l) => ledenKnop(l, g, true)).join('') + '</div>';
   }
 
-  // Een grote plus-min-kiezer met een Tempel-cijfer. data-max staat er alleen als er een bovengrens is.
+  // Een grote plus-min-kiezer met een Tempel-cijfer. data-max staat er alleen als er een bovengrens is. waarde null (of
+  // '') is bewust leeg: dan staat er een streepje, leesWaarden geeft geen getal (de knop van het scherm blijft uit), en de
+  // eerste tik op plus of min begint bij het minimum (stap).
   function getalKiezer({ naam, waarde = 1, min = 1, max = null, uitleg = '', label, data } = {}) {
+    const cijfer = waarde == null || waarde === '' ? '–' : waarde;
     return `<div class="inv inv-getal" role="group" aria-label="${esc(label || naam)}" data-naam="${esc(naam)}" data-soort="getal" data-min="${esc(min)}"`
       + `${max != null ? ` data-max="${esc(max)}"` : ''}${extra(data)}>`
       + '<div class="inv-teller">'
       + '<button type="button" class="inv-knop inv-rond" data-stap="-1" aria-label="Min">−</button>'
-      + `<output class="inv-cijfer" aria-live="polite">${esc(waarde)}</output>`
+      + `<output class="inv-cijfer" aria-live="polite">${esc(cijfer)}</output>`
       + '<button type="button" class="inv-knop inv-rond" data-stap="1" aria-label="Plus">+</button>'
       + '</div>' + (uitleg ? `<p class="inv-uitleg">${esc(uitleg)}</p>` : '') + '</div>';
   }

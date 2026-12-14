@@ -4,7 +4,11 @@
 //   Kanaal binnen: kanaal.js stuurt 'tempel:kanaal-berichten' met wat het net samenvoegde. Geen eigen fetch;
 // - de toon (feest, somber, neutraal) volgt uit de punten vóór en na, nooit uit de tekst;
 // - open- en push-effecten gaan gewoon naar Tempel.pasToe (het venster van de bot opent zoals altijd).
-// Het pure deel (toon, kanaalVanActie, uitslagKaarten, splits) draait ook in Node (lib/appuitslag.test.js).
+// De Tempel 3 (F5): de uitslag komt in het actievel zelf (vel), niet in een tweede vel. Alleen een echt spel (isSpel:
+// duel, roof, troon uitdagen, offer, de weekvijand) heeft spanning (onthulling: de uitslag wacht tot de toon er is)
+// en winst of verlies; al het andere (fluisteren, een klacht, een gunst, raadplegen) is een rustige bevestiging (rustig):
+// de titel van de actie, het antwoord van de Kroket God en Klaar. opToon(toon) meldt de uitkomst voor de tegel (uitkomst.js).
+// Het pure deel (toon, kanaalVanActie, uitslagKaarten, splits, isSpel) draait ook in Node (lib/appuitslag.test.js).
 // Tijden: een Slack-ts is "seconden.microseconden"; vanaf en tot zijn milliseconden (Date.now()).
 (function (root, fabriek) {
   'use strict';
@@ -16,6 +20,7 @@
 
   const TS = /^\d{10}\.\d{6}$/;
   const LUISTER_MS = 6000;
+  const ONTHUL_MAX = 4000; // komt de stand na het antwoord niet, dan onthult de uitslag na zoveel ms toch (neutraal)
   const getal = (n) => typeof n === 'number' && Number.isFinite(n);
 
   // Punten vóór en na. Is er één onbekend: neutraal, zonder verschil.
@@ -85,7 +90,17 @@
     return getal(vorigePunten) && getal(nu) && nu === vorigePunten ? 'uitslag-neutraal' : '';
   }
 
-  const api = { toon, kanaalVanActie, uitslagKaarten, splits, grapSoort, isAanval, LUISTER_MS };
+  // Is deze uitkomst een echt spel, met kans of een tegenstander (Tempel 3, F5)? Dan spanning, en winst of verlies uit de
+  // punten. Het casino niet: het commando opent alleen het venster waarin u speelt. De troon alleen bij uitdagen. De gok
+  // niet: dat is een voorspelling, de uitslag komt later op de dag (fixronde 1).
+  const SPEL = /^(duel|roof|offer|aanval|troon\s+uitdagen)(\s|$)/i;
+  function isSpel(uit) {
+    if (!uit || typeof uit !== 'object') return false;
+    if (uit.actie) return AANVAL_KNOPPEN.includes(uit.actie.action_id);
+    return typeof uit.commando === 'string' && SPEL.test(uit.commando.trim());
+  }
+
+  const api = { toon, kanaalVanActie, uitslagKaarten, splits, grapSoort, isAanval, isSpel, LUISTER_MS, ONTHUL_MAX };
   if (typeof document === 'undefined') return api;
 
   // ── DOM ──
@@ -154,6 +169,16 @@
     if (t.soort === 'feest') confetti(d.confetti); else d.confetti.textContent = '';
   }
 
+  // De rustige vorm: de titel van de actie als kop, geen punten, geen grapje, geen confetti.
+  function zetRustig(d, titel) {
+    d.kop.textContent = titel || 'Vernomen';
+    d.winst.hidden = true;
+    d.winst.textContent = '';
+    d.grap.hidden = true;
+    d.grap.textContent = '';
+    d.confetti.textContent = '';
+  }
+
   // Grapjes van de schil; laadde grapjes.js niet, dan geen grapje. Nooit twee keer hetzelfde na elkaar.
   const vorigeGrap = {};
   function grapje(soort) {
@@ -172,18 +197,31 @@
   //          punten kost niet één tik van een herhaling af (eindreview M4).
   //   vanaf: ms waarop de actie werd verstuurd (standaard: nu min 5 s); bot-berichten in het kanaal vanaf dan
   //          tot LUISTER_MS na het openen komen erbij.
-  // Geeft { el, sluit } terug, of null als er geen uitslag is (alleen open/push-effecten).
-  function open({ effecten, vorigePunten, terugNaar, vanaf, aanval = false, vorigeStand } = {}) {
+  // Tempel 3 (F5), allemaal optioneel:
+  //   vel: { el, inhoud, sluit(), bijDicht(f) } het actievel: de uitslag vervangt daar de inhoud (geen tweede vel);
+  //        bijDicht(f) roept f één keer als dat vel weg is, op welke manier ook.
+  //   rustig: geen spel (isSpel): de kop is titel, geen punten, grapje of confetti, de knop "Klaar", geen stand nodig.
+  //   onthulling: een element in vel.inhoud dat blijft staan tot de toon er is (of wachtMax ms voorbij zijn).
+  //   opToon({ soort, verschil }): één keer, zodra de toon er is (rustig: meteen neutraal), ook als het vel al dicht is.
+  // Geeft { el, sluit } terug, of null als er geen uitslag is (alleen open/push-effecten; een actievel gaat dan dicht).
+  function open({
+    effecten, vorigePunten, terugNaar, vanaf, aanval = false, vorigeStand,
+    vel: actievel = null, rustig = false, titel = '', onthulling = null, opToon = null, wachtMax = ONTHUL_MAX,
+  } = {}) {
     const s = splits(effecten);
     const t = T();
-    if (!s.tonen) { t.pasToe(s.overig); return null; }
+    if (!s.tonen) {
+      if (actievel) actievel.sluit();
+      t.pasToe(s.overig);
+      return null;
+    }
 
     const start = Date.now();
     const van = getal(vanaf) ? vanaf : start - 5000;
     const label = typeof terugNaar === 'string' ? terugNaar : terugNaar && terugNaar.label;
     const op = terugNaar && typeof terugNaar === 'object' ? terugNaar.op : null;
 
-    const wortel = maak('div', 'uitslag uitslag--neutraal');
+    const wortel = maak('div', rustig ? 'uitslag uitslag--rustig' : 'uitslag uitslag--neutraal');
     wortel.setAttribute('aria-live', 'polite');
     const d = {
       wortel,
@@ -196,23 +234,32 @@
     };
     d.confetti.setAttribute('aria-hidden', 'true');
     d.kop.tabIndex = -1;
-    const terug = maak('button', 'knop knop--hoofd knop--breed uitslag-terug', label ? `Terug naar ${label}` : 'Terug');
+    const terug = maak('button', 'knop knop--hoofd knop--breed uitslag-terug', rustig ? 'Klaar' : label ? `Terug naar ${label}` : 'Terug');
     terug.type = 'button';
     wortel.append(d.confetti, d.kop, d.winst, d.grap, d.kaarten, d.kanaal, terug);
     // Dicht, op welke manier ook (Tempel.toonVel roept opDicht één keer): niet meer luisteren, en op() van de aanroeper.
     let stop = null;
+    let wachtKlok = null;
     let opBerichten = null;
     let dicht = false;
     const opDicht = () => {
       if (dicht) return;
       dicht = true;
       clearTimeout(stop);
+      clearTimeout(wachtKlok);
       if (opBerichten) document.removeEventListener('tempel:kanaal-berichten', opBerichten);
       if (typeof op === 'function') op();
     };
-    const vel = t.toonVel({ titel: 'De uitslag', inhoud: wortel, opDicht });
-    vel.el.classList.add('vel--uitslag');
-    zetToon(d, { soort: 'neutraal', verschil: 0 });
+    let vel;
+    if (actievel) {
+      vel = actievel;
+      if (onthulling) { wortel.hidden = true; vel.inhoud.append(wortel); } else { vel.inhoud.textContent = ''; vel.inhoud.append(wortel); }
+      if (typeof vel.bijDicht === 'function') vel.bijDicht(opDicht);
+    } else {
+      vel = t.toonVel({ titel: rustig ? '' : 'De uitslag', inhoud: wortel, opDicht });
+      vel.el.classList.add(rustig ? 'vel--actie' : 'vel--uitslag');
+    }
+    if (rustig) zetRustig(d, titel); else zetToon(d, { soort: 'neutraal', verschil: 0 });
 
     const c = t.ctx;
     for (const k of s.kaarten) d.kaarten.append(kaartVan(k, c));
@@ -236,11 +283,14 @@
       aantalKanaal = lijst.length;
       werkLeegBij(false);
     };
-    document.addEventListener('tempel:kanaal-berichten', opBerichten);
-    stop = setTimeout(() => {
-      document.removeEventListener('tempel:kanaal-berichten', opBerichten);
-      werkLeegBij(true);
-    }, LUISTER_MS);
+    // Ging het actievel al dicht voor het antwoord er was (bijDicht riep opDicht meteen), dan niet meer luisteren.
+    if (!dicht) {
+      document.addEventListener('tempel:kanaal-berichten', opBerichten);
+      stop = setTimeout(() => {
+        document.removeEventListener('tempel:kanaal-berichten', opBerichten);
+        werkLeegBij(true);
+      }, LUISTER_MS);
+    }
 
     const sluit = () => { vel.sluit(); opDicht(); };
     terug.addEventListener('click', sluit);
@@ -248,17 +298,44 @@
     // Eerst het vel, dan pas een venster van de bot erbovenop.
     if (s.overig.length) t.pasToe(s.overig);
 
+    const meld = (x) => { if (typeof opToon === 'function') { try { opToon(x); } catch (e) { console.error(e); } } };
+    const focus = () => d.kop.focus({ preventScroll: true }); // schermlezers lezen de kop voor, de rest volgt via aria-live
+    if (rustig) {
+      // Een bevestiging heeft geen toon: er komt geen stand voor (die laadt Tempel.tik na de effecten al).
+      meld({ soort: 'neutraal', verschil: 0 });
+      focus();
+      return { el: vel.el, sluit };
+    }
+
+    // De onthulling (F5): de uitslag staat klaar onder de onthulling en komt pas als de toon er is. Duurt de stand te lang,
+    // dan komt hij na wachtMax toch, neutraal; een toon die later komt, werkt hem nog bij.
+    let onthuld = !onthulling;
+    const onthul = () => {
+      if (onthuld) return;
+      onthuld = true;
+      clearTimeout(wachtKlok);
+      vel.inhoud.textContent = '';
+      vel.inhoud.append(wortel);
+      wortel.hidden = false;
+      wortel.classList.add('uitslag--onthuld');
+      focus();
+    };
+    if (onthulling && !dicht) wachtKlok = setTimeout(onthul, wachtMax);
+
     // De toon: de punten na de actie tegen die van ervoor; het grapje: ook de weekvijand van vóór de tik. De stand-lading
     // die Tempel.tik na het antwoord al begon (naEffecten) wordt gedeeld, er komt er geen achteraan (eindreview I2: de
     // server telt standladingen); liep er geen, dan begint deze er één.
     const voor = vorigeStand !== undefined ? vorigeStand : t.stand;
     Promise.resolve(t.laadStand({ achteraan: false })).catch(() => null).then(() => {
-      if (!vel.el.isConnected) return;
       const na = t.stand;
-      zetToon(d, toon(vorigePunten, na && na.ik && na.ik.punten), grapje(grapSoort({ vorigePunten, voor, na, aanval })));
+      const tn = toon(vorigePunten, na && na.ik && na.ik.punten);
+      meld(tn);
+      if (!vel.el.isConnected) { clearTimeout(wachtKlok); return; }
+      zetToon(d, tn, grapje(grapSoort({ vorigePunten, voor, na, aanval })));
+      onthul();
     });
 
-    d.kop.focus({ preventScroll: true }); // schermlezers lezen de kop voor, de rest volgt via aria-live
+    if (onthuld) focus();
     return { el: vel.el, sluit };
   }
 

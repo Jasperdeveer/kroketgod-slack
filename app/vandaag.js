@@ -9,16 +9,20 @@
 // Een kaart of knop van Vandaag (data-vd-actie) gaat naar het actiescherm: met een eigen scherm (Acties.plekVan) opent
 // dat, anders gaat de Home-actie zoals Slack hem stuurt (Actiescherm.stuurHomeActie). De app weigert nooit zelf: een
 // kaart is alleen rustig (geen knop) als de bot zelf zegt dat de actie gedaan is.
-// Het pure deel (GEDEKT, homeDelen, ookVandaag, vandaagHtml, aftelTekst) draait ook in Node (lib/appvandaag.test.js).
+// De Tempel 3 (F5): onder een tegel van Uw beurt staat de uitkomst van vandaag (uitkomst.js, "Gewonnen · +3"); valt de
+// tegel uit de beurt omdat de daglimiet op is, dan blijft hij als gedaan staan, met die uitkomst. Een item van Wat
+// openstaat waarvan de tijd voorbij is, gloeit niet meer en zijn knop staat uit; de stand wordt dan één keer opnieuw
+// gevraagd.
+// Het pure deel (GEDEKT, homeDelen, ookVandaag, vandaagHtml, aftelTekst, focusKiezer) draait ook in Node (lib/appvandaag.test.js).
 // Beveiliging: tekst van de bot door Opmaak.opmaak, de blokken van de Home door de bloklaag; elk attribuut door esc().
-// Laadt na opmaak.js; Tempel, Tempellaag, Acties en Actiescherm pas bij gebruik.
+// Laadt na opmaak.js en uitkomst.js; Tempel, Tempellaag, Acties en Actiescherm pas bij gebruik.
 (function (root, fabriek) {
   'use strict';
   const node = typeof module === 'object' && module.exports;
-  const api = node ? fabriek(require('./opmaak.js')) : fabriek(root.Opmaak);
+  const api = node ? fabriek(require('./opmaak.js'), require('./uitkomst.js')) : fabriek(root.Opmaak, root.Uitkomst);
   if (node) module.exports = api;
   else root.Vandaag = api;
-}(typeof self !== 'undefined' ? self : this, function (Opmaak) {
+}(typeof self !== 'undefined' ? self : this, function (Opmaak, Uitkomst) {
   'use strict';
 
   const { esc } = Opmaak;
@@ -140,6 +144,7 @@
     if (dagen < 7) return `${new Intl.DateTimeFormat('nl-NL', { timeZone: AMS, weekday: 'long' }).format(new Date(t))} ${klok}`;
     return `${new Intl.DateTimeFormat('nl-NL', { timeZone: AMS, day: 'numeric', month: 'short' }).format(new Date(t)).replace('.', '')} ${klok}`;
   }
+  const VOORBIJ = 'voorbij';
   // Gloeit een item? Wat de server zei, of (de stand is van even geleden) of het intussen binnen twee uur valt.
   const gloeit = (soort, tot, nu, dringend) => !STIL.includes(soort) && (!!dringend || (Number.isFinite(tot) && tot - nu <= DRINGEND_MS));
 
@@ -208,17 +213,20 @@
       const item = (x) => {
         const soort = String(x.soort || '');
         const tot = x.wanneer ? Date.parse(x.wanneer) : NaN;
-        const klasse = `vd-open kaart vd-open--${esc(soort)}${gloeit(soort, tot, nu, x.dringend) ? ' vd-open--dringend' : ''}`;
-        const klok = Number.isFinite(tot) ? `<time class="vd-afteller" datetime="${esc(x.wanneer)}" data-vd-tot="${tot}">${esc(aftelTekst(tot, nu))}</time>` : '';
+        // Voorbij (F5): de stand is van even geleden en de tijd is om. Geen gloed en geen knop die de server toch weigert.
+        const voorbij = Number.isFinite(tot) && tot <= nu;
+        const klasse = `vd-open kaart vd-open--${esc(soort)}${voorbij ? ' vd-open--voorbij' : gloeit(soort, tot, nu, x.dringend) ? ' vd-open--dringend' : ''}`;
+        const klok = Number.isFinite(tot) ? `<time class="vd-afteller" datetime="${esc(x.wanneer)}" data-vd-tot="${tot}">${esc(voorbij ? VOORBIJ : aftelTekst(tot, nu))}</time>` : '';
         const boven = `<span class="vd-open-boven"><span class="vd-open-titel">${esc(x.titel || '')}</span>${klok}</span>`;
         const d = gekoppeld.get(x.sleutel);
         if (!d && x.actie) {
-          return `<li><button type="button" class="${klasse}" data-vd-sleutel="${esc(x.sleutel)}"${knopAttrs({ action_id: x.actie, value: x.value })}>`
+          return `<li><button type="button" class="${klasse}"${voorbij ? ' disabled' : ''} data-vd-sleutel="${esc(x.sleutel)}"${knopAttrs({ action_id: x.actie, value: x.value })}>`
             + `${boven}<span class="vd-open-tekst">${esc(x.tekst || '')}</span></button></li>`;
         }
+        // Een gekoppelde deadline: voorbij staan ook de knoppen van de bot uit (fixronde 1).
         const knoppen = d ? lijst(d.knoppen).filter((k) => typeof k === 'object' && k.action_id) : [];
         return `<li><article class="${klasse}" data-vd-sleutel="${esc(x.sleutel)}">${boven}<p class="vd-open-tekst">${opm(x.tekst)}</p>`
-          + (knoppen.length ? `<div class="vd-knoppen">${knoppen.map((k) => `<button type="button" class="knop vd-knop"${knopAttrs(k)}>${esc(k.tekst || k.action_id)}</button>`).join('')}</div>` : '')
+          + (knoppen.length ? `<div class="vd-knoppen">${knoppen.map((k) => `<button type="button" class="knop vd-knop"${voorbij ? ' disabled' : ''}${knopAttrs(k)}>${esc(k.tekst || k.action_id)}</button>`).join('')}</div>` : '')
           + '</article></li>';
       };
       html += sectie('vd-open-sectie', 'Wat openstaat', open.length
@@ -241,21 +249,29 @@
         + (x.noot ? `<span class="vd-kaart-noot">${esc(x.noot)}</span>` : '')
         + '</article></li>';
     };
-    const actieKaart = (a) => {
-      const tekst = String(a.tekst || a.action_id);
+    // De uitkomst van vandaag onder de tegel (F5, o.uitkomsten: { [action_id]: uitkomst }, Uitkomst.voorTegels).
+    const uitkomsten = o.uitkomsten && typeof o.uitkomsten === 'object' ? o.uitkomsten : {};
+    const regel = (id) => (Object.hasOwn(uitkomsten, id) ? Uitkomst.regelHtml(uitkomsten[id]) : '');
+    const kaartBinnen = (tekst, extra) => {
       const { teken, rest: titel } = splitTeken(tekst);
+      return (teken ? `<span class="vd-kaart-teken" aria-hidden="true">${esc(teken)}</span>` : '<img class="vd-kaart-god" src="icoon-180.png" alt="">')
+        + `<span class="vd-kaart-titel">${esc(titel)}</span>${extra}`;
+    };
+    const actieKaart = (a) => {
       const status = String(a.status || '');
-      const binnen = (teken ? `<span class="vd-kaart-teken" aria-hidden="true">${esc(teken)}</span>` : '<img class="vd-kaart-god" src="icoon-180.png" alt="">')
-        + `<span class="vd-kaart-titel">${esc(titel)}</span>`
-        + (status ? `<span class="vd-kaart-status">${opm(status)}</span>` : '');
+      const binnen = kaartBinnen(String(a.tekst || a.action_id), (status ? `<span class="vd-kaart-status">${opm(status)}</span>` : '') + regel(a.action_id));
       return GEDAAN.test(status)
         ? `<li><article class="vd-kaart vd-kaart--actie vd-kaart--gedaan">${binnen}</article></li>`
         : `<li><button type="button" class="vd-kaart vd-kaart--actie"${knopAttrs(a)}>${binnen}</button></li>`;
     };
+    // Een tegel die uit de beurt viel (de daglimiet is op) maar vandaag een uitkomst heeft: rustig, als gedaan.
+    const geesten = Object.entries(uitkomsten).filter(([id, u]) => u && u.geest && u.tegel && !acties.some((a) => a.action_id === id))
+      .map(([id, u]) => `<li><article class="vd-kaart vd-kaart--actie vd-kaart--gedaan">${kaartBinnen(String(u.tegel.tekst || id), regel(id))}</article></li>`);
     const kaarten = [
       ...opdrachten.filter((x) => !x.klaar).map(opdrachtKaart),
       ...acties.filter((a) => !GEDAAN.test(String(a.status || ''))).map(actieKaart),
       ...acties.filter((a) => GEDAAN.test(String(a.status || ''))).map(actieKaart),
+      ...geesten,
       ...opdrachten.filter((x) => x.klaar).map(opdrachtKaart),
     ];
     const info = lijst(beurt.status).map(String);
@@ -314,7 +330,21 @@
     return html;
   }
 
-  const api = { GEDEKT, homeDelen, ookVandaag, vandaagHtml, aftelTekst };
+  // De knop met de focus terugvinden na hertekenen (F5, uit de review van F4): dezelfde actie kan vaker op het scherm
+  // staan (bamischijf_aanval: in Wat openstaat, op de eindbaas, in Uw beurt). f: { actie, value, sleutel (het item zelf),
+  // binnenSleutel (de knop staat in dat item), open, plek (eindbaas, vd-beurt of vd-wacht) }; css: CSS.escape.
+  function focusKiezer(f, css) {
+    if (!f || typeof f !== 'object') return null;
+    const at = (naam, w) => `[${naam}="${css(String(w))}"]`;
+    if (f.open != null) return at('data-vd-open', f.open);
+    if (f.sleutel != null) return at('data-vd-sleutel', f.sleutel);
+    if (f.actie == null) return null;
+    const knop = at('data-vd-actie', f.actie) + (f.value != null ? at('data-vd-value', f.value) : '');
+    if (f.binnenSleutel != null) return `${at('data-vd-sleutel', f.binnenSleutel)} ${knop}`;
+    return f.plek ? `.${f.plek} ${knop}` : knop;
+  }
+
+  const api = { GEDEKT, homeDelen, ookVandaag, vandaagHtml, aftelTekst, focusKiezer };
   if (typeof document === 'undefined') return api;
 
   // ── In de browser: tekenen bij een nieuwe stand of Home, en de tikken ──
@@ -340,9 +370,12 @@
     const blok = (bl) => (bl.length && L ? L.tempelNaarHtml(bl, { ...ctx, schermId: 'home', home: true }) : '');
     const d = homeDelen(T.homeBlokken, T.stand);
     const def = window.Acties && window.Acties.plekVan('cmd:opdrachten');
+    const U = window.Uitkomst;
+    const beurt = T.stand.beurt && typeof T.stand.beurt === 'object' ? T.stand.beurt : {};
+    const uitkomsten = U && U.alle ? U.voorTegels(U.alle(), beurt.acties, (id) => U.sleutelVoorKnop(id, window.Acties)) : {};
     const html = vandaagHtml(T.stand, {
       ctx, wieExtra: d.wieExtra, voet: d.voet, opdrachtenId: def ? def.id : '', homeFout: T.homeFout,
-      meldingHtml: blok(d.melding), ookVandaagHtml: blok(d.ook),
+      meldingHtml: blok(d.melding), ookVandaagHtml: blok(d.ook), uitkomsten,
     });
     if (html === vorige) { startAftellen(); return; }
     const eerste = !vorige;
@@ -357,7 +390,12 @@
     const rol = el.closest('.rol');
     const boven = rol ? rol.scrollTop : 0;
     const f = document.activeElement && el.contains(document.activeElement) ? document.activeElement : null;
-    const focus = f && f.dataset.vdActie != null ? `[data-vd-actie="${CSS.escape(f.dataset.vdActie)}"]` : null;
+    const binnen = f && f.dataset.vdSleutel == null ? f.closest('[data-vd-sleutel]') : null;
+    const focus = f ? focusKiezer({
+      actie: f.dataset.vdActie, value: f.dataset.vdValue, sleutel: f.dataset.vdSleutel, open: f.dataset.vdOpen,
+      binnenSleutel: binnen ? binnen.dataset.vdSleutel : undefined,
+      plek: ['eindbaas', 'vd-beurt', 'vd-wacht'].find((c) => f.closest(`.${c}`)),
+    }, CSS.escape) : null;
     el.innerHTML = html;
     vorige = html;
     if (rol && rol.scrollTop !== boven) rol.scrollTop = boven;
@@ -380,17 +418,38 @@
     return !!el && !document.hidden && !el.closest('[hidden]') && !!el.querySelector('.vd-afteller');
   };
   function stopAftellen() { clearInterval(aftelKlok); aftelKlok = null; }
+  // Een item waarvan de tijd om is: geen gloed, en elke knop uit, het item zelf (een knop) of de knoppen van de bot erin
+  // (een gekoppelde deadline, een artikel). Zoals vandaagHtml het tekent als het al voorbij is.
+  function zetVoorbij(kaart) {
+    kaart.classList.remove('vd-open--dringend');
+    kaart.classList.add('vd-open--voorbij');
+    if (kaart.tagName === 'BUTTON') kaart.disabled = true;
+    for (const k of kaart.querySelectorAll('button')) k.disabled = true;
+  }
+
+  // Is de tijd van een item om, dan gloeit het niet meer, de knop gaat uit, en de stand wordt één keer opnieuw gevraagd
+  // (per tijdstip: komt het item met de nieuwe stand toch terug, dan geen tweede keer; de server telt standladingen).
+  const nagevraagd = new Set();
   function werkAftellersBij() {
     if (!inBeeld()) { stopAftellen(); return; }
     const nu = Date.now();
+    let opnieuw = false;
     for (const t of $('vandaag').querySelectorAll('.vd-afteller[data-vd-tot]')) {
       const tot = Number(t.dataset.vdTot);
-      const tekst = aftelTekst(tot, nu);
+      const voorbij = Number.isFinite(tot) && tot <= nu;
+      const tekst = voorbij ? VOORBIJ : aftelTekst(tot, nu);
       if (t.textContent !== tekst) t.textContent = tekst;
       const kaart = t.closest('.vd-open');
+      if (!kaart) continue;
+      if (voorbij) {
+        zetVoorbij(kaart);
+        if (!nagevraagd.has(tot)) { nagevraagd.add(tot); opnieuw = true; }
+        continue;
+      }
       // Wat intussen binnen twee uur valt, gaat gloeien (STIL: de trekking en de gokpauze nooit).
-      if (kaart && !STIL.some((x) => kaart.classList.contains(`vd-open--${x}`)) && gloeit('', tot, nu, false)) kaart.classList.add('vd-open--dringend');
+      if (!STIL.some((x) => kaart.classList.contains(`vd-open--${x}`)) && gloeit('', tot, nu, false)) kaart.classList.add('vd-open--dringend');
     }
+    if (opnieuw && window.Tempel) Promise.resolve(window.Tempel.laadStand()).catch(() => null);
   }
   function startAftellen() {
     if (!inBeeld()) { stopAftellen(); return; }
@@ -424,9 +483,11 @@
     if (def && !baas) { window.Actiescherm.open(def.id, { knop: value === undefined ? { action_id: id } : { action_id: id, value } }); return; }
     const T = window.Tempel;
     const ik = T && T.stand && T.stand.ik;
+    // De kop van de bevestiging: de titel van de tegel of het item, anders de tekst van de knop.
+    const titel = ((t.querySelector('.vd-kaart-titel, .vd-open-titel') || t).textContent || '').trim();
     t.disabled = true;
     Promise.resolve(window.Actiescherm.stuurHomeActie(id, {
-      value, vorigePunten: ik ? ik.punten : undefined, terugNaar: 'Vandaag',
+      value, vorigePunten: ik ? ik.punten : undefined, terugNaar: 'Vandaag', titel,
     })).finally(() => { t.disabled = false; });
   }
 
@@ -440,9 +501,11 @@
   document.addEventListener('tempel:stand', bijNieuws);
   document.addEventListener('tempel:home', bijNieuws);
   document.addEventListener('tempel:ververst', teken);
+  document.addEventListener('tempel:uitkomst', teken); // een nieuwe uitkomst onder een tegel (uitkomst.js)
   document.addEventListener('tempel:uit', () => {
     vorige = '';
     schudTot = 0;
+    nagevraagd.clear();
     stopAftellen();
     clearTimeout(naSchud);
     if ($('vandaag')) {
@@ -454,5 +517,5 @@
     teken(); // het wachten, voor wie straks weer inlogt
   });
 
-  return { ...api, teken };
+  return { ...api, teken, zetVoorbij };
 }));

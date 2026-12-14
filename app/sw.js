@@ -15,13 +15,13 @@
 (function () {
   'use strict';
 
-  const VERSIE = 'tempel-schil-13';
+  const VERSIE = 'tempel-schil-14';
   const WACHT_MS = 3000;
   // Relatief aan de app-map. Houd dit gelijk met app/index.html (de test kijkt of alles bestaat).
   // app/emoji-namen.json (121 KB) hoort er niet bij: Het Kanaal haalt hem na zijn eerste beeld, of de emoji-kiezer
   // als die eerder opengaat (emojikiezer.js laad). De browser bewaart hem een dag (max-age in lib/appserver.js).
   const SCHIL = [
-    'index.html', 'app.css', 'instellingen.js', 'opmaak.js', 'invoer.js', 'blokken.js', 'tempellaag.js', 'acties.js', 'uitslag.js', 'actiescherm.js', 'vandaag.js', 'spelen.js', 'rijk.js', 'ik-tab.js', 'grapjes.js',
+    'index.html', 'app.css', 'instellingen.js', 'opmaak.js', 'invoer.js', 'blokken.js', 'tempellaag.js', 'acties.js', 'uitslag.js', 'uitkomst.js', 'actiescherm.js', 'vandaag.js', 'spelen.js', 'rijk.js', 'ik-tab.js', 'grapjes.js',
     'navigatie.js', 'installeren.js', 'app.js', 'meldingen.js', 'aanmelden.js', 'emojikiezer.js', 'kanaal-invoer.js', 'kanaal.js',
     'manifest.webmanifest', 'icoon-180.png', 'icoon-512.png', 'fonts/DMSerifDisplay-Italic.ttf',
   ];

@@ -229,6 +229,7 @@
     const breed = boven.offsetWidth || innerWidth;
     boven._weg = true;
     volgGeschiedenis();
+    uitFocus(boven);
     onder.inert = false;
     const ms = duur(Math.max(160, DUUR * (1 - van / breed)));
     await Promise.all([
@@ -245,7 +246,7 @@
   function volgRandveeg() {
     let g = null;
     document.addEventListener('pointerdown', (ev) => {
-      if (!ev.isPrimary || ev.button > 0 || ev.clientX > I.randVeeg || $('vellen').childElementCount || $('tempel').hidden) return;
+      if (!ev.isPrimary || ev.button > 0 || ev.clientX > I.randVeeg || openVellen().length || $('tempel').hidden) return;
       const lijst = schermen(tabkeuze.huidig());
       if (lijst.length < 2) return;
       g = { id: ev.pointerId, x0: ev.clientX, y0: ev.clientY, boven: lijst.at(-1), onder: lijst.at(-2), aan: false, dx: 0, v: 0, t: performance.now() };
@@ -294,11 +295,22 @@
   // ── Vellen ──
   // toonVel zet het element onderaan in #vellen en laat het inschuiven; opVeeg() volgt als het lid hem wegveegt of op
   // de laag tikt (de app beslist dan, want een venster van de server moet die het sluiten horen). weg() schuift hem uit.
+  // De laag en body.vel-open volgen de open vellen (zonder die al wegschuiven, openVellen): gaat het laatste weg, dan
+  // vangt de laag vanaf dat moment geen tikken meer (laag--weg) en schuift de Tempel terug; de tabbalk reageert meteen
+  // (F5: na Sluiten hing hij eens seconden lang).
   function zetLaag() {
-    const open = $('vellen').childElementCount > 0;
-    $('laag').hidden = !open;
+    const open = openVellen().length > 0;
+    $('laag').hidden = $('vellen').childElementCount === 0;
+    $('laag').classList.toggle('laag--weg', !open);
     $('laag').style.opacity = '';
     document.body.classList.toggle('vel-open', open);
+  }
+
+  // Een veld met focus (het toetsenbord) dat weggaat, eerst uit focus: een verwijderd veld geeft geen focusout, en
+  // daarop meet volgOnderrand de laag opnieuw (na het toetsenbord landen tikken anders soms lager dan de vinger).
+  function uitFocus(el) {
+    const a = document.activeElement;
+    if (a && a !== document.body && el.contains(a) && typeof a.blur === 'function') a.blur();
   }
 
   function toonVel(el, { opVeeg } = {}) {
@@ -313,15 +325,19 @@
     return el;
   }
 
+  // Het vel gaat meteen uit het spel (inert, niet meer open voor de laag); het element zelf gaat na de animatie weg, en
+  // hoogstens even later als die animatie nooit klaarkomt (een gepauzeerde of afgebroken animatie op iOS): nooit een
+  // vel of laag die blijft hangen.
   async function weg(el) {
     if (!el.isConnected || el._weg) return;
     el._weg = true;
     volgGeschiedenis();
     const van = el.style.transform || 'translateY(0)';
+    uitFocus(el);
     el.inert = true;
-    const laatste = $('vellen').childElementCount === 1;
-    if (laatste) document.body.classList.remove('vel-open');
-    await beweeg(el, van, 'translateY(100%)', duur(300));
+    zetLaag();
+    const ms = duur(300);
+    await Promise.race([beweeg(el, van, 'translateY(100%)', ms), new Promise((ok) => { setTimeout(ok, ms + 250); })]);
     el.remove();
     zetLaag();
     herkijkTypen();
@@ -480,7 +496,7 @@
     volgRandveeg();
     volgTerugknop();
     $('laag').addEventListener('click', () => {
-      const boven = $('vellen').lastElementChild;
+      const boven = openVellen().at(-1);
       if (boven) boven._opVeeg();
     });
   }

@@ -984,7 +984,9 @@
 
   // Wat in localStorage van één lid is. Niet kg_stand (van de Tempel, niet van het lid) en niet kg_poging (een
   // Slack-login die nog loopt; aanmelden.js wist hem zelf).
-  const VAN_HET_LID = ['kg_tab', INSTALLKAART, 'kg_faceid_vraag', 'kg_emoji_recent'];
+  // kg_laatste (de laatste keuze per actie) en kg_uitkomst (de uitkomst in de tegel) zeggen wie u uitdaagde en hoe het
+  // afliep: ook die gaan weg, anders ziet een volgend lid op dit toestel ze.
+  const VAN_HET_LID = ['kg_tab', INSTALLKAART, 'kg_faceid_vraag', 'kg_emoji_recent', 'kg_laatste', 'kg_uitkomst'];
 
   // Na uitloggen, ontkoppelen of een 401: niets van dit lid blijft achter op het toestel.
   function uitgelogd() {

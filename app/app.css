@@ -37,6 +37,7 @@
   --knop-hoofd: linear-gradient(180deg, #f5cc70, #d39a3c);
   --mosterd: #e8b75a;
   --rood: #ef5b43;
+  --rood-zacht: #f2a493; /* verlies in kleine tekst: leesbaar op het donker (een min op Vandaag, "Verloren" onder een tegel) */
   --groen: #8fd18a;
   --soort-strijd: #ef5b43; /* rood */
   --soort-geluk: #8fd18a; /* groen */
@@ -662,6 +663,8 @@ label.rij { cursor: pointer; }
 
 /* ── Vellen: vensters van onderen; alleen het bovenste is te zien ── */
 .laag { position: fixed; z-index: 40; inset: 0; background: var(--laag); transition: opacity .3s; }
+/* Het laatste vel gaat weg (Navigatie.weg): de laag vangt vanaf de eerste frame geen tikken meer, de tabbalk reageert meteen. */
+.laag.laag--weg { opacity: 0; pointer-events: none; }
 .vel {
   position: fixed;
   z-index: 41;
@@ -1511,6 +1514,49 @@ html.typt .naar-onder { bottom: calc(max(6px, var(--toetsenbord, 0px)) + var(--i
 .as-antwoord { display: flex; flex-direction: column; gap: 10px; }
 .as-stil { margin: 0; color: var(--dim); font-size: 15px; text-align: center; }
 
+/* ── Het actievel (Tempel 3, F5): het actiescherm als klein vel van onderen, zo hoog als de inhoud (hoogstens ~88%),
+   boven het toetsenbord; de grote knop blijft onderaan in beeld als de velden scrollen. ── */
+.vel--actie { max-height: min(88%, calc(100% - var(--boven) - 12px - var(--toetsenbord, 0px))); }
+.vel--actie .vel-inhoud { padding-bottom: calc(16px + var(--onder)); }
+.vel--actie .actiescherm { gap: 16px; padding-top: 0; }
+/* bottom: de thuisbalkruimte (--onder, door volgOnderrand gemeten), zodat de knop niet in de strook van iOS zakt. */
+.vel--actie .as-knop { position: sticky; bottom: var(--onder, 0px); z-index: 1; }
+.vel--actie .uitslag { padding-top: 8px; }
+
+/* De onthulling: het spel loopt, de uitslag komt zo. Zonder beweging een rustige regel; met beweging ademt het icoon. */
+.onthulling { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px; min-height: 220px; padding: 20px 0 28px; text-align: center; }
+.onthulling-icoon { font-size: 64px; line-height: 1; }
+.onthulling-zin { margin: 0; font: 400 24px/1.25 var(--sier); color: var(--titel); text-shadow: 0 0 22px rgba(245, 204, 112, .35); }
+
+/* De uitslag na de onthulling: winst met een gouden rand, verlies met een rode; ook stil (zonder beweging) te lezen. */
+.uitslag--onthuld.uitslag--feest { box-shadow: 0 0 0 1px rgba(245, 204, 112, .4), 0 0 36px rgba(245, 204, 112, .25); }
+.uitslag--onthuld.uitslag--somber { box-shadow: 0 0 0 1px rgba(239, 91, 67, .4); }
+/* Geen spel (fluisteren, een klacht, een gunst): een rustige bevestiging, de titel van de actie als kop. */
+.uitslag--rustig .uitslag-kop { font-size: 30px; }
+
+@media (prefers-reduced-motion: no-preference) {
+  .onthulling-icoon { animation: onthul-adem .9s ease-in-out infinite alternate; }
+  .uitslag--onthuld.uitslag--feest { animation: onthul-gloed 1.2s ease-out both; }
+  .uitslag--onthuld.uitslag--somber { animation: onthul-schok .42s ease-in-out both; }
+  @keyframes onthul-adem { from { transform: scale(.9) rotate(-6deg); } to { transform: scale(1.12) rotate(6deg); } }
+  @keyframes onthul-gloed {
+    from { box-shadow: 0 0 0 0 rgba(245, 204, 112, .8), 0 0 0 rgba(245, 204, 112, 0); }
+    to { box-shadow: 0 0 0 1px rgba(245, 204, 112, .4), 0 0 36px rgba(245, 204, 112, .25); }
+  }
+  @keyframes onthul-schok {
+    0%, 100% { transform: none; }
+    20% { transform: translateX(-8px); }
+    40% { transform: translateX(7px); }
+    60% { transform: translateX(-5px); }
+    80% { transform: translateX(3px); }
+  }
+}
+
+/* De uitkomst onder een tegel (uitkomst.js regelHtml): "Gewonnen · +3", "Verloren · −2", "Gedaan". */
+.uk-regel { display: block; margin-top: 4px; color: var(--dim); font-size: 13px; font-weight: 600; line-height: 1.25; font-variant-numeric: tabular-nums; }
+.uk-regel--winst { color: var(--groen); }
+.uk-regel--verlies { color: var(--rood-zacht); }
+
 /* ── Vandaag (vandaag.js, spec §2, richting C): de kop met de Kroket God, Uw beurt als kaarten, de eindbaas, Ook vandaag ── */
 .vandaag { padding: 0 var(--rechts) 0 var(--links); }
 .vandaag:empty { display: none; }
@@ -1585,9 +1631,9 @@ button.vd-kaart:disabled { opacity: .55; }
 .vd-knop { padding: 8px 14px; font-size: 15px; }
 
 /* Hoe u ervoor staat (Tempel 3, F4): de beweging sinds gisteren onder het cijfer, groen omhoog, rood omlaag */
-.vd-beweging { margin-top: 4px; font-size: 11px; font-weight: 700; line-height: 1.2; font-variant-numeric: tabular-nums; }
+.vd-beweging { margin-top: 4px; font-size: 12.5px; font-weight: 700; line-height: 1.2; font-variant-numeric: tabular-nums; }
 .vd-beweging--op { color: var(--groen); }
-.vd-beweging--neer { color: #f2a493; }
+.vd-beweging--neer { color: var(--rood-zacht); }
 
 /* Wat openstaat (Tempel 3, F4, Nachtfrituur): kaarten onder elkaar, de aftelling als gouden pil rechtsboven. Wat binnen
    twee uur valt gloeit; de gloed ademt alleen zonder prefers-reduced-motion, anders staat hij stil. */
@@ -1605,6 +1651,9 @@ button.vd-open:disabled { opacity: .55; }
 .vd-open--komt .vd-afteller, .vd-open--beperking .vd-afteller { background: transparent; color: var(--dim); box-shadow: inset 0 0 0 1px var(--lijn); }
 .vd-open--dringend { border-color: rgba(240, 192, 96, .6); box-shadow: 0 0 22px rgba(245, 204, 112, .24), var(--kaart-glans); }
 .vd-open--dringend .vd-afteller { background: var(--knop-hoofd); color: var(--tint-tekst); box-shadow: var(--goud-gloed); }
+/* Voorbij (F5): de tijd is om, de stand komt zo opnieuw; geen gloed, de knop staat uit. */
+.vd-open--voorbij { border-color: var(--lijn); box-shadow: none; opacity: .6; }
+.vd-open--voorbij .vd-afteller { background: transparent; color: var(--dim); box-shadow: inset 0 0 0 1px var(--lijn); }
 .vd-open-leeg { margin: 0; padding: 4px 0 4px 12px; border-left: 2px solid var(--kaart-rand); color: var(--dim); font-size: 14.5px; font-style: italic; }
 @media (prefers-reduced-motion: no-preference) {
   .vd-open--dringend { animation: vd-gloed 2.4s ease-in-out infinite alternate; }
@@ -1625,7 +1674,7 @@ button.vd-open:disabled { opacity: .55; }
 .eindbaas--razend { border-color: rgba(239, 91, 67, .75); box-shadow: 0 0 36px rgba(239, 91, 67, .35), var(--kaart-glans); }
 .eindbaas-boven { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 .eindbaas-wie { min-width: 0; }
-.eindbaas-label { display: block; color: #f2a493; font-size: 11px; font-weight: 700; letter-spacing: 1.2px; text-transform: uppercase; }
+.eindbaas-label { display: block; color: var(--rood-zacht); font-size: 11px; font-weight: 700; letter-spacing: 1.2px; text-transform: uppercase; }
 .eindbaas-naam { margin: 2px 0 0; font: 400 23px/1.15 var(--sier); color: #ffd7c9; overflow-wrap: anywhere; }
 .eindbaas-razend { display: inline-block; margin-top: 4px; color: #ffb3a3; font-size: 13px; font-weight: 700; }
 .eindbaas-emoji { flex: none; font-size: 46px; line-height: 1; filter: drop-shadow(0 0 14px rgba(239, 91, 67, .6)); }
