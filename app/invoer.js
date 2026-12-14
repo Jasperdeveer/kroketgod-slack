@@ -19,7 +19,8 @@
   'use strict';
 
   const { esc } = Opmaak;
-  const initialen = (naam) => String(naam).trim().split(/\s+/).map((w) => w[0]).join('').slice(0, 2).toUpperCase() || '?';
+  // Per tekenpunt (Array.from), niet per UTF-16-eenheid: een emoji of astrale letter vooraan blijft heel (eindreview M3).
+  const initialen = (naam) => Array.from(String(naam).trim().split(/\s+/).map((w) => Array.from(w)[0] || '').join('')).slice(0, 2).join('').toUpperCase() || '?';
   const lijstVan = (g) => (Array.isArray(g) ? g : (g == null || g === '' ? [] : [g])).map(String);
 
   // Eén stap op de getalkiezer: de ondergrens geldt altijd, de bovengrens alleen als die er is.

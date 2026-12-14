@@ -216,3 +216,4 @@ invoer, zoals een deadline of een stem), en het belletje bovenaan toont wat er o
 wat een lid in Slack ziet of kan doen, ziet of kan het ook in de app, op beide Home-versies (klassiek en Home 2.0).
 Na elke nieuwe functie van de bot controleert `node scripts/rooktest/app-pariteit.js` dat die regel nog klopt, en
 `node scripts/rooktest/app-vangnet.js` meldt een commando of knop zonder scherm; wat er ontbreekt staat in de uitvoer.
+`node scripts/rooktest/app-stand.js` bewaakt dat een geheime rol (het perkament van de Verborgen Hand, de sabotage van de verrader) alleen onder "Ook vandaag" staat en nooit als kaart in Spelen.
