@@ -490,3 +490,20 @@ Huishouding:
 - De spot-emoji blijft op 2.5 Flash. Het testkanaal volgt hetzelfde verloop, gratis en onbeperkt.
 - Op de response_url: wachtbericht, bevestiging, en bij een mislukt publiek bericht het volledige efemere
   antwoord met de M2-herhaling: hoogstens vier, binnen Slacks vijf en de 30 minuten.
+
+## Herziening 8 (14 dec 2026): grote tekst voor op emoji-formaat
+
+Als emoji staat de GIF in Slack op 22 à 32 pt: 44 à 64 px op een retina-scherm. Op een tekening-scène
+stond de tekst in een smalle band of in het tekstvak (een hoofdletter van zo'n 15 % van de hoogte), en aan
+het eind de hele zin op twee of drie regels. Op die maat waren de woorden nauwelijks te lezen en de hele
+zin helemaal niet. De eigenaar koos uit drie proeven "groot + laatste woord":
+
+- Elk woord zo groot als in de handgemaakte stijlen (`WOORD_BREEDTE`, `MAX_KAP`), over de tekening heen:
+  op het tekstvak als de tekening er een heeft, anders tegen de onder- of bovenrand (`tekstplek`, of bij
+  `vrij` de kant weg van de hoofdrol). Altijd helemaal in beeld.
+- De hele zin komt niet meer in beeld. Na de woorden blijft het laatste woord staan terwijl de tekening
+  beweegt (1,2 s), en in de grap en het slot is het laatste woord het onderschrift, zoals bij de gewone
+  scènes. Het tekstvak blijft leeg; de veilige grappen bij een tekstvak (stempel, flits) blijven.
+- Stempel en grapwoorden blijven weg van het onderschrift.
+- Lange woorden (FRITUURMEESTER) vullen de breedte en blijven daardoor kleiner, net als in de handgemaakte
+  stijlen.
