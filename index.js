@@ -170,12 +170,13 @@ const { readJSON, writeJSON } = require('./lib/state.js');
 const { bewaarBericht } = require('./lib/apppostvak.js');
 const { isWeekendAms, getAmsOffsetMs, getMondayOfWeek, secondenTotVrijdagMiddag, volgendeMiddernachtPacific } = require('./lib/tijd.js');
 const { normaliseerOndertekening, splitsVoorBlokken, kiesKlasse, ontschreeuw, isSchreeuwer, roepUit, zonderToegestaanGeschreeuw, herhaaltZich } = require('./lib/tekst.js');
-const { commandoRegister, promptOverzicht, SUGGESTIES: commandoSuggesties } = require('./lib/commandoregister.js');
+const { commandoRegister, promptOverzicht, isAdminCommando, SUGGESTIES: commandoSuggesties } = require('./lib/commandoregister.js');
 const { bouwCommandoMenus, bouwMenuBlocks, bouwCommandoModal, bouwCommandoTekst, leesModalWaarden, heeftVelden } = require('./lib/homecommandos.js');
 const { hpBalk, homeTabel, homeBalken, homeVoortgang, homeVoortgangInline, ladingMeter, METER_MAX, homeKaartKop } = require('./lib/blocks.js');
 const { loadInstellingen, instelling, saveInstellingen, dashboardPatchFout } = require('./lib/instellingen.js');
 const { maakRegister } = require('./lib/appregister.js');
 const { startAppServer, USER_SCOPE: APP_USER_SCOPE, leesBody: leesBegrensd, maakEmojiKaart } = require('./lib/appserver.js');
+const { bouwStand } = require('./lib/appstand.js');
 const { vangtOp } = require('./lib/appclient.js');
 const { maakSchermen } = require('./lib/appschermen.js');
 const appPostvak = require('./lib/apppostvak.js');
@@ -16404,7 +16405,8 @@ async function voerRitueelUit(client, { userId, ritueel, rest, channelId, respon
 // De rooktests (scripts/rooktest/) komen zo bij de regisseur.
 if (process.env.KROKET_ROOKTEST) module.exports = { maakBeeldBytes, herstelKaartbeelden, startStilleMissie, dagSleutel, stadKeuzes, voegToeAanArchief, regieKlok, voerOffer, voerBamischijfAanval, bouwDashboardData, voerDashboardActie, saveInstellingen, casinoOpen, regieTik, bouwRegieStand, voerIngreepUit, UITVOERDERS, regieStaat, bewaarRegie, stemZaak, sluitZaak, mogAutonoomPosten, werkdagenStil, casinoToegangReden, casinoMax, casinoPlafond, boekCasinoUitslag, sluitGeleKaartPoll, startGeleKaartPoll, voerDuel, voerEer, winkelPrijs, prijsRedenen, prijsToelichting, CRON_LABELS, geplandeCronMeta, BINGO_POOL, bouwDossierBlok, voerRitueelUit, raadpleegStaat, bewaarRaadpleeg, bouwAppHomeBlocks, bouwNaslagVenster, kapHomeBlocks, stemTribunaal, vollooiMissie, telActie, getMondayOfWeek, kiesOpdrachten, opdrachtHaalbaar, opdrachtTekst, opdrachtPool, alleOpdrachten, kenAlliantiePuntenBonus, draagBijAanSeizoen, bedelUitkomst, legDagstandVast, OPPERKROKET_ID, bouwAppHome2Blocks, publiceerHome, homeKrijgt2, homeKaart, homeBeelden, zorgVoorKaartbeelden, voerTrekkingUit, rotteKroketTik, rkStaat, rkBewaar, rkSaboteer, rotteKroketDashboard, rotteKroketAfblazen, memeVanDeDag, memeStaat, memeBewaar, memeDashboard, laadNederlandseFeestdagen, isFeestdagOp,
   emojiLijst, vergeetEmojiLijst: () => { _werkruimteEmoji = null; _emojiOnderweg = null; }, emojiGieterijDashboard, slimmeEmoji, emojiHaken: _emojiHaken, gietEmoji, spotEmoji, spotHaken: _spotHaken,
-  app, kanaalOpslag, appRegister, kanaalActies, stand: STAND.stand, backfillArchiefUitSlack, backfillActiviteitUitSlack, magApp, appPush }; // vergeet: een nieuwe schakel.emoji geldt meteen
+  app, kanaalOpslag, appRegister, kanaalActies, stand: STAND.stand, backfillArchiefUitSlack, backfillActiviteitUitSlack, magApp, appPush,
+  appStand, alleCommandos, geheimeCommandos }; // vergeet: een nieuwe schakel.emoji geldt meteen
 
 // Wat het dashboard over het casino laat zien (bouwDashboardData) en kan (/api/casino).
 function casinoDashboardData(naam) {
@@ -20680,6 +20682,94 @@ function weekvijandBlokken(userId, verbannen) {
   return blocks;
 }
 
+// De stand van één lid voor De Tempel 2.0 (GET /app/api/stand): de delen die de Home al gebruikt, veld voor veld
+// omgezet door lib/appstand.js. Geen eigen spellogica: elk veld komt uit een bestaande functie of uit dezelfde
+// regel als in de Home. Geheime rollen (de Verborgen Hand, de verrader) staan er nooit in, ook niet voor het lid zelf:
+// hun kaarten komen alleen uit de eigen Home. Een veld dat nergens uit volgt, blijft weg.
+function appStand(userId) {
+  const members = loadMembers();
+  const verbannen = isVerbannen(userId);
+  // Zoals de Home: een verbannen lid (Home 2.0) en een niet-lid (de klassieke Home) hebben geen beurt.
+  const speelt = !!members[userId] && !verbannen;
+  const knop = (k) => ({ action_id: k.action_id, tekst: k.text?.text ?? '', ...(k.value !== undefined && { value: k.value }) });
+  const d = speelt ? uwBeurtDelen(userId) : { info: [], acties: [], deadlines: [] };
+  const overzicht = speelt ? opdrachtOverzicht(userId) : { dag: [], week: [] };
+  const opdracht = ({ o, klaar, nu }) => ({ tekst: opdrachtTekst(o), nu, doel: o.doel, beloning: o.beloning, klaar });
+
+  // De weekvijand: de getallen die weekvijandDelen als tekst toont, uit dezelfde bron en met dezelfde regels.
+  const w = weekvijandDelen(userId, verbannen);
+  const raid = readJSON('bamischijf.json', {});
+  const vandaagKey = new Intl.DateTimeFormat('nl-NL', { timeZone: 'Europe/Amsterdam' }).format(new Date());
+  const strijder = raid.strijders?.[userId];
+
+  // VANDAAG: de regels uit vandaagBlokken, los, zonder de kop (die laat Home 2.0 ook weg) en zonder het citaatteken.
+  const vandaag = vandaagBlokken(userId)
+    .flatMap((b) => (b.type === 'section' ? [b.text?.text] : b.type === 'context' ? (b.elements || []).map((e) => e.text) : []))
+    .filter(Boolean)
+    .flatMap((t) => t.replace(/^\*VANDAAG\*\n/, '').split('\n'))
+    .map((r) => r.replace(/^> ?/, ''))
+    .filter(Boolean);
+
+  // Het seizoen zoals het wereldbord het toont, alleen als het loopt.
+  const sz = loadSeizoen();
+  const fase = sz?.status === 'actief' ? SEIZOEN_FASES[Math.min(sz.fase, SEIZOEN_WEKEN) - 1] : null;
+  const mijnTitels = new Set(titelsVan(userId).map((t) => t.key));
+  const profeet = readJSON('profeet.json', {});
+
+  // Het register en de help, één regel per eerste woord, in die volgorde (zoals homeCommandoMenus). Bij hetzelfde woord
+  // wint een regel voor iedereen het van een beheerregel. Een regel met de fortuincode valt weg, zoals in de kroketprompts.
+  const perWoord = new Map();
+  const regels = [
+    ...geheimeCommandos(userId).filter((i) => i.cmd).map((i) => ({ cmd: i.cmd, uitleg: i.uitleg, admin: i.admin })),
+    ...alleCommandos().map((c) => ({ cmd: c.gebruik, uitleg: c.verwacht })),
+  ];
+  for (const c of regels) {
+    const gebruik = String(c.cmd).replace(/^\/kroketgod\s*/, '').trim();
+    const woord = gebruik.split(/\s+/)[0].toLowerCase();
+    if (!woord || woord.startsWith('[')) continue;
+    if (FORTUIN_CODE && [gebruik, c.uitleg].some((t) => String(t || '').toLowerCase().includes(FORTUIN_CODE))) continue;
+    const regel = { woord, gebruik, verwacht: c.uitleg || '', admin: isAdminCommando(c) };
+    const eerder = perWoord.get(woord);
+    if (!eerder || (eerder.admin && !regel.admin)) perWoord.set(woord, regel);
+  }
+
+  return bouwStand({
+    userId,
+    members,
+    scores: loadScores(),
+    roem: loadRoem(),
+    rangVan: (roem) => { const [emoji, ...naam] = rangNaam(roem).split(' '); return { emoji, naam: naam.join(' ') }; },
+    volgendeVan: volgendeDrempel,
+    opdrachten: { dag: overzicht.dag.map(opdracht), week: overzicht.week.map(opdracht) },
+    beurt: {
+      acties: d.acties.map(knop),
+      status: d.info,
+      deadlines: d.deadlines.map((x) => ({ tekst: x.tekst, knoppen: x.knoppen.map(knop) })),
+    },
+    vijand: w ? {
+      naam: raid.vijand?.naam || 'De Bamischijf der Duisternis',
+      emoji: raid.vijand?.emoji || '🐉',
+      beeld: homeBeelden().weekvijand || null,
+      hp: Math.max(0, raid.hp),
+      maxHp: raid.maxHp,
+      schade: strijder?.schade || 0,
+      strijders: Object.keys(raid.strijders || {}).length,
+      aanvallenOver: Math.max(0, aanvalsLimiet(raid, vandaagKey) - aanvallenGedaan(strijder, vandaagKey)),
+      knoppen: w.knoppen.map(knop),
+    } : undefined,
+    vandaag,
+    seizoen: fase ? { nummer: sz.nummer, naam: sz.dreiging?.naam, fase: fase.naam, voortgang: (sz.maxHp - sz.hp) / sz.maxHp } : undefined,
+    titels: Object.entries(TITELS).map(([key, t]) => ({ naam: t.naam, emoji: t.icoon, behaald: mijnTitels.has(key) })),
+    rollen: {
+      opperkroket: !!getVoorrechten(userId).decreet, // de rang die `decreet` ontsluit (zie de decreet-handler)
+      beheerder: userId === OPPERKROKET_ID, // de eigenaar: alleen hij ziet de beheerregels
+      profeet: profeet.userId === userId && profeet.weekStart === getMondayOfWeek(), // zoals `zegen`
+      zwarteKorst: draagtZwarteKorst(userId), // zoals `bede`
+    },
+    commandos: [...perWoord.values()],
+  });
+}
+
 function bouwAppHomeBlocks(userId, melding = '', extraBlocks = []) {
   const members = loadMembers();
   const lid = members[userId];
@@ -24551,6 +24641,7 @@ function startIPhoneApp() {
         kanaalId: STAND.kanaalId,
         botUserId: BOT_USER_ID,
         namen: () => Object.fromEntries(Object.entries(loadMembers()).map(([id, m]) => [id, m.bijnaam])),
+        appStand, // De Tempel 2.0: GET /app/api/stand
         emoji: appEmoji,
         // Het kanaal (Taak 8): lezen en schrijven, /kroketgod, de interne routes en de ledenlijst voor @.
         stand: STAND.stand,
