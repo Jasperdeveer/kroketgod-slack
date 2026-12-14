@@ -786,8 +786,12 @@
   const initialen = (naam) => String(naam).trim().split(/\s+/).map((w) => w[0]).join('').slice(0, 2).toUpperCase() || '?';
   const datum = (t) => new Date(t).toLocaleDateString('nl-NL', { day: 'numeric', month: 'long', year: 'numeric' });
 
+  // De inhoud van Instellingen (meldingen, Face ID, uitloggen, sleutels) staat in het scherm dat de rij Instellingen op
+  // de tab Ik duwt (class ik-instellingen); #ik zelf is de tab (ik-tab.js). Is dat scherm er niet, dan valt er niets te tekenen.
+  const instellingenDoos = () => document.querySelector('.ik-instellingen');
   function tekenIk() {
-    const doos = $('ik');
+    const doos = instellingenDoos();
+    if (!doos) return;
     if (!ik) { doos.innerHTML = leeg('Geen verbinding met de Tempel', 'Zodra het vet weer stroomt, staat hier wie u bent.'); return; }
     const naam = ik.naam || 'Gelovige';
     const sleutels = ik.passkeys.length
@@ -811,6 +815,14 @@
       + '<li><button type="button" class="rij rij--knop rij--midden" data-doe="uitloggen">Uitloggen</button></li>'
       + (ontkoppel ? '<li><button type="button" class="rij rij--knop rij--midden rij--gevaar" data-doe="ontkoppel">Ontkoppel Slack</button></li>' : '')
       + '</ul>';
+  }
+
+  function duwInstellingen() {
+    const inhoud = document.createElement('div');
+    inhoud.className = 'ik ik-instellingen';
+    N.duw({ titel: 'Instellingen', inhoud });
+    tekenIk();
+    verversIk();
   }
 
   // Alleen opnieuw tekenen als er iets veranderde: anders verdwijnt de knop onder een vinger die net tikt.
@@ -1031,6 +1043,7 @@
     bel: () => N.openBel(),
     'sleutel-erbij': () => doe(sleutelErbij),
     link: () => doe(maakLink),
+    instellingen: duwInstellingen,
     meldingen: duwMeldingen,
     installeren: duwInstalleren,
     installeer: () => window.Installeren.installeer(),

@@ -1,0 +1,193 @@
+// De Tempel 2.0, Ik (spec §5): uw portret met de roemring naar de volgende rang, drie cijfertegels (punten, positie,
+// roem), uw titels als veegrij (nog niet behaalde gedimd), de rijen "Van u" (de opties van de Home-keuzelijsten
+// home_menu_status en home_menu_commandos, plus de ACTIES met tab 'ik') en de rij Instellingen, die het bestaande Ik-scherm
+// (meldingen, Face ID, uitloggen, in app.js) erin duwt. De sectie Beheer (ACTIES met tab 'ik' en sectie 'beheer') staat er
+// alleen voor de beheerder; staat er nog niets in, dan een rustige regel. Een Home-optie opent het venster van de bot in
+// één tik (Actiescherm.stuurHomeKeuze); een actie met definitie opent het actiescherm.
+// Het pure deel (ringBoog, ikHtml) draait ook in Node (lib/appiktab.test.js).
+// Beveiliging: alle tekst en elk attribuut door esc(); geen style= in de HTML (de ring zet de lengte als SVG-attribuut).
+// Laadt na opmaak.js en acties.js; Tempel en Actiescherm pas bij gebruik.
+(function (root, fabriek) {
+  'use strict';
+  const node = typeof module === 'object' && module.exports;
+  const api = node ? fabriek(require('./opmaak.js'), require('./acties.js')) : fabriek(root.Opmaak, root.Acties);
+  if (node) module.exports = api;
+  else root.IkTab = api;
+}(typeof self !== 'undefined' ? self : this, function (Opmaak, Acties) {
+  'use strict';
+
+  const { esc } = Opmaak;
+  const lijst = (l) => (Array.isArray(l) ? l.filter((x) => x != null) : []);
+  const getal = (n) => (Number.isFinite(Number(n)) ? Number(n) : 0);
+  const initialen = (naam) => String(naam == null ? '' : naam).trim().split(/\s+/).map((w) => Array.from(w)[0] || '').join('').slice(0, 2).toUpperCase() || '?';
+
+  const MENU_STATUS = 'home_menu_status';
+  const MENU_COMMANDOS = 'home_menu_commandos';
+  const OMTREK = 2 * Math.PI * 16.5; // de ring heeft straal 16,5 in een kader van 36
+
+  // Een teken vooraan (🏺 Relikwieën) wordt het beeld van de rij (zoals in rijk.js en spelen.js).
+  const TEKEN = /^((?:\p{Extended_Pictographic}|\p{Regional_Indicator})(?:️|‍|\p{Emoji_Modifier}|\p{Extended_Pictographic}|\p{Regional_Indicator})*)\s*/u;
+  function splitTeken(tekst) {
+    const m = TEKEN.exec(tekst);
+    return m && m[0].length < tekst.length ? { teken: m[1], rest: tekst.slice(m[0].length) } : { teken: '', rest: tekst };
+  }
+
+  // De boog van de roemring: roem tegenover roem + nog (volgende.nog). Zonder volgende rang is hij vol; ook als er niets
+  // meer te halen valt (nog 0).
+  function ringBoog(roem, volgende) {
+    const nog = volgende && Number.isFinite(Number(volgende.nog)) ? Math.max(0, Number(volgende.nog)) : null;
+    if (nog == null) return { gevuld: 1, totaal: 1 };
+    const r = Math.max(0, getal(roem));
+    const totaal = r + nog;
+    return totaal > 0 ? { gevuld: r, totaal } : { gevuld: 1, totaal: 1 };
+  }
+
+  // Een zichtbaar() dat gooit (bijv. stand.rollen ontbreekt) verbergt de rij.
+  const zichtbaar = (d, stand) => { try { return typeof d.zichtbaar !== 'function' || !!d.zichtbaar(stand); } catch (e) { return false; } };
+
+  const rijHtml = (attrs, icoon, titel, sub = '') => `<li><button type="button" class="ik-rij" ${attrs}>`
+    + `<span class="ik-rij-icoon" aria-hidden="true">${esc(icoon)}</span>`
+    + `<span class="ik-rij-tx"><span class="ik-rij-titel">${esc(titel)}</span>${sub ? `<small>${esc(sub)}</small>` : ''}</span>`
+    + '<span class="ik-pijl" aria-hidden="true">›</span></button></li>';
+
+  function portretHtml(ik) {
+    const boog = ringBoog(ik.roem, ik.volgende);
+    const lengte = Math.round((boog.gevuld / boog.totaal) * OMTREK * 10) / 10;
+    const v = ik.volgende && Number.isFinite(Number(ik.volgende.nog)) ? ik.volgende : null;
+    const naam = String(ik.naam || '');
+    const rang = ik.rang ? `${ik.emoji ? `${ik.emoji} ` : ''}${ik.rang}` : '';
+    const stap = v ? `nog ${getal(v.nog)} roem${v.kort ? ` tot ${v.kort}` : ''}` : 'Hoogste rang bereikt';
+    return '<section class="ik-kop" aria-label="Uw portret">'
+      + '<div class="ik-ringdoos">'
+      + '<svg class="ik-ring" width="110" height="110" viewBox="0 0 36 36" aria-hidden="true" focusable="false">'
+      + '<defs><linearGradient id="ik-goudring" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#f6d27a"/><stop offset="1" stop-color="#c98a2c"/></linearGradient></defs>'
+      + '<circle class="ik-ring-spoor" cx="18" cy="18" r="16.5" fill="none" stroke-width="1.6"/>'
+      + `<circle class="ik-ring-boog" cx="18" cy="18" r="16.5" fill="none" stroke="url(#ik-goudring)" stroke-width="1.6" stroke-linecap="round" stroke-dasharray="${lengte} ${Math.round(OMTREK * 10) / 10}"/>`
+      + `</svg><span class="ik-av" aria-hidden="true">${esc(initialen(naam))}</span></div>`
+      + `<h2 class="ik-naam">${esc(naam)}</h2>`
+      + `<p class="ik-rang">${rang ? `${esc(rang)} · ` : ''}${esc(stap)}</p></section>`;
+  }
+
+  function tegelsHtml(ik) {
+    const pos = ik.positie != null && Number.isFinite(Number(ik.positie)) ? `${getal(ik.positie)}e` : '–';
+    const tegel = (waarde, label, sub) => `<li class="ik-tegel"><b>${esc(waarde)}</b><small>${esc(label)}</small>${sub ? `<small class="ik-tegel-sub">${esc(sub)}</small>` : ''}</li>`;
+    return '<ul class="ik-tegels" aria-label="Uw cijfers">'
+      + tegel(getal(ik.punten), 'punten')
+      + tegel(pos, ik.van != null ? `van ${getal(ik.van)}` : 'positie')
+      + tegel(getal(ik.roem), 'roem', ik.volgende && ik.volgende.kort ? `→ ${ik.volgende.kort}` : '')
+      + '</ul>';
+  }
+
+  function titelsHtml(stand) {
+    const titels = lijst(stand.titels).filter((t) => t && typeof t === 'object');
+    if (!titels.length) return '';
+    const aan = titels.filter((t) => t.behaald);
+    const uit = titels.filter((t) => !t.behaald);
+    const kaart = (t) => `<li class="ik-titel${t.behaald ? '' : ' ik-titel--dicht'}">`
+      + `<span class="ik-titel-em" aria-hidden="true">${esc(t.emoji || '🏅')}</span><span class="ik-titel-naam">${esc(t.naam)}</span>`
+      + `<small>${t.behaald ? 'behaald' : 'nog niet'}</small></li>`;
+    return '<section class="ik-sectie" aria-label="Uw titels">'
+      + `<h2 class="tl-kop">Titels <span class="ik-aantal">${aan.length} van ${titels.length}</span></h2>`
+      + `<ul class="ik-titels" tabindex="0" aria-label="Titels, veeg opzij">${[...aan, ...uit].map(kaart).join('')}</ul></section>`;
+  }
+
+  // ikHtml(stand, homeBlokken, { acties }): homeBlokken (Tempel.homeBlokken) levert de rijen uit de Home-keuzelijsten;
+  // zonder Home vallen die weg (de rest staat er dan wel).
+  function ikHtml(stand, homeBlokken, opties) {
+    if (!stand || typeof stand !== 'object' || !stand.ik || typeof stand.ik !== 'object') return '';
+    const acties = (opties && opties.acties) || Acties.ACTIES;
+    const home = Array.isArray(homeBlokken) ? homeBlokken : [];
+    let html = portretHtml(stand.ik) + tegelsHtml(stand.ik) + titelsHtml(stand);
+
+    const eigen = [];
+    for (const [menu, standaard] of [[MENU_STATUS, '📖'], [MENU_COMMANDOS, '⌨️']]) {
+      for (const o of Acties.menuOpties(home, menu)) {
+        const { teken, rest } = splitTeken(o.tekst);
+        eigen.push(rijHtml(`data-ik-menu="${esc(menu)}" data-ik-keuze="${esc(o.value)}"`, teken || standaard, rest || o.tekst));
+      }
+    }
+    const defs = acties.filter((d) => d && d.tab === 'ik' && d.sectie !== 'beheer' && zichtbaar(d, stand));
+    for (const d of defs) eigen.push(rijHtml(`data-ik-open="${esc(d.id)}"`, d.icoon || '🔧', d.titel || d.id));
+    eigen.push(rijHtml('data-doe="instellingen"', '⚙️', 'Instellingen', 'meldingen · Face ID · uitloggen'));
+    html += `<section class="ik-sectie" aria-label="Van u"><h2 class="tl-kop">Van u</h2><ul class="ik-rijen kaart">${eigen.join('')}</ul></section>`;
+
+    // Beheer: alleen voor de beheerder (de eigenaar), niet voor wie de Opperkroket is (dat is een rang-recht).
+    if (stand.rollen && stand.rollen.beheerder) {
+      const beheer = acties.filter((d) => d && d.tab === 'ik' && d.sectie === 'beheer' && zichtbaar(d, stand));
+      html += '<section class="ik-sectie" aria-label="Beheer"><h2 class="tl-kop">Beheer</h2>'
+        + (beheer.length
+          ? `<ul class="ik-rijen kaart">${beheer.map((d) => rijHtml(`data-ik-open="${esc(d.id)}"`, d.icoon || '🛠️', d.titel || d.id)).join('')}</ul>`
+          : '<p class="ik-leeg">Nog niets te beheren.</p>')
+        + '</section>';
+    }
+    return html;
+  }
+
+  const api = { ringBoog, ikHtml };
+  if (typeof document === 'undefined') return api;
+
+  // ── In de browser: tekenen bij een nieuwe stand of Home, en de tikken ──
+  const $ = (id) => document.getElementById(id);
+  let vorige = '';
+  let vinger = false; // een vinger op de titels: dan niet onder hem weg tekenen
+  let later = false;
+
+  const FOCUS = '[data-ik-open], [data-ik-keuze], [data-doe="instellingen"]';
+  function focusKiezer(f) {
+    const d = f.dataset;
+    const q = (s) => CSS.escape(s);
+    if (d.ikOpen != null) return `[data-ik-open="${q(d.ikOpen)}"]`;
+    if (d.ikKeuze != null) return `[data-ik-menu="${q(d.ikMenu || '')}"][data-ik-keuze="${q(d.ikKeuze)}"]`;
+    if (d.doe === 'instellingen') return '[data-doe="instellingen"]';
+    return null;
+  }
+
+  function teken() {
+    const el = $('ik');
+    const T = window.Tempel;
+    if (!el || !T || !T.stand) return;
+    if (vinger) { later = true; return; }
+    const html = ikHtml(T.stand, T.homeBlokken);
+    if (html === vorige) return;
+    const rol = el.closest('.rol');
+    const boven = rol ? rol.scrollTop : 0;
+    const opzij = [...el.querySelectorAll('.ik-titels')].map((c) => c.scrollLeft);
+    const f = document.activeElement && el.contains(document.activeElement) && document.activeElement.matches(FOCUS) ? document.activeElement : null;
+    const focus = f ? focusKiezer(f) : null;
+    el.innerHTML = html;
+    vorige = html;
+    el.querySelectorAll('.ik-titels').forEach((c, i) => { if (opzij[i]) c.scrollLeft = opzij[i]; });
+    if (rol && rol.scrollTop !== boven) rol.scrollTop = boven;
+    if (focus) { const n = el.querySelector(focus); if (n) n.focus({ preventScroll: true }); }
+  }
+
+  document.addEventListener('click', (ev) => {
+    const t = ev.target.closest('#ik [data-ik-open], #ik [data-ik-keuze]');
+    if (!t || t.disabled) return;
+    if (t.dataset.ikOpen) { window.Actiescherm.open(t.dataset.ikOpen, {}); return; }
+    const ik = window.Tempel.stand && window.Tempel.stand.ik;
+    window.Actiescherm.stuurHomeKeuze(t.dataset.ikMenu, t.dataset.ikKeuze, { vorigePunten: ik ? ik.punten : undefined, terugNaar: 'Ik' });
+  });
+  const opRij = (ev) => !!(ev.target && ev.target.closest && ev.target.closest('#ik .ik-titels'));
+  document.addEventListener('touchstart', (ev) => { if (opRij(ev)) vinger = true; }, { passive: true });
+  const los = () => {
+    if (!vinger) return;
+    vinger = false;
+    if (later) { later = false; setTimeout(teken, 350); } // even wachten tot hij uitgegleden is
+  };
+  document.addEventListener('touchend', los, { passive: true });
+  document.addEventListener('touchcancel', los, { passive: true });
+
+  const bijNieuws = () => { if (!(window.Tempel && window.Tempel.verversing)) teken(); };
+  document.addEventListener('tempel:stand', bijNieuws);
+  document.addEventListener('tempel:home', bijNieuws);
+  document.addEventListener('tempel:ververst', teken);
+  document.addEventListener('tempel:uit', () => {
+    vorige = '';
+    vinger = false;
+    later = false;
+    if ($('ik')) $('ik').innerHTML = '';
+  });
+
+  return { ...api, teken };
+}));

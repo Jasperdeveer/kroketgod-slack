@@ -1630,3 +1630,64 @@ button.vd-kaart:disabled { opacity: .55; }
 @media (prefers-reduced-motion: reduce) {
   .rj-actie { transition: none; }
 }
+
+/* ── Ik (app/ik-tab.js): portret met roemring, tegels, titels, rijen ── */
+.ik-tab > .ik-sectie { margin-bottom: 22px; }
+.ik-tab > .ik-sectie > .tl-kop { margin-bottom: 10px; }
+.ik-aantal { margin-left: auto; color: var(--goud); font-family: inherit; font-size: 13px; font-weight: 600; line-height: 1; letter-spacing: 0; }
+.ik-kop { display: flex; flex-direction: column; align-items: center; margin-bottom: 14px; text-align: center; }
+.ik-ringdoos { position: relative; width: 110px; height: 110px; }
+.ik-ring { display: block; transform: rotate(-90deg); }
+.ik-ring-spoor { stroke: rgba(232, 183, 90, .15); }
+.ik-av {
+  position: absolute; inset: 9px; display: grid; place-items: center; border-radius: 50%; color: #fff; font: 400 34px/1 var(--sier);
+  text-shadow: 0 1px 2px rgba(0, 0, 0, .5); background: radial-gradient(circle at 35% 30%, #f6c66c, #b9701f 70%);
+  box-shadow: inset 0 0 0 1px rgba(255, 220, 150, .35), var(--goud-gloed);
+}
+.ik-naam { margin: 8px 0 0; font: 400 28px/1.15 var(--sier); color: var(--titel); text-shadow: 0 0 18px rgba(240, 192, 96, .3); overflow-wrap: anywhere; }
+.ik-rang { margin: 2px 0 0; color: var(--dim); font-size: 14px; }
+.ik-tegels { display: flex; gap: 8px; margin: 0 0 22px; padding: 0; list-style: none; }
+.ik-tegel {
+  display: flex; flex: 1 1 0; flex-direction: column; align-items: center; min-width: 0; padding: 10px 4px; border-radius: 14px;
+  background: rgba(8, 5, 3, .45); border: 1px solid var(--lijn); text-align: center;
+}
+.ik-tegel b { font: 400 22px/1.1 var(--sier); color: var(--goud-licht); }
+.ik-tegel small { color: var(--dim); font-size: 12px; }
+.ik-tegel-sub { color: var(--goud); overflow-wrap: anywhere; }
+.ik-titels {
+  display: flex; gap: 10px; margin: 0 calc(-1 * var(--rechts)) 0 calc(-1 * var(--links)); padding: 2px var(--rechts) 6px var(--links);
+  overflow-x: auto; list-style: none; scroll-snap-type: x mandatory; scroll-padding: 0 var(--links); scrollbar-width: none; touch-action: pan-x pan-y;
+}
+.ik-titels::-webkit-scrollbar { display: none; }
+.ik-titels:focus-visible { outline: 2px solid var(--goud-licht); outline-offset: 2px; }
+.ik-titel {
+  display: flex; flex: 0 0 112px; flex-direction: column; align-items: flex-start; gap: 4px; min-height: 96px; padding: 12px; scroll-snap-align: start;
+  border: 1px solid var(--kaart-rand); border-top: 3px solid var(--goud); border-radius: 16px; background: var(--kaart); box-shadow: var(--kaart-glans);
+}
+.ik-titel-em { font-size: 28px; line-height: 1; }
+.ik-titel-naam { font-weight: 700; overflow-wrap: anywhere; }
+.ik-titel small { margin-top: auto; color: var(--dim); font-size: 12px; }
+.ik-titel--dicht { border-top-color: var(--dim); background: rgba(26, 18, 8, .6); box-shadow: none; }
+.ik-titel--dicht .ik-titel-em { filter: grayscale(1); opacity: .5; }
+.ik-titel--dicht .ik-titel-naam { color: var(--dim); }
+.ik-rijen { margin: 0; padding: 0; list-style: none; overflow: hidden; }
+.ik-rijen > li + li { border-top: 1px solid var(--lijn); }
+.ik-rij {
+  display: flex; align-items: center; gap: 12px; width: 100%; min-height: 52px; padding: 8px 14px; border: 0; background: none;
+  color: var(--tekst); font: inherit; text-align: left; cursor: pointer; transition: background .14s;
+}
+.ik-rij:active { background: var(--goud-zacht); }
+.ik-rij:focus-visible { outline: 2px solid var(--goud-licht); outline-offset: -2px; }
+.ik-rij-icoon { width: 28px; font-size: 22px; line-height: 1; text-align: center; flex: none; }
+.ik-rij-tx { display: flex; flex: 1; flex-direction: column; min-width: 0; }
+.ik-rij-titel { font-weight: 600; overflow-wrap: anywhere; }
+.ik-rij-tx small { color: var(--dim); font-size: 12.5px; }
+.ik-pijl { color: var(--dim); font-size: 22px; }
+.ik-leeg { margin: 0; color: var(--dim); font-size: 14px; }
+@media (prefers-reduced-motion: no-preference) {
+  @keyframes ik-ring-in { from { stroke-dashoffset: 104; } to { stroke-dashoffset: 0; } }
+  .ik-ring-boog { animation: ik-ring-in .9s var(--veer) both; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .ik-rij { transition: none; }
+}
