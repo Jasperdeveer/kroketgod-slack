@@ -1233,9 +1233,11 @@
     if ('serviceWorker' in navigator && !I.server) navigator.serviceWorker.register(I.serviceWorker, { scope: './' }).catch(() => {});
     N.init({ opTab: bijTab, opBel: openBel });
     $('home').dataset.grap = grap('laden');
-    // Spelen, Het Rijk en Ik komen helemaal uit de stand: tot die er is een grapje (app.css, :empty), elk een ander.
-    let standGrap = null;
-    for (const id of ['spelen', 'rijk', 'ik']) $(id).dataset.grap = standGrap = grap('stand-laden', standGrap);
+    // Spelen, Het Rijk en Ik komen helemaal uit de stand: tot die er is een grapje (app.css, :empty), elk een ander (drie
+    // op een rij, vanaf een willekeurige plek in de lijst).
+    const standGrap = window.Grapjes ? window.Grapjes.GRAPJES['stand-laden'] : [];
+    const vanaf = Math.floor(Math.random() * standGrap.length);
+    ['spelen', 'rijk', 'ik'].forEach((id, i) => { $(id).dataset.grap = standGrap.length ? standGrap[(vanaf + i) % standGrap.length] : ''; });
     // Trekken om te verversen: de Home en de stand (en op Ik ook wie u bent). Het Kanaal ververst zichzelf.
     for (const tab of ['vandaag', 'spelen', 'rijk', 'ik']) {
       const ververs = tab === 'ik' ? () => Promise.all([verversAlles(), verversIk()]) : verversAlles;

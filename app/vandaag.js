@@ -241,12 +241,18 @@
   let vinger = false; // een vinger op de carrousel: dan niet onder hem weg tekenen
   let later = false;
   let opkomstSinds = 0; // de eerste tekening: daar begint de binnenkomst (app.css, .opkomst en kaart-veer)
+  // Zolang de eindbaas schudt, wacht een nieuwe tekening: het antwoord op de aanval (een nieuwe Home, de stand) komt
+  // vaak binnen een halve seconde en zou de beweging anders afbreken.
+  let schudTot = 0;
+  let naSchud = null;
 
   function teken() {
     const el = $('vandaag');
     const T = window.Tempel;
     if (!el || !T || !T.stand) return;
     if (vinger) { later = true; return; }
+    const wachten = schudTot - Date.now();
+    if (wachten > 0) { clearTimeout(naSchud); naSchud = setTimeout(teken, wachten); return; }
     const L = window.Tempellaag;
     const ctx = T.ctx || {};
     const blok = (bl) => (bl.length && L ? L.tempelNaarHtml(bl, { ...ctx, schermId: 'home', home: true }) : '');
@@ -283,11 +289,13 @@
     }
   }
 
-  // De eindbaas schudt bij een aanval (app.css: alleen zonder prefers-reduced-motion).
+  // De eindbaas schudt bij een aanval (app.css: alleen zonder prefers-reduced-motion; dan wacht er ook niets).
   function schud(baas) {
+    if (window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
     baas.classList.remove('eindbaas--schud');
     void baas.offsetWidth;
     baas.classList.add('eindbaas--schud');
+    schudTot = Date.now() + 550; // de animatie duurt 0,5 s
     setTimeout(() => baas.classList.remove('eindbaas--schud'), 700);
   }
 
@@ -333,6 +341,8 @@
     vorige = '';
     vinger = false;
     later = false;
+    schudTot = 0;
+    clearTimeout(naSchud);
     if ($('vandaag')) {
       $('vandaag').innerHTML = '';
       $('vandaag').classList.remove('opkomst');
