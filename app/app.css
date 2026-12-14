@@ -1323,9 +1323,9 @@ span.reactie { cursor: default; }
 .inv-lid[aria-pressed="true"] .inv-naam { color: var(--goud-licht); font-weight: 700; }
 .inv-meer .inv-lid[aria-pressed="true"]::after { content: '\2713'; position: absolute; top: 4px; right: 8px; width: 18px; height: 18px; border-radius: 50%; background: var(--knop-hoofd); color: var(--tint-tekst); font: 800 11px/18px sans-serif; text-align: center; }
 /* veegkaarten: scroll-snap doet het vegen */
-.inv-kaarten { display: flex; gap: 12px; overflow-x: auto; scroll-snap-type: x mandatory; padding: 6px 12%; -webkit-overflow-scrolling: touch; scrollbar-width: none; }
+.inv-kaarten { display: flex; gap: 12px; overflow-x: auto; scroll-snap-type: x mandatory; scroll-padding: 0 var(--links); margin: 0 calc(-1 * var(--rechts)) 0 calc(-1 * var(--links)); padding: 6px var(--rechts) 6px var(--links); -webkit-overflow-scrolling: touch; scrollbar-width: none; }
 .inv-kaarten::-webkit-scrollbar { display: none; }
-.inv-lidkaart { flex: 0 0 76%; scroll-snap-align: center; display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 18px 12px; border-radius: var(--r); border: 1px solid var(--kaart-rand); background: var(--kaart); box-shadow: var(--kaart-glans); }
+.inv-lidkaart { flex: 0 0 76%; scroll-snap-align: start; display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 18px 12px; border-radius: var(--r); border: 1px solid var(--kaart-rand); background: var(--kaart); box-shadow: var(--kaart-glans); }
 .inv-lidkaart .inv-av { width: 72px; height: 72px; font-size: 26px; }
 .inv-lidkaart .inv-naam { font: 400 24px 'Tempel', serif; color: var(--titel); }
 .inv-lidkaart[aria-pressed="true"] { border-color: var(--goud-licht); box-shadow: 0 0 0 2px var(--goud-licht), var(--goud-gloed); }
@@ -1723,7 +1723,7 @@ button.vd-kaart:disabled { opacity: .55; }
   border: 1px solid var(--kaart-rand); border-top: 3px solid var(--goud); border-radius: 16px; background: var(--kaart); box-shadow: var(--kaart-glans);
 }
 .ik-titel-em { font-size: 28px; line-height: 1; }
-.ik-titel-naam { font-weight: 700; overflow-wrap: anywhere; }
+.ik-titel-naam { font-weight: 700; overflow-wrap: break-word; -webkit-hyphens: auto; hyphens: auto; font-size: 15px; line-height: 1.2; }
 .ik-titel small { margin-top: auto; color: var(--dim); font-size: 12px; }
 .ik-titel--dicht { border-top-color: var(--dim); background: rgba(26, 18, 8, .6); box-shadow: none; }
 .ik-titel--dicht .ik-titel-em { filter: grayscale(1); opacity: .5; }

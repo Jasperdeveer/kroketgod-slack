@@ -108,6 +108,13 @@
 
   const knopAttrs = (k) => ` data-vd-actie="${esc(k.action_id)}"${k.value != null ? ` data-vd-value="${esc(k.value)}"` : ''}`;
 
+  // De emoji van de weekvijand: een teken blijft staan, een :naam: wordt teken of plaatje uit de kluis, nooit rauwe tekst.
+  function eindbaasEmoji(e, ctx) {
+    const m = typeof e === 'string' ? /^:([^:\s]+(?:::skin-tone-[2-6])?):$/.exec(e) : null;
+    if (!m) return esc(e || '🐉');
+    return Opmaak.emojiHtml(m[1], ctx || {}) || '🐉';
+  }
+
   function vandaagHtml(stand, opties = {}) {
     if (!stand || typeof stand !== 'object') return '';
     const o = opties || {};
@@ -210,7 +217,7 @@
         + '<div class="eindbaas-boven"><div class="eindbaas-wie"><span class="eindbaas-label">Weekvijand</span>'
         + `<h2 class="eindbaas-naam">${esc(v.naam || '')}</h2>`
         + (v.razend ? '<span class="eindbaas-razend">😡 razend</span>' : '') + '</div>'
-        + (beeld ? `<img class="eindbaas-beeld" src="${esc(beeld)}" alt="">` : `<span class="eindbaas-emoji" aria-hidden="true">${esc(v.emoji || '🐉')}</span>`)
+        + (beeld ? `<img class="eindbaas-beeld" src="${esc(beeld)}" alt="">` : `<span class="eindbaas-emoji" aria-hidden="true">${eindbaasEmoji(v.emoji, o.ctx)}</span>`)
         + '</div>'
         + `<progress class="eindbaas-balk" value="${Math.min(hp, max)}" max="${max}" aria-label="${esc(`Levenspunten van ${v.naam || 'de weekvijand'}`)}">${hp}/${max}</progress>`
         + `<p class="eindbaas-cijfers"><span><b>${hp}</b> / ${max} HP</span><span>${strijders} ${meervoud(strijders, 'strijder', 'strijders')}</span></p>`
