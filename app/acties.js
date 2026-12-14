@@ -22,6 +22,7 @@
   const lijstVan = (w) => (Array.isArray(w) ? w : w == null || w === '' ? [] : [w]);
 
   ACTIES.push(
+    // Slack-grens: de parser van de bot splitst namen op " en ", "," en " voor " (index.js:7554 en 7573); een bijnaam met zo'n stuk gaat dus ook in Slack mis.
     // eer: index.js:7548. Eerst de reden na het eerste " voor " (verplicht), dan de namen gesplitst op " en " of ",".
     // De Home-knop open_eer (modal_eer) roept voerEer aan met dezelfde invoer.
     {
@@ -68,21 +69,25 @@
       id: 'frituur', titel: 'Frituur-visioen', icoon: '🔮', tab: 'vandaag', knop: 'Laat het fritueren',
       sleutels: ['cmd:frituur', 'knop:open_visioen'],
       velden: [
-        { naam: 'soort', soort: 'keuze', label: 'Wat wilt u zien?', optioneel: true, opties: [
-          { waarde: 'wens', tekst: 'Een eigen wens' }, { waarde: 'portret', tekst: 'Een staatsieportret' }] },
+        { naam: 'soort', soort: 'keuze', label: 'Wat wilt u zien?', waarde: 'gewoon', opties: [
+          { waarde: 'gewoon', tekst: 'Verras mij' }, { waarde: 'wens', tekst: 'Een eigen wens' }, { waarde: 'portret', tekst: 'Een staatsieportret' }] },
         { naam: 'wens', soort: 'tekst', label: 'Wat moet de Kroket God tonen?', optioneel: true, max: 300,
-          hint: 'De almachtige Kroket God op zijn troon. Leeg laten mag.' },
+          hint: 'Alleen bij "Een eigen wens", bijvoorbeeld de almachtige Kroket God op zijn troon.' },
         { naam: 'lid', soort: 'lid', label: 'Een portret van wie?', optioneel: true, metZelf: true },
         { naam: 'stijl', soort: 'tekst', label: 'Stijl', optioneel: true, max: 40,
           hint: 'Bijvoorbeeld tarot, ukiyo-e of risograph. Leeg laten: de Raad kiest.' },
       ],
       naar(w, ctx) {
         const pijp = (t) => eenRegel(t).replace(/\|/g, '/'); // een | in de wens zou als stijlscheiding gelezen worden
-        let onderwerp;
+        // soort bepaalt alles: een lid of wens die bij een andere soort hoort, wordt genegeerd, en wat de soort nodig heeft is verplicht.
+        let onderwerp = '';
         if (w.soort === 'portret') {
           if (!w.lid) throw new Error('lid');
           onderwerp = `portret van ${ctx.naam(w.lid)}`;
-        } else onderwerp = pijp(w.wens);
+        } else if (w.soort === 'wens') {
+          onderwerp = pijp(w.wens);
+          if (!onderwerp) throw new Error('wens');
+        } else if (w.soort !== 'gewoon') throw new Error('soort');
         const stijl = pijp(w.stijl);
         return { commando: ['frituur', stijl ? `${onderwerp ? `${onderwerp} ` : ''}| ${stijl}` : onderwerp].filter(Boolean).join(' ') };
       },

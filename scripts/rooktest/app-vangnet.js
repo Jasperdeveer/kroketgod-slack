@@ -96,7 +96,7 @@ harnas(async (h) => {
       ['raadpleeg', 'UC', { ritueel: 'orakel', rest: 'wordt het wat' }, 'raadpleeg orakel wordt het wat'],
       ['raadpleeg', 'UD', { ritueel: 'canoniseer', rest: 'Mr. Kroketinho' }, 'raadpleeg canoniseer Mr. Kroketinho'],
       ['frituur', 'UA', { soort: 'portret', lid: 'UB', stijl: 'tarot' }, 'frituur portret van Mr. Kroketinho | tarot', /kent geen volgeling/],
-      ['frituur', 'UE', { wens: 'een kroket op een troon' }, 'frituur een kroket op een troon'],
+      ['frituur', 'UE', { soort: 'wens', wens: 'een kroket op een troon' }, 'frituur een kroket op een troon'],
       ['gunnen', 'UA', { lid: 'UC' }, 'gun Te Lang Gefrituurde Kroket', /kent geen volgeling/],
       ['opdrachten', 'UA', {}, 'opdrachten'],
       ['verhoor', 'UA', {}, 'verhoor'],

@@ -51,7 +51,7 @@
       const waarde = Invoer.stap([v, veld.waarde, grenzen.min].find((x) => x != null), 0, grenzen);
       invoer = Invoer.getalKiezer({ naam, label, waarde, min: grenzen.min, max: grenzen.max, uitleg: veld.uitleg });
     } else if (veld.soort === 'keuze') {
-      invoer = Invoer.keuzeKnoppen(veld.opties, { naam, gekozen: v == null ? '' : v, label });
+      invoer = Invoer.keuzeKnoppen(veld.opties, { naam, gekozen: [v, veld.waarde].find((x) => x != null) ?? '', label }); // waarde: de vooraf gekozen optie
     } else if (veld.soort === 'tekst') {
       invoer = Invoer.tekstVak({ naam, hint: veld.hint, max: veld.max, label });
     }
