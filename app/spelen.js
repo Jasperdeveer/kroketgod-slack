@@ -2,7 +2,8 @@
 // anders het casino, anders het eerste gevecht), daaronder veegrijen met kaarten per sectie (Strijd, Geluk, Handel) in de
 // volgorde van ACTIES, en de rij Overig: elke functie van de bot zonder eigen scherm (het vangnet dat app en Slack gelijk
 // houdt, acties.js overig()). Elke kaart toont de statusregel van de bot, anders "klaar" of "—".
-// Een kaart met een definitie opent het actiescherm. Een Overig-kaart: een commando krijgt een scherm met één tekstvak
+// Daartussen "Naslag": de opties van de keuzelijst home_menu_spel als rijen (zoals in rijk.js); een tik opent het venster van de
+// bot in één tik (Actiescherm.stuurHomeKeuze). Een kaart met een definitie opent het actiescherm. Een Overig-kaart: een commando krijgt een scherm met één tekstvak
 // (gebruik en verwacht als hint) dat als /kroketgod <naam> <tekst> gaat (Actiescherm.openDef); een Home-knop gaat zoals
 // Slack hem stuurt (stuurHomeActie); een keuzelijst toont het blok uit de Home via de bloklaag.
 // Het pure deel (uitgelicht, statusVan, overigKaart, spelenHtml) draait ook in Node (lib/appspelen.test.js).
@@ -20,6 +21,7 @@
   const { esc } = Opmaak;
 
   const SECTIES = [['strijd', 'Strijd'], ['geluk', 'Geluk'], ['handel', 'Handel']];
+  const MENU_SPEL = 'home_menu_spel'; // 🎮 Spellen (index.js MENU_VENSTERS)
   const OVERIG_ZICHTBAAR = 12;
   const lijst = (l) => (Array.isArray(l) ? l.filter((x) => x != null) : []);
   const platTekst = (t) => (t && typeof t === 'object' ? String(t.text || '') : String(t == null ? '' : t));
@@ -66,8 +68,10 @@
   }
 
   // De statusregel van een kaart: de tekst die de bot bij de knop zet (beurt.acties[].status, of een tekst per action_id
-  // in beurt.status als dat een object is); staat de knop er zonder tekst, dan "klaar"; staat hij er niet, dan "—".
-  function statusVan(d, stand) {
+  // in beurt.status als dat een object is); staat de knop er zonder tekst, dan "klaar"; staat hij er niet, dan "—". Een knop
+  // die niet in beurt.acties staat maar wel in de Home (veiling_bied_*, de bieden-knoppen van de veiling) is ook "klaar":
+  // homeBlocks is die Home.
+  function statusVan(d, stand, homeBlocks = []) {
     const sleutels = (d.sleutels || []).filter((s) => s.startsWith('knop:'));
     const acties = beurtActies(stand);
     const kaart = stand && stand.beurt && stand.beurt.status;
@@ -79,6 +83,10 @@
       const tekst = (perActie && exact && Object.hasOwn(perActie, id) && perActie[id]) || (a && a.status);
       if (tekst) return String(tekst);
       if (a) return 'klaar';
+    }
+    const inHome = homeKnoppen(homeBlocks).map((k) => `knop:${k.action_id}`);
+    for (const s of sleutels) {
+      if (s.endsWith('*') ? inHome.some((k) => k.startsWith(s.slice(0, -1))) : inHome.includes(s)) return 'klaar';
     }
     return '—';
   }
@@ -145,8 +153,8 @@
   }
 
   // ── HTML ──
-  const kaartHtml = (d, stand, extra = '') => {
-    const status = statusVan(d, stand);
+  const kaartHtml = (d, stand, home, extra = '') => {
+    const status = statusVan(d, stand, home);
     return `<button type="button" class="sp-kaart sp-kaart--${esc(d.sectie || 'overig')}${extra}" data-sp-open="${esc(d.id)}">`
       + `<span class="sp-icoon" aria-hidden="true">${esc(d.icoon || '🎲')}</span>`
       + `<span class="sp-titel">${esc(d.titel || d.id)}</span>`
@@ -173,17 +181,31 @@
         + `<span class="sp-uitgelicht-label">${veiling ? 'Nu te koop' : 'Uitgelicht'}</span>`
         + `<span class="sp-uitgelicht-kop"><span class="sp-icoon sp-icoon--groot" aria-hidden="true">${esc(ud.icoon || '🎲')}</span>`
         + `<span class="sp-uitgelicht-titel">${esc(ud.titel || ud.id)}</span></span>`
-        + `<span class="sp-status${statusVan(ud, stand) === 'klaar' ? ' sp-status--klaar' : ''}">${esc(statusVan(ud, stand))}</span></button></section>`;
+        + `<span class="sp-status${statusVan(ud, stand, home) === 'klaar' ? ' sp-status--klaar' : ''}">${esc(statusVan(ud, stand, home))}</span></button></section>`;
     }
 
     for (const [sleutel, titel] of SECTIES) {
       const rij = defs.filter((d) => d.sectie === sleutel);
       if (!rij.length) continue;
       html += `<section class="sp-sectie" aria-label="${esc(titel)}"><h2 class="tl-kop">${esc(titel)}</h2>`
-        + `<ul class="sp-rij" data-sp-sectie="${esc(sleutel)}">${rij.map((d) => `<li>${kaartHtml(d, stand)}</li>`).join('')}</ul></section>`;
+        + `<ul class="sp-rij" data-sp-sectie="${esc(sleutel)}">${rij.map((d) => `<li>${kaartHtml(d, stand, home)}</li>`).join('')}</ul></section>`;
     }
 
-    const rest = Acties.overig(stand, home, { getoond: o.getoond || getoondDoorVandaag(stand), acties });
+    // Naslag: de opties van home_menu_spel als rijen (de menu's van Het Rijk en Ik laten hun eigen tab zien).
+    const naslag = Acties.menuOpties(home, MENU_SPEL);
+    if (naslag.length) {
+      html += '<section class="sp-sectie sp-naslag" aria-label="Naslag"><h2 class="tl-kop">Naslag</h2><ul class="rj-acties kaart">'
+        + naslag.map((n) => {
+          const { teken, rest: titel } = splitTeken(n.tekst);
+          return `<li><button type="button" class="rj-actie" data-sp-nmenu="${esc(MENU_SPEL)}" data-sp-nkeuze="${esc(n.value)}">`
+            + `<span class="rj-actie-icoon" aria-hidden="true">${esc(teken || '📜')}</span>`
+            + `<span class="rj-actie-tx"><span class="rj-actie-titel">${esc(titel || n.tekst)}</span></span>`
+            + '<span class="rj-pijl" aria-hidden="true">›</span></button></li>';
+        }).join('') + '</ul></section>';
+    }
+
+    const alGetoond = [...(o.getoond || getoondDoorVandaag(stand)), ...naslag.map((n) => `menu:${n.value}`)];
+    const rest = Acties.overig(stand, home, { getoond: alGetoond, acties });
     if (rest.length) {
       const zicht = o.alles ? rest : rest.slice(0, OVERIG_ZICHTBAAR);
       html += '<section class="sp-sectie sp-overig" aria-label="Overig"><div class="vd-sectiekop"><h2 class="tl-kop">Overig</h2>'
@@ -221,8 +243,10 @@
     const boven = rol ? rol.scrollTop : 0;
     const opzij = [...el.querySelectorAll('.sp-rij')].map((c) => c.scrollLeft);
     const f = document.activeElement && el.contains(document.activeElement) ? document.activeElement : null;
-    const focus = f && (f.dataset.spOpen || f.dataset.spOverig)
-      ? (f.dataset.spOpen ? `[data-sp-open="${CSS.escape(f.dataset.spOpen)}"]` : `[data-sp-overig="${CSS.escape(f.dataset.spOverig)}"]`) : null;
+    const focus = !f ? null
+      : f.dataset.spOpen ? `[data-sp-open="${CSS.escape(f.dataset.spOpen)}"]`
+      : f.dataset.spOverig ? `[data-sp-overig="${CSS.escape(f.dataset.spOverig)}"]`
+      : f.dataset.spNkeuze != null ? `[data-sp-nmenu="${CSS.escape(f.dataset.spNmenu || '')}"][data-sp-nkeuze="${CSS.escape(f.dataset.spNkeuze)}"]` : null;
     el.innerHTML = html;
     vorige = html;
     el.querySelectorAll('.sp-rij').forEach((c, i) => { if (opzij[i]) c.scrollLeft = opzij[i]; });
@@ -253,9 +277,13 @@
   }
 
   document.addEventListener('click', (ev) => {
-    const t = ev.target.closest('#spelen [data-sp-open], #spelen [data-sp-overig], #spelen [data-sp-alles]');
+    const t = ev.target.closest('#spelen [data-sp-open], #spelen [data-sp-overig], #spelen [data-sp-alles], #spelen [data-sp-nkeuze]');
     if (!t || t.disabled) return;
     if (t.dataset.spOpen) window.Actiescherm.open(t.dataset.spOpen, {});
+    else if (t.dataset.spNkeuze) {
+      const ik = window.Tempel.stand && window.Tempel.stand.ik;
+      window.Actiescherm.stuurHomeKeuze(t.dataset.spNmenu, t.dataset.spNkeuze, { vorigePunten: ik ? ik.punten : undefined, terugNaar: 'Spelen' });
+    }
     else if (t.dataset.spOverig) tikOverig(t.dataset.spOverig);
     else { alles = !alles; teken(); }
   });

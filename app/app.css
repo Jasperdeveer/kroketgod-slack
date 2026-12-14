@@ -1426,7 +1426,7 @@ span.reactie { cursor: default; }
 
 .vd-sectiekop { display: flex; align-items: center; gap: 10px; margin-bottom: 10px; }
 .vd-sectiekop .tl-kop { flex: 1; }
-.vd-beurt > .tl-kop, .vd-wacht > .tl-kop, .vd-ook > .tl-kop, .vd-naslag > .tl-kop { margin-bottom: 10px; }
+.vd-beurt > .tl-kop, .vd-wacht > .tl-kop, .vd-ook > .tl-kop { margin-bottom: 10px; }
 .vd-alles { min-width: 44px; min-height: 44px; padding: 0 4px; border: 0; background: none; color: var(--tint); font: inherit; font-size: 15px; font-weight: 600; cursor: pointer; }
 .vd-carrousel {
   display: flex;

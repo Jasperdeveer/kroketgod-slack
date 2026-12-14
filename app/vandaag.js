@@ -55,7 +55,7 @@
 
   // De Home in delen: { ook, melding, menus, wieExtra, voet }. ook: wat Vandaag niet zelf toont, op volgorde. melding:
   // de blokken van top_melding en top_extra (het antwoord op een knop of commando). wieExtra: de regels van top_wie na
-  // de eerste (de bondgenoten). menus: het menu. voet: de tekst van de laatste context-regel. stand: wat Vandaag zelf
+  // de eerste (de bondgenoten). menus: het menu (Vandaag toont het niet; het hoort bij Spelen, Het Rijk en Ik, en blijft uit Ook vandaag). voet: de tekst van de laatste context-regel. stand: wat Vandaag zelf
   // toont (de blokken van Home 2.0 zonder block_id vallen alleen weg als de stand ze heeft).
   function homeDelen(blocks, stand) {
     const uit = { ook: [], melding: [], menus: [], wieExtra: '', voet: '' };
@@ -221,13 +221,12 @@
     }
 
     // 4. Ook vandaag: de rest van de Home, door de bloklaag getekend; lukte de Home niet, dan op die plek de uitleg
-    // (zoals in #home, dat dan verborgen is). Dan het menu en de voet.
+    // (zoals in #home, dat dan verborgen is). Dan de voet. De menu's van de Home staan bij hun eigen tab (Spelen, Het Rijk, Ik).
     if (Array.isArray(o.homeFout) && o.homeFout.length) {
       const [titel, tekst = ''] = o.homeFout.map((t) => String(t == null ? '' : t));
       html += `<div class="leeg perkament vd-homefout" role="status"><p class="leeg-titel">${esc(titel)}</p>${tekst ? `<p>${esc(tekst)}</p>` : ''}</div>`;
     }
     if (o.ookVandaagHtml) html += sectie('vd-ook', 'Ook vandaag', `<div class="vd-blokken">${o.ookVandaagHtml}</div>`);
-    if (o.menusHtml) html += sectie('vd-naslag', 'Naslag', `<div class="vd-blokken">${o.menusHtml}</div>`);
     html += '<footer class="vd-voet"><button type="button" class="tl-voet-knop" data-doe="ververs">🔄 Verversen</button>'
       + (o.voet ? `<p class="vd-voetregel">${opm(o.voet)}</p>` : '') + '</footer>';
     return html;
@@ -254,7 +253,7 @@
     const def = window.Acties && window.Acties.plekVan('cmd:opdrachten');
     const html = vandaagHtml(T.stand, {
       ctx, wieExtra: d.wieExtra, voet: d.voet, opdrachtenId: def ? def.id : '', homeFout: T.homeFout,
-      meldingHtml: blok(d.melding), ookVandaagHtml: blok(d.ook), menusHtml: blok(d.menus),
+      meldingHtml: blok(d.melding), ookVandaagHtml: blok(d.ook),
     });
     if (html === vorige) return;
     const eerste = !vorige;
@@ -292,7 +291,9 @@
     const value = t.dataset.vdValue; // undefined zonder value
     const def = window.Acties && window.Acties.plekVan(`knop:${id}`);
     // Een eigen scherm krijgt de knop mee (ctx.knop in naar): bij een voorvoegsel (knop:claim_*) is dat het enige spoor.
-    if (def) { window.Actiescherm.open(def.id, { knop: value === undefined ? { action_id: id } : { action_id: id, value } }); return; }
+    // De knoppen op de eindbaas (aanvallen) gaan altijd in één tik, ook al heeft de aanval een scherm (Spelen): dat scherm
+    // is voor wie een keuze wil, de kaart zelf blijft één tik (en schudt).
+    if (def && !baas) { window.Actiescherm.open(def.id, { knop: value === undefined ? { action_id: id } : { action_id: id, value } }); return; }
     const T = window.Tempel;
     const ik = T && T.stand && T.stand.ik;
     t.disabled = true;
