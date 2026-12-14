@@ -13357,6 +13357,10 @@ async function beslechtBamischijfOverwinning(client, channelId, raid, genadeslag
   const strijders = Object.entries(raid.strijders || {}).filter(([uid]) => members[uid]);
   // Beloningen: elke strijder +2, de zwaarste slager +3 (via MetCheck: roem/achievements tellen mee).
   const zwaarste = strijders.slice().sort((a, b) => (b[1].schade || 0) - (a[1].schade || 0))[0];
+  const vijandNaam = raid.vijand?.naam || 'De Bamischijf der Duisternis';
+  // Push (F3, soort moment) voor het genootschap, behalve wie de genadeslag gaf (die zag het vallen). Vóór de
+  // beloningen: een rang die daaruit volgt (pasRoemAan, nietNaThema) geeft dan geen tweede push (demping).
+  stuurMoment('weekvijand_verslagen', { naam: vijandNaam }, 'kanaal', { behalve: [genadeslagId] });
   const uitgesteldeZegens = [];
   for (const [uid] of strijders) {
     await pasScoreAanMetCheck(client, uid, uid === zwaarste?.[0] ? 3 : 2, { channelId, uitgesteldeZegens });
@@ -13372,7 +13376,6 @@ async function beslechtBamischijfOverwinning(client, channelId, raid, genadeslag
     (knalt ? ` Maar de knal (${gave.naam}) kost ${genadeslagNaam} 1 kroketpunt.` : '');
   const zwaarsteNaam = members[zwaarste?.[0]]?.bijnaam || genadeslagNaam;
   const strijderNamen = strijders.map(([uid]) => members[uid]?.bijnaam || uid).join(', ');
-  const vijandNaam = raid.vijand?.naam || 'De Bamischijf der Duisternis';
   logGebeurtenis('bamischijf', genadeslagId, `${vijandNaam} verslagen — genadeslag: ${genadeslagNaam}; zwaarste slager: ${zwaarsteNaam}`);
   // Iedereen die heeft meegevochten deelt in de overwinning (voedt het 'raidheld'-relikwie).
   for (const [uid] of strijders) await telActie(client, uid, 'raid_overwonnen');
@@ -13390,8 +13393,6 @@ async function beslechtBamischijfOverwinning(client, channelId, raid, genadeslag
     `Je bent VERSLAGEN door de Kroket Illuminati; ${genadeslagNaam} deelde de genadeslag uit. ` +
     `Spreek je laatste woorden: dramatisch, in karakter, en geef NIET toe dat de kroket beter is. ` +
     `Maximaal 3 zinnen. Geen inleidingszin.`, 200, raid);
-  // Push (F3, soort moment) voor het genootschap, behalve wie de genadeslag gaf (die zag het vallen).
-  stuurMoment('weekvijand_verslagen', { naam: vijandNaam }, 'kanaal', { behalve: [genadeslagId] });
   await postToChannel(client, channelId, tekst);
   for (const post of uitgesteldeZegens) await post();
   // Zegezaal: een verslagen vijand komt NOOIT meer terug. Dit is wat de pool laat slinken en
@@ -13640,6 +13641,11 @@ async function voerDuel(client, userId, doelId, channelId, wapenId = null) {
   // Talisman van de Onverliesbare Korst (Grote Veiling): het eerstvolgende duelverlies
   // kost geen punt. De talisman is daarna verbruikt.
   const talisman = heeftPowerup(verliesId, 'duel_talisman');
+  // Push (F3, soort aanval) naar wie werd uitgedaagd, met de afloop en de punten. Vóór de boekingen: een rang die uit
+  // de winst volgt (pasRoemAan, nietNaThema) en de noeming in het vonnis geven dan geen tweede push (demping). Nooit
+  // naar de uitdager.
+  if (doelId === verliesId) pushMelding(doelId, 'aanval', talisman ? 'duel_talisman' : 'duel_verloren', { uitdager: uitdager.bijnaam, inzet }, 'kanaal');
+  else pushMelding(doelId, 'aanval', 'duel_gewonnen', { uitdager: uitdager.bijnaam, inzet }, 'kanaal');
   if (talisman) verwijderPowerup(verliesId, 'duel_talisman');
   else pasScoreAan(verliesId, -inzet);
   // Een duel dat u NIET zelf begon en verloor is eenzijdig onrecht: dat kerft. Begon u het
@@ -13761,10 +13767,6 @@ async function voerDuel(client, userId, doelId, channelId, wapenId = null) {
     const wie = sterren.tekens.map((t) => `${members[t.id]?.bijnaam || 'Een lid'} (${t.teken}, ${t.teken === 'gunstig' ? '+10%' : '−10%'})`).join(', ');
     naspelRegel(naspel, `🔭 De sterren wogen mee: ${wie}.`);
   }
-  // Push (F3, soort aanval) naar wie werd uitgedaagd, met de afloop en de punten; vóór het vonnis (dat hem kan noemen:
-  // demping). Nooit naar de uitdager.
-  if (doelId === verliesId) pushMelding(doelId, 'aanval', talisman ? 'duel_talisman' : 'duel_verloren', { uitdager: uitdager.bijnaam, inzet }, 'kanaal');
-  else pushMelding(doelId, 'aanval', 'duel_gewonnen', { uitdager: uitdager.bijnaam, inzet }, 'kanaal');
   const hoofd = await postToChannel(client, channelId,
     duelTekst + premieBlok + vergeefBlok + standBlok
     + wekroep(nieuwWeerwoord ? verliesId : null, claimVoor) + naspelMenties(naspel));
@@ -14775,6 +14777,10 @@ async function voerEer(client, geverId, ontvangerIds, reden, channelId, opties =
     klassePer[id] = klasse;
     const punten = worpVoorKlasse(klasse);
     eerPunten[id] = punten;
+    // Push (F3, soort eer) vóór de boeking: wie eerde (dat staat ook in het kanaal), de reden ingekort en de punten.
+    // Nooit naar de gever. Eerst de themapush, dan de punten: een rang die uit deze punten volgt (pasRoemAan, met
+    // nietNaThema) en de noeming in het kanaalbericht geven dan geen tweede push (demping).
+    if (id !== geverId) pushMelding(id, 'eer', 'gewoon', { van: geefNaam, reden: schoneReden, punten }, 'kanaal');
     // 0 punten niet boeken: dat schrijft het scorebestand voor niets en zou een Vloek der Slappe
     // Korst op een lege toekenning laten vuren.
     // geenVerbondszegen — de Verbondszegen (80% kans op 1-3 punten voor de partner van de
@@ -14865,9 +14871,6 @@ async function voerEer(client, geverId, ontvangerIds, reden, channelId, opties =
   // verbondstrouw) gaat dan als los bericht — postNaspel ondersteunt dat expliciet, en punten die
   // geboekt zijn moeten navolgbaar blijven, ook zonder hoofdbericht om onder te hangen.
   const aankondiging = tekst + eerRegel + naspelMenties(naspel);
-  // Push (F3, soort eer) vóór het kanaalbericht: wie eerde (dat staat ook in het kanaal), de reden ingekort en de punten.
-  // Nooit naar de gever. De noeming in het kanaalbericht geeft dan geen tweede, neutrale push (demping).
-  for (const id of eerMenties) pushMelding(id, 'eer', 'gewoon', { van: geefNaam, reden: schoneReden, punten: eerPunten[id] }, 'kanaal');
   if (opties.stil) {
     await postNaspel(client, channelId, null, naspel);
   } else {
@@ -16534,7 +16537,7 @@ async function voerRitueelUit(client, { userId, ritueel, rest, channelId, respon
 if (process.env.KROKET_ROOKTEST) module.exports = { maakBeeldBytes, herstelKaartbeelden, startStilleMissie, dagSleutel, stadKeuzes, voegToeAanArchief, regieKlok, voerOffer, voerBamischijfAanval, bouwDashboardData, voerDashboardActie, saveInstellingen, casinoOpen, regieTik, bouwRegieStand, voerIngreepUit, UITVOERDERS, regieStaat, bewaarRegie, stemZaak, sluitZaak, mogAutonoomPosten, werkdagenStil, casinoToegangReden, casinoMax, casinoPlafond, boekCasinoUitslag, sluitGeleKaartPoll, startGeleKaartPoll, voerDuel, voerEer, winkelPrijs, prijsRedenen, prijsToelichting, CRON_LABELS, geplandeCronMeta, BINGO_POOL, bouwDossierBlok, voerRitueelUit, raadpleegStaat, bewaarRaadpleeg, bouwAppHomeBlocks, bouwNaslagVenster, kapHomeBlocks, stemTribunaal, vollooiMissie, telActie, getMondayOfWeek, kiesOpdrachten, opdrachtHaalbaar, opdrachtTekst, opdrachtPool, alleOpdrachten, kenAlliantiePuntenBonus, draagBijAanSeizoen, bedelUitkomst, legDagstandVast, OPPERKROKET_ID, bouwAppHome2Blocks, publiceerHome, homeKrijgt2, homeKaart, homeBeelden, zorgVoorKaartbeelden, voerTrekkingUit, rotteKroketTik, rkStaat, rkBewaar, rkSaboteer, rotteKroketDashboard, rotteKroketAfblazen, memeVanDeDag, memeStaat, memeBewaar, memeDashboard, laadNederlandseFeestdagen, isFeestdagOp,
   emojiLijst, vergeetEmojiLijst: () => { _werkruimteEmoji = null; _emojiOnderweg = null; }, emojiGieterijDashboard, slimmeEmoji, emojiHaken: _emojiHaken, gietEmoji, spotEmoji, spotHaken: _spotHaken,
   app, kanaalOpslag, appRegister, kanaalActies, stand: STAND.stand, backfillArchiefUitSlack, backfillActiviteitUitSlack, magApp, appPush,
-  appStand, alleCommandos, geheimeCommandos, openstaandVoor, seintjeItemsVoor, pushRonde, stuurMoment }; // vergeet: een nieuwe schakel.emoji geldt meteen
+  appStand, alleCommandos, geheimeCommandos, openstaandVoor, seintjeItemsVoor, pushRonde, stuurMoment, pasScoreAan, beslechtBamischijfOverwinning }; // vergeet: een nieuwe schakel.emoji geldt meteen
 
 // Wat het dashboard over het casino laat zien (bouwDashboardData) en kan (/api/casino).
 function casinoDashboardData(naam) {
@@ -18658,7 +18661,9 @@ async function pushRonde(nu = Date.now()) {
   writeJSON('seintjes.json', r.staat);
 
   const vorige = readJSON('ingehaald.json', null);
-  const stand = loadScores();
+  // Een kopie: loadScores() geeft het gecachete object, en pasScoreAan/verplaatsPunten passen dat ter plekke aan. Met
+  // het object zelf in ingehaald.json was de vorige stand de volgende ronde dezelfde als de nieuwe (en de diff leeg).
+  const stand = { ...loadScores() };
   writeJSON('ingehaald.json', { ts: nu, stand });
   const verstuurd = [];
   if (vorige?.stand) {

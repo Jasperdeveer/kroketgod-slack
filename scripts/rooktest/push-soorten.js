@@ -8,6 +8,11 @@
 //   voor wie hem aanzette.
 // - Een groot moment (de onthulling) gaat naar ieder lid met een toestel, zonder naam, en niet naar een balling.
 // - Een fluistering geeft één push van de soort fluister, zonder afzender of inhoud.
+// - Eén gebeurtenis, hoogstens één push, ook als ze het lid over een rangdrempel tilt (roem 54, de drempel is 55): de
+//   eer (Charlie), een duel dat de uitgedaagde wint (Foxtrot, tegen Alfa) en een verslagen weekvijand (Delta). De rang-push
+//   (soort titel) mag er dan niet bovenop komen, ook niet als de punten vóór de themapush geboekt worden.
+// - Ingehaald werkt ook als de punten in het proces zelf verschuiven (pasScoreAan muteert het gecachete scores-object),
+//   niet alleen als het scorebestand van buiten wordt overschreven.
 // appPush.stuur wordt hier omwikkeld: elke aanroep wordt vastgelegd, en het origineel draait (voor de demping), maar
 // zonder abonnement, dus er gaat nooit iets naar een pushdienst.
 // Draaien: `node scripts/rooktest/push-soorten.js` (vanuit de repo-root).
@@ -20,7 +25,10 @@ function voorStart({ schrijf }) {
   const { getMondayOfWeek } = require('../../lib/tijd.js');
   schrijf('weekreset.json', { week: getMondayOfWeek() });
   schrijf('zakgeld.json', { week: getMondayOfWeek(), ontvangen: ['UA', 'UB', 'UC', 'UD', 'UE', 'UF'] });
+  // Charlie, Delta en Foxtrot staan één roem onder Meester der Ragout (55): hun volgende punten geven een rang-push.
+  schrijf('roem.json', { UA: 19, UB: 19, UC: 54, UD: 54, UE: 15, UF: 54 });
 }
+const ONDER_DREMPEL = 54;
 
 require('./harnas.js')(async (h) => {
   const { NEUTRAAL, WACHT_MS } = require('../../lib/apppush.js');
@@ -80,6 +88,8 @@ require('./harnas.js')(async (h) => {
   h.ok(c.length === 1 && c[0].soort === 'eer', `Charlie kreeg precies één push, van de soort eer (${JSON.stringify(c)})`);
   h.ok(/Alfa/.test(c[0]?.tekst || '') && /blussen/.test(c[0]?.tekst || ''), `met de gever en de reden: ${c[0]?.tekst}`);
   h.ok(van('UA').length === 0, `de gever kreeg niets (${JSON.stringify(van('UA'))})`);
+  h.ok((h.lees('roem.json').UC || 0) > ONDER_DREMPEL && h.posts.some((p) => /RANG-VERHEFFING/.test(p.text || '') && /Charlie/.test(p.text || '')),
+    `de eer tilde Charlie over de rangdrempel (roem ${h.lees('roem.json').UC}), en toch kwam er geen tweede push (soort titel)`);
 
   // ── 3. Controle: zonder eigen soort geeft een noeming wel de neutrale persoonlijke push ──
   pushes.length = 0;
@@ -97,6 +107,25 @@ require('./harnas.js')(async (h) => {
   h.ok(e.length === 1 && e[0].soort === 'aanval' && /gele kaart/.test(e[0].tekst), `Echo kreeg één push over de gele kaart (${JSON.stringify(e)})`);
   h.ok(!/Foxtrot|UF/.test(e[0]?.tekst || ''), 'zonder de naam van wie voordroeg');
   h.ok(van('UF').length === 0, 'wie voordroeg kreeg niets');
+
+  // ── 4b. Duel: de uitgedaagde wint en stijgt in rang; één push (aanval), geen rang-push erbovenop ──
+  // Alfa daagt uit. Hij staat ver van een drempel (roem 100): zijn eigen rang-push zou in productie de eigen tik
+  // tegenhouden (nietNaTik), en die tik bestaat hier niet (het harnas roept voerDuel rechtstreeks aan).
+  h.schrijf('roem.json', { ...h.lees('roem.json'), UA: 100 });
+  h.ok(!h.index.appPush.gedempt('UF', Date.now()), 'Foxtrot is vooraf niet gedempt');
+  pushes.length = 0;
+  const voorDuel = h.lees('scores.json');
+  Math.random = () => 0.99; // de uitdager verliest
+  let duel;
+  try { duel = await h.index.voerDuel(h.client, 'UA', 'UF', 'CKANAAL'); } finally { Math.random = random; }
+  await h.wacht(WACHT_MS + 1000);
+  const naDuel = h.lees('scores.json');
+  h.ok(duel?.ok !== false && naDuel.UF > voorDuel.UF && (h.lees('roem.json').UF || 0) > ONDER_DREMPEL,
+    `Foxtrot won het duel en steeg over de rangdrempel (${voorDuel.UF} → ${naDuel.UF}, roem ${h.lees('roem.json').UF}; ${duel?.tekst || ''})`);
+  const fDuel = van('UF');
+  h.ok(fDuel.length === 1 && fDuel[0].soort === 'aanval' && /Alfa/.test(fDuel[0].tekst),
+    `Foxtrot kreeg precies één push, van de soort aanval (${JSON.stringify(fDuel)})`);
+  h.ok(van('UA').length === 0, `de uitdager kreeg niets (${JSON.stringify(van('UA'))})`);
 
   // ── 5. De vijfminutenronde: seintjes en ingehaald ──
   // UB en UC krijgen een toestel (de ronde kijkt alleen naar leden met een abonnement). Het origineel zou dan echt
@@ -134,8 +163,10 @@ require('./harnas.js')(async (h) => {
   h.ok(!pushes.some((p) => p.soort === 'seintje' && /Veiling/.test(p.tekst)), 'de volgende rondes niet nog eens');
   // Ingehaald: Delta wint 25 punten en gaat UC voorbij. UC heeft ingehaald standaard uit, UB zet hem aan.
   h.index.appPush.zetVoorkeur('UB', 'ingehaald', true);
+  // De punten verschuiven in het proces zelf, zoals in productie (niet door het bestand van buiten te overschrijven).
   const stand = h.lees('scores.json');
-  h.schrijf('scores.json', { ...stand, UD: (stand.UB || 0) + 5 });
+  h.index.pasScoreAan('UD', (stand.UB || 0) + 5 - (stand.UD || 0));
+  h.ok(h.lees('scores.json').UD === (stand.UB || 0) + 5, 'Delta staat nu boven Bravo');
   pushes.length = 0;
   r = await h.index.pushRonde(nu + 10 * 60_000);
   await h.wacht(50);
@@ -164,4 +195,20 @@ require('./harnas.js')(async (h) => {
   h.ok(f.length === 1 && f[0].soort === 'fluister' && FLUISTER.includes(f[0].tekst) && f[0].scherm === 'postvak',
     `Echo kreeg één neutrale fluisterpush naar het postvak (${JSON.stringify(f)})`);
   h.ok(!/Alfa|mayonaise/.test(f[0]?.tekst || ''), 'zonder afzender en zonder inhoud');
+
+  // ── 8. Weekvijand verslagen: Delta (zwaarste slager) stijgt in rang; één push (moment), geen rang-push erbovenop ──
+  // Delta krijgt een toestel. Moment en titel staan bij hem (en bij Charlie) uit, zodat het origineel nooit echt
+  // verstuurt; de omwikkeling legt de aanroep toch vast, en het origineel legt de demping vast.
+  h.index.appPush.abonneer('UD', abo(4));
+  for (const id of ['UC', 'UD']) for (const soort of ['moment', 'titel']) h.index.appPush.zetVoorkeur(id, soort, false);
+  h.ok(!h.index.appPush.gedempt('UD', Date.now()), 'Delta is vooraf niet gedempt');
+  pushes.length = 0;
+  await h.index.beslechtBamischijfOverwinning(h.client, 'CKANAAL',
+    { strijders: { UD: { schade: 9 }, UB: { schade: 2 } }, vijand: { naam: 'De Rooktest-Frikandel' } }, 'UB');
+  await h.wacht(WACHT_MS + 1000);
+  h.ok((h.lees('roem.json').UD || 0) > ONDER_DREMPEL, `Delta steeg over de rangdrempel (roem ${h.lees('roem.json').UD})`);
+  const dVijand = van('UD');
+  h.ok(dVijand.length === 1 && dVijand[0].soort === 'moment' && /Rooktest-Frikandel/.test(dVijand[0].tekst),
+    `Delta kreeg precies één push, van de soort moment (${JSON.stringify(dVijand)})`);
+  h.ok(van('UB').length === 0, `wie de genadeslag gaf, kreeg niets (${JSON.stringify(van('UB'))})`);
 }, { voorStart });
