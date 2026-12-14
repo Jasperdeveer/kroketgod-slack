@@ -48,22 +48,23 @@
   };
 
   // Een raster van gezichten. meer: meerdere leden mogelijk (vinkje-badge), anders precies één.
-  function ledenRaster(leden, { naam, meer = false, gekozen = [] } = {}) {
+  // Elke bouwsteen: naam is de sleutel in leesWaarden, label (een vraag als "Wie eert u?") de toegankelijke naam.
+  function ledenRaster(leden, { naam, meer = false, gekozen = [], label } = {}) {
     const g = lijstVan(gekozen);
-    return `<div class="inv inv-raster${meer ? ' inv-meer' : ''}" role="group" aria-label="${esc(naam)}" data-naam="${esc(naam)}" data-soort="${meer ? 'lijst' : 'een'}">`
+    return `<div class="inv inv-raster${meer ? ' inv-meer' : ''}" role="group" aria-label="${esc(label || naam)}" data-naam="${esc(naam)}" data-soort="${meer ? 'lijst' : 'een'}">`
       + (leden || []).map((l) => ledenKnop(l, g, false)).join('') + '</div>';
   }
 
   // Veegkaarten met rang en punten, zoals het Duel (mockup C). Het vegen doet scroll-snap in de CSS. Altijd één lid.
-  function lidKaarten(leden, { naam, gekozen = [] } = {}) {
+  function lidKaarten(leden, { naam, gekozen = [], label } = {}) {
     const g = lijstVan(gekozen);
-    return `<div class="inv inv-kaarten" role="group" aria-label="${esc(naam)}" data-naam="${esc(naam)}" data-soort="een">`
+    return `<div class="inv inv-kaarten" role="group" aria-label="${esc(label || naam)}" data-naam="${esc(naam)}" data-soort="een">`
       + (leden || []).map((l) => ledenKnop(l, g, true)).join('') + '</div>';
   }
 
   // Een grote plus-min-kiezer met een Tempel-cijfer. data-max staat er alleen als er een bovengrens is.
-  function getalKiezer({ naam, waarde = 1, min = 1, max = null, uitleg = '' } = {}) {
-    return `<div class="inv inv-getal" role="group" aria-label="${esc(naam)}" data-naam="${esc(naam)}" data-soort="getal" data-min="${esc(min)}"`
+  function getalKiezer({ naam, waarde = 1, min = 1, max = null, uitleg = '', label } = {}) {
+    return `<div class="inv inv-getal" role="group" aria-label="${esc(label || naam)}" data-naam="${esc(naam)}" data-soort="getal" data-min="${esc(min)}"`
       + `${max != null ? ` data-max="${esc(max)}"` : ''}>`
       + '<div class="inv-teller">'
       + '<button type="button" class="inv-knop inv-rond" data-stap="-1" aria-label="Min">−</button>'
@@ -73,17 +74,17 @@
   }
 
   // 2 tot 4 grote knoppen, één te kiezen. Opties: { waarde, tekst } of een kale tekst.
-  function keuzeKnoppen(opties, { naam, gekozen = '' } = {}) {
+  function keuzeKnoppen(opties, { naam, gekozen = '', label } = {}) {
     const g = lijstVan(gekozen);
     const lijst = (opties || []).slice(0, 4).map((o) => (o && typeof o === 'object' ? o : { waarde: o, tekst: o }));
-    return `<div class="inv inv-keuzes" role="group" aria-label="${esc(naam)}" data-naam="${esc(naam)}" data-soort="een">`
+    return `<div class="inv inv-keuzes" role="group" aria-label="${esc(label || naam)}" data-naam="${esc(naam)}" data-soort="een">`
       + lijst.map((o) => `<button type="button" class="inv-knop inv-keuze" data-waarde="${esc(o.waarde)}" aria-pressed="${g.includes(String(o.waarde))}">${esc(o.tekst)}</button>`).join('')
       + '</div>';
   }
 
-  function tekstVak({ naam, hint = '', max = 2000 } = {}) {
+  function tekstVak({ naam, hint = '', max = 2000, label } = {}) {
     return `<div class="inv inv-tekst"><textarea class="inv-vak" rows="3" name="${esc(naam)}" data-naam="${esc(naam)}" data-soort="tekst"`
-      + ` maxlength="${esc(max)}" placeholder="${esc(hint)}" aria-label="${esc(hint || naam)}"></textarea></div>`;
+      + ` maxlength="${esc(max)}" placeholder="${esc(hint)}" aria-label="${esc(label || hint || naam)}"></textarea></div>`;
   }
 
   // Pure samenvoeging: lijst van { naam, soort, waarde } naar { naam: string | string[] | number }.

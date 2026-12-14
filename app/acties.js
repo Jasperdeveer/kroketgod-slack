@@ -2,7 +2,12 @@
 // nog geen eigen scherm heeft. De definities komen in Taak 12 t/m 14; hier alleen de vorm en het vangnet.
 // Een definitie: { id, titel, icoon, tab, sectie, sleutels: ['cmd:duel', 'knop:open_duel', 'menu:casino'], velden: [...],
 //   naar(waarden, ctx) → { commando } | { actie: { action_id, value? } } | { toon }, zichtbaar?(stand) }.
+//   ctx (actiescherm.js, maakCtx): { naam(id) → de bijnaam, stand }. naar mag gooien (bijv. Error('reden')): de knop
+//   blijft dan uit.
 // Een sleutel mag op * eindigen: voorvoegsel ('knop:claim_*'). Een exacte sleutel wint van een voorvoegsel.
+// Optioneel in een definitie: knop (de tekst op de grote knop, anders de titel). Optioneel in een veld: label (de kop en
+// de toegankelijke naam, anders de titel), optioneel: true (mag leeg), en per soort: lid weergave: 'kaarten' en metZelf;
+// getal min, max, waarde, uitleg; keuze opties; tekst hint en max. verzendVorm maakt van de uitkomst het verzoek.
 // Draait in de browser (window.Acties) en in Node (module.exports).
 'use strict';
 
@@ -53,7 +58,45 @@
     return sleutelsVan(stand, homeBlocks).filter((s) => !skip.has(s) && !plekVan(s, acties));
   }
 
-  const api = { ACTIES, plekVan, sleutelsVan, overig };
+  // Alle elementen met een action_id zoals de server ze telt (lib/appschermen.js, verzamel): de kaarten van een carousel
+  // en de blokken in een container doen mee. Geeft [{ blockId, element }].
+  function homeElementen(blocks, uit = []) {
+    for (const b of Array.isArray(blocks) ? blocks : []) {
+      if (!b || typeof b !== 'object') continue;
+      if (b.type === 'carousel') { homeElementen(b.elements, uit); continue; }
+      if (b.type === 'container') { homeElementen(b.child_blocks, uit); continue; }
+      for (const e of [b.accessory, b.elements, b.actions].flat()) {
+        if (e && typeof e === 'object' && e.action_id) uit.push({ blockId: b.block_id, element: e });
+      }
+    }
+    return uit;
+  }
+
+  // De vertaallaag (spec §6): van de uitkomst van naar() het verzoek, zoals Slack het zou sturen.
+  //   { commando } → /kroketgod plus de tekst, via de commandoroute;
+  //   { toon }     → hetzelfde, met toon: true (het actiescherm toont het antwoord ter plekke);
+  //   { actie }    → de Home-knop met die action_id: block_id en (zonder eigen value) de value komen uit de Home, want
+  //                  de server neemt alleen een knop aan die in de Home staat (schermen.magActie). Een eigen value kiest
+  //                  de knop met die value. Staat hij er niet: { fout: 'niet_in_home' } (de Home is verlopen of anders).
+  // Iets anders: { fout: 'onbekend' }.
+  function verzendVorm(uit, homeBlokken) {
+    const commando = (tekst) => ({ pad: 'api/kanaal/commando', body: { tekst: `/kroketgod ${tekst}` } });
+    if (uit && typeof uit.commando === 'string') return commando(uit.commando);
+    if (uit && typeof uit.toon === 'string') return { ...commando(uit.toon), toon: true };
+    const a = uit && uit.actie;
+    if (!a || typeof a.action_id !== 'string') return { fout: 'onbekend' };
+    const eigen = a.value != null;
+    const plek = homeElementen(homeBlokken).find(({ element: e }) => e.action_id === a.action_id
+      && (!eigen || e.type !== 'button' || String(e.value == null ? '' : e.value) === String(a.value)));
+    if (!plek) return { fout: 'niet_in_home' };
+    const action = { action_id: a.action_id };
+    const value = eigen ? a.value : plek.element.value;
+    if (value != null) action.value = String(value);
+    if (plek.blockId != null) action.block_id = plek.blockId;
+    return { pad: 'api/actie', body: { schermId: 'home', action } };
+  }
+
+  const api = { ACTIES, plekVan, sleutelsVan, overig, verzendVorm };
   if (typeof window === 'undefined') { module.exports = api; return; }
   window.Acties = api;
 })();

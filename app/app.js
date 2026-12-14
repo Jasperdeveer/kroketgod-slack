@@ -106,15 +106,18 @@
   // na een geslaagde nieuwe lading; false als die lading mislukte (geen netwerk, te vaak, een serverfout): dan staat
   // er nog een oude Home, en een actie zou een 403 krijgen. laatste() is het tijdstip van de laatste goede Home (0: nog
   // geen). laad() deelt een lading die al loopt (maakSamenloop zonder achteraan).
+  // zorg({ opnieuw: true }) laadt ook een verse Home opnieuw (de server kende hem niet meer: 403, 410, of de knop stond
+  // er niet in) en is alleen true als juist die lading lukte; een oude, nog verse Home telt dan niet.
   function maakHomeZorg({ laatste, laad, houdbaar, klok = Date.now }) {
     const vers = () => {
       const t = laatste();
       return t > 0 && klok() - t < houdbaar;
     };
-    return async function zorg() {
-      if (vers()) return true;
+    return async function zorg({ opnieuw = false } = {}) {
+      if (!opnieuw && vers()) return true;
+      const voor = laatste();
       try { await laad(); } catch { return false; }
-      return vers();
+      return opnieuw ? laatste() > voor : vers();
     };
   }
   if (typeof window === 'undefined') {
@@ -392,7 +395,8 @@
   // Voor een actie uit een eigen scherm (Taak 6) → Promise<boolean>. Is de laatste Home ouder dan I.homeHoudbaar (25
   // minuten) of er nog niet, dan eerst een verse (of de lading die al loopt); true als de Home daarna vers is, false
   // als het laden mislukte (dan is de fout al getoond). Niet via doe(): de actie die erop wacht, houdt dat slot al. De
-  // server laadt hoogstens 10 Homes per minuut: roep dit niet in een lus aan.
+  // server laadt hoogstens 10 Homes per minuut: roep dit niet in een lus aan. Met { opnieuw: true } altijd een nieuwe
+  // lading (actiescherm.js, na een 403 of 410: hoogstens één keer per tik).
   const zorgVoorHome = maakHomeZorg({ laatste: () => laatsteHome, laad: laadHome, houdbaar: I.homeHoudbaar });
 
   // ── De stand (De Tempel 2.0, lib/appstand.js) ──
@@ -1079,7 +1083,8 @@
   //   Tempel.homeBlokken: de blokken van de laatste Home, of null. Tempel.zorgVoorHome() → Promise<boolean>: laadt
   //       de Home opnieuw als de laatste ouder is dan 25 minuten of er nog niet is (of wacht op een lading die al
   //       loopt); true als er daarna een verse Home is, false als het laden mislukte (vóór een actie uit een eigen
-  //       scherm: bij false niet versturen, de fout is al getoond).
+  //       scherm: bij false niet versturen, de fout is al getoond). zorgVoorHome({ opnieuw: true }) laadt hem hoe dan
+  //       ook opnieuw; true als juist die lading lukte.
   //   Tempel.pasToe(effecten, { plek? }): effecten van de server toepassen (melding, open, update, …); plek(kaart)
   //       zet een nieuwe melding ergens anders dan bovenaan.
   //   Tempel.ctx: { namen, emoji, emojiVersie } uit de laatste Home. Tempel.verbonden: staat de live stroom open?

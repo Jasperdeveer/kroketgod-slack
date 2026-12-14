@@ -1,0 +1,284 @@
+// De Tempel 2.0, het actiescherm (spec §6): één met de hand gebouwd scherm per commando of Home-knop, met een kop, de
+// invoer (invoer.js, geen keuzelijst) en één grote knop. Bij tikken maakt naar() (acties.js) van de invoer een commando
+// (/kroketgod …) of de bestaande Home-actie, precies zoals Slack hem stuurt (verzendVorm); daarna de uitslag (uitslag.js).
+// Een { toon }-uitkomst zet het antwoord van de bot hier onder de knop, in plaats van de uitslag.
+// De toestemming voor een Home-actie blijft bij de server (schermen.magActie): eerst een verse Home (Tempel.zorgVoorHome).
+// Staat de knop er niet in, lukte die Home niet, of zegt de server 403 (niet getoond) of 410 (verlopen), dan één keer een
+// nieuwe Home en één keer opnieuw; daarna de toast NIET_NU. Nooit een lus (Review Focus 2). Weigert de bot zelf, dan is
+// dat een melding en staat die in de uitslag: de app weigert nooit zelf (Review Focus 4).
+// Het pure deel (ledenVoor, veldHtml, uitkomstVan, maakCtx, verstuur) draait ook in Node (lib/appacties.test.js).
+// Beveiliging: de HTML komt uit invoer.js of gaat door esc(); tekst van de bot door Opmaak.opmaak of de bloklaag.
+// Laadt na opmaak.js, invoer.js en acties.js; Tempel, Navigatie, Uitslag en Tempellaag pas bij gebruik.
+(function (root, fabriek) {
+  'use strict';
+  const node = typeof module === 'object' && module.exports;
+  const api = node ? fabriek(require('./opmaak.js'), require('./invoer.js'), require('./acties.js'))
+    : fabriek(root.Opmaak, root.Invoer, root.Acties);
+  if (node) module.exports = api;
+  else root.Actiescherm = api;
+}(typeof self !== 'undefined' ? self : this, function (Opmaak, Invoer, Acties) {
+  'use strict';
+
+  const { esc } = Opmaak;
+  const NIET_NU = 'Deze actie kan nu niet. Trek de Tempel omlaag om te verversen.';
+  const HERKANS = new Set([403, 410]); // 403: de knop staat niet in de Home van de server; 410: die Home is verlopen
+
+  // De leden om uit te kiezen, uit de stand: zonder het lid zelf, tenzij het veld metZelf heeft.
+  function ledenVoor(veld, stand) {
+    const ik = stand && stand.ik && stand.ik.id;
+    return ((stand && stand.leden) || []).filter((l) => l && (veld.metZelf || l.id !== ik));
+  }
+
+  // Eén veld als HTML: een kop (het label, anders de titel van het scherm) en de bouwsteen uit invoer.js. Het label is ook
+  // de toegankelijke naam; veld.naam blijft de sleutel in leesWaarden. vooraf: { naam: waarde } die al gekozen is.
+  function veldHtml(veld, { stand, titel = '', vooraf = {} } = {}) {
+    const label = veld.label || titel;
+    const naam = veld.naam;
+    const v = vooraf[naam];
+    let invoer = '';
+    if (veld.soort === 'lid' || veld.soort === 'leden') {
+      const leden = ledenVoor(veld, stand);
+      const gekozen = v == null ? [] : v;
+      invoer = veld.soort === 'lid' && veld.weergave === 'kaarten'
+        ? Invoer.lidKaarten(leden, { naam, gekozen, label })
+        : Invoer.ledenRaster(leden, { naam, meer: veld.soort === 'leden', gekozen, label });
+    } else if (veld.soort === 'getal') {
+      const grenzen = Invoer.grenzenUit({ min: veld.min, max: veld.max });
+      const waarde = Invoer.stap([v, veld.waarde, grenzen.min].find((x) => x != null), 0, grenzen);
+      invoer = Invoer.getalKiezer({ naam, label, waarde, min: grenzen.min, max: grenzen.max, uitleg: veld.uitleg });
+    } else if (veld.soort === 'keuze') {
+      invoer = Invoer.keuzeKnoppen(veld.opties, { naam, gekozen: v == null ? '' : v, label });
+    } else if (veld.soort === 'tekst') {
+      invoer = Invoer.tekstVak({ naam, hint: veld.hint, max: veld.max, label });
+    }
+    return `<section class="as-veld"><h3 class="as-label">${esc(label)}</h3>${invoer}</section>`;
+  }
+
+  function isLeeg(veld, w) {
+    if (veld.soort === 'leden') return !Array.isArray(w) || !w.length;
+    if (veld.soort === 'getal') return typeof w !== 'number' || !Number.isFinite(w);
+    return w == null || String(w).trim() === '';
+  }
+
+  // De uitkomst van de invoer: { uit } als alles er is en naar() iets geldigs geeft; { leeg: [namen] } bij een leeg
+  // verplicht veld (optioneel: true mag leeg); { fout } als naar() gooit of niets geldigs geeft. Alleen { uit } zet de
+  // knop aan.
+  function uitkomstVan(def, waarden, ctx) {
+    const w = waarden || {};
+    const leeg = (def.velden || []).filter((v) => !v.optioneel && isLeeg(v, w[v.naam])).map((v) => v.naam);
+    if (leeg.length) return { leeg };
+    let uit;
+    try { uit = def.naar(w, ctx); } catch (fout) { return { fout }; }
+    if (Acties.verzendVorm(uit, null).fout === 'onbekend') return { fout: new Error('geen uitkomst') };
+    return { uit };
+  }
+
+  // De ctx voor naar(): naam(id) is de bijnaam zoals een mens hem typt (Tempel.ctx.namen, anders de stand), en de stand.
+  function maakCtx({ namen, stand } = {}) {
+    return {
+      stand: stand || null,
+      naam(id) {
+        if (namen && Object.hasOwn(namen, id) && namen[id]) return String(namen[id]);
+        const lid = ((stand && stand.leden) || []).find((l) => l && l.id === id);
+        return (lid && lid.naam) || String(id);
+      },
+    };
+  }
+
+  // Van uitkomst naar antwoord van de server. weg: { zorgVoorHome() → Promise<bool>, herlaadHome() → Promise<bool>
+  // (een nieuwe Home, ook als de oude nog vers is), homeBlokken() → blocks, tik(pad, body) → Promise<r> }.
+  // Een commando of toon gaat meteen. Een actie: eerst een verse Home; is die er niet, staat de knop er niet in of zegt
+  // de server 403/410, dan één keer herladen en één keer opnieuw. Geeft { vorm, r }, of { fout: 'niet_in_home' } (het
+  // lukte ook na een nieuwe Home niet) of { fout: 'onbekend' }.
+  async function verstuur(uit, weg) {
+    if (!uit || !uit.actie) {
+      const vorm = Acties.verzendVorm(uit, null);
+      return vorm.fout ? vorm : { vorm, r: await weg.tik(vorm.pad, vorm.body) };
+    }
+    for (let poging = 0; poging < 2; poging += 1) {
+      const vers = await (poging === 0 ? weg.zorgVoorHome() : weg.herlaadHome());
+      const vorm = vers ? Acties.verzendVorm(uit, weg.homeBlokken()) : { fout: 'niet_in_home' };
+      if (vorm.fout === 'onbekend') return vorm;
+      if (!vorm.fout) {
+        const r = await weg.tik(vorm.pad, vorm.body);
+        if (!HERKANS.has(r.status)) return { vorm, r };
+      }
+    }
+    return { fout: 'niet_in_home' };
+  }
+
+  const api = { ledenVoor, veldHtml, uitkomstVan, maakCtx, verstuur, NIET_NU };
+  if (typeof document === 'undefined') return api;
+
+  // ── DOM ──
+  const T = () => window.Tempel;
+  const N = () => window.Navigatie;
+  function maak(tag, klasse, tekst) {
+    const el = document.createElement(tag);
+    if (klasse) el.className = klasse;
+    if (tekst != null) el.textContent = tekst;
+    return el;
+  }
+
+  // De naam van de huidige tab zoals op de tabknop ("Spelen", "Het Rijk"), voor "Terug naar …" in de uitslag.
+  function tabNaam() {
+    const tab = N() && N().huidigeTab();
+    const el = tab ? document.querySelector(`.tabknop[data-tab="${CSS.escape(tab)}"] .tabknop-naam`) : null;
+    return el ? el.textContent : '';
+  }
+
+  const wegVia = (t) => ({
+    zorgVoorHome: () => t.zorgVoorHome(),
+    herlaadHome: () => t.zorgVoorHome({ opnieuw: true }),
+    homeBlokken: () => t.homeBlokken,
+    tik: (pad, body) => t.tik(pad, body),
+  });
+
+  // Een antwoord van de bot als kaart "De Kroket God", zoals in de uitslag. Een melding met knoppen houdt zijn schermId,
+  // zodat die knoppen via de actieroute werken, net als in een melding op Vandaag.
+  function kaartVan(e, c) {
+    const kaart = maak('section', 'uitslag-kaart kaart');
+    kaart.append(maak('b', 'uitslag-van', 'De Kroket God'));
+    const tekst = maak('div', 'uitslag-tekst kg-tekst');
+    // Beide uitvoeren zijn veilig: opmaak.js en de bloklaag escapen alles voordat er opmaak bij komt.
+    if (Array.isArray(e.blocks) && e.blocks.length) {
+      tekst.innerHTML = window.Tempellaag.tempelNaarHtml(e.blocks, { ...c, schermId: e.schermId || '', home: false });
+    } else tekst.innerHTML = window.Opmaak.opmaak(e.text || '', { ...c, sier: true });
+    kaart.append(tekst);
+    return kaart;
+  }
+
+  // { toon }: de meldingen ter plekke, onder de knop. De rest (een venster van de bot: open, push) gaat naar pasToe.
+  function toonAntwoord(doos, effecten) {
+    const t = T();
+    const lijst = Array.isArray(effecten) ? effecten.filter(Boolean) : [];
+    const overig = lijst.filter((e) => e.soort !== 'melding');
+    doos.textContent = '';
+    for (const e of lijst) {
+      if (e.soort === 'melding' && (e.text || (Array.isArray(e.blocks) && e.blocks.length))) doos.append(kaartVan(e, t.ctx));
+    }
+    if (!doos.firstChild && !overig.some((e) => e.soort === 'open' || e.soort === 'push')) {
+      doos.append(maak('p', 'as-stil', 'De Kroket God heeft het vernomen.'));
+    }
+    if (overig.length) t.pasToe(overig);
+  }
+
+  // Eén tik, van uitkomst tot uitslag (of het antwoord ter plekke). Geeft true als de server hem aannam.
+  async function stuur(uit, { vorigePunten, vanaf, terugNaar, antwoord }) {
+    const t = T();
+    const u = await verstuur(uit, wegVia(t));
+    if (u.fout) { t.toast(u.fout === 'niet_in_home' ? NIET_NU : t.fout('hapert')); return false; }
+    const { r, vorm } = u;
+    if (!r.ok) { if (r.status !== 401) t.toast(r.fout); return false; }
+    const effecten = (r.data && r.data.effecten) || [];
+    if (vorm.toon && antwoord) toonAntwoord(antwoord, effecten);
+    else window.Uitslag.open({ effecten, vorigePunten, terugNaar, vanaf });
+    return true;
+  }
+
+  const puntenNu = () => { const s = T().stand; return s && s.ik ? s.ik.punten : undefined; };
+
+  // Actiescherm.open(id, { vooraf }) → het geduwde scherm, of null als er geen definitie met die id is.
+  //   vooraf: { naam: waarde } die al gekozen is, bijv. { tegen: 'UB' } vanaf de kaart van dat lid.
+  // De grote knop staat uit zolang een verplicht veld leeg is, naar() gooit, of er een verzoek loopt.
+  function open(id, { vooraf = {} } = {}) {
+    const t = T();
+    const def = Acties.ACTIES.find((d) => d.id === id);
+    if (!def) { t.toast(t.fout('hapert')); return null; }
+    const velden = Array.isArray(def.velden) ? def.velden : [];
+
+    const wortel = maak('div', 'inhoud actiescherm');
+    const kop = maak('div', 'as-kop');
+    if (def.icoon) {
+      const icoon = maak('span', 'as-icoon', def.icoon);
+      icoon.setAttribute('aria-hidden', 'true');
+      kop.append(icoon);
+    }
+    kop.append(maak('p', 'as-titel', def.titel || ''));
+    const veldenEl = maak('div', 'as-velden');
+    const knop = maak('button', 'knop knop--hoofd knop--breed knop--groot as-knop', def.knop || def.titel || 'Verstuur');
+    knop.type = 'button';
+    knop.disabled = true;
+    const antwoord = maak('div', 'as-antwoord');
+    antwoord.setAttribute('aria-live', 'polite');
+    wortel.append(kop, veldenEl, knop, antwoord);
+
+    let bezig = false;
+    let getekend = false;
+    const ctx = () => maakCtx({ namen: t.ctx && t.ctx.namen, stand: t.stand });
+    const nu = () => uitkomstVan(def, Invoer.leesWaarden(veldenEl), ctx());
+    const werkBij = () => { knop.disabled = bezig || !getekend || !nu().uit; };
+    veldenEl.addEventListener('invoer', werkBij);
+    veldenEl.addEventListener('input', werkBij);
+
+    function tekenVelden() {
+      veldenEl.innerHTML = velden.map((v) => veldHtml(v, { stand: t.stand, titel: def.titel, vooraf })).join('');
+      for (const vak of veldenEl.querySelectorAll('textarea[data-naam]')) {
+        const w = vooraf[vak.dataset.naam];
+        if (w != null) vak.value = String(w);
+      }
+      getekend = true;
+      werkBij();
+    }
+
+    const scherm = N().duw({ titel: def.titel || '', inhoud: wortel });
+    // "Terug naar Spelen" in de uitslag: het vel dicht, en dit scherm ook, als het nog bovenop ligt.
+    const terugNaar = { label: tabNaam(), op: () => { if (scherm.isConnected && N().bovenste() === scherm) N().terug(); } };
+
+    async function druk() {
+      const vanaf = Date.now();
+      if (bezig) return;
+      const u = nu();
+      if (!u.uit) { werkBij(); return; }
+      bezig = true;
+      werkBij();
+      try {
+        await stuur(u.uit, { vorigePunten: puntenNu(), vanaf, terugNaar, antwoord });
+      } catch (err) {
+        console.error(err);
+        t.toast(t.fout('hapert'));
+      } finally {
+        bezig = false;
+        werkBij();
+      }
+    }
+    knop.addEventListener('click', druk);
+
+    // Zonder stand nog geen leden: eerst de stand, dan de velden (anders een leeg raster).
+    if (!t.stand && velden.some((v) => v.soort === 'lid' || v.soort === 'leden')) {
+      Promise.resolve(t.laadStand()).catch(() => null).then(() => { if (scherm.isConnected) tekenVelden(); });
+    } else tekenVelden();
+
+    // Een scherm zonder invoer dat alleen toont (ranglijst, kerfstok …): meteen vragen.
+    if (!velden.length) {
+      const u = nu();
+      if (u.uit && typeof u.uit.toon === 'string') druk();
+    }
+    return scherm;
+  }
+
+  // Een Home-knop zonder eigen definitie (vanuit de tabs): dezelfde weg, zonder velden. Twee tikken op dezelfde knop
+  // terwijl de eerste loopt, worden er één. → Promise<boolean>: nam de server hem aan?
+  const lopend = new Set();
+  async function stuurHomeActie(actionId, { value, vorigePunten, terugNaar } = {}) {
+    const sleutel = `${actionId}\0${value == null ? '' : value}`;
+    if (lopend.has(sleutel)) return false;
+    lopend.add(sleutel);
+    const vanaf = Date.now();
+    try {
+      return await stuur({ actie: value == null ? { action_id: actionId } : { action_id: actionId, value } }, {
+        vorigePunten: vorigePunten !== undefined ? vorigePunten : puntenNu(),
+        vanaf,
+        terugNaar: terugNaar !== undefined ? terugNaar : tabNaam(),
+      });
+    } catch (err) {
+      console.error(err);
+      T().toast(T().fout('hapert'));
+      return false;
+    } finally {
+      lopend.delete(sleutel);
+    }
+  }
+
+  return { ...api, open, stuurHomeActie };
+}));

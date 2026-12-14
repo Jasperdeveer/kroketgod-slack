@@ -1384,3 +1384,15 @@ span.reactie { cursor: default; }
   }
   @keyframes uitslag-in { from { transform: scale(.7); opacity: 0; } to { transform: none; opacity: 1; } }
 }
+
+/* ── Het actiescherm (actiescherm.js): kop, velden zonder keuzelijst en één grote knop; een toon-antwoord eronder ── */
+.actiescherm { display: flex; flex-direction: column; gap: 20px; padding-top: 6px; }
+.as-kop { display: flex; align-items: center; gap: 12px; }
+.as-icoon { font-size: 36px; line-height: 1; }
+.as-titel { margin: 0; font: 400 28px/1.15 var(--sier); color: var(--titel); }
+.as-velden, .as-veld { display: flex; flex-direction: column; gap: 20px; }
+.as-veld { gap: 10px; }
+.as-velden:empty, .as-antwoord:empty { display: none; }
+.as-label { margin: 0; font: 400 20px/1.2 var(--sier); color: var(--titel); }
+.as-antwoord { display: flex; flex-direction: column; gap: 10px; }
+.as-stil { margin: 0; color: var(--dim); font-size: 15px; text-align: center; }
