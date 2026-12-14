@@ -20753,7 +20753,7 @@ function appStand(userId) {
   const lot = loterijStand(loadLoterij(), userId, vandaagDag);
   const openstaand = bouwOpenstaand({
     speelt,
-    deadlines: d.deadlines.map((x) => ({ sleutel: x.sleutel, soort: x.soort, titel: x.titel, kort: x.kort, tot: x.tot, knoppen: x.knoppen.map(knop) })),
+    deadlines: d.deadlines.map((x) => ({ sleutel: x.sleutel, soort: x.soort, titel: x.titel, kort: x.kort, tekst: x.tekst, tot: x.tot, knoppen: x.knoppen.map(knop) })),
     vijand: speelt && w ? { naam: vijandNaam, hp: Math.max(0, raid.hp), maxHp: raid.maxHp, aanvallenOver, deadlineTs: raid.deadlineTs,
       laatsteBeurt: raid.laatsteBeurt, aanvalKnop: w.knoppen.some((k) => k.action_id === 'bamischijf_aanval') } : null,
     loterij: speelt ? { mijnLoten: lot.mijnLoten, pot: lot.pot,
