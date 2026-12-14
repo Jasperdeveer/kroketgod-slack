@@ -38,6 +38,10 @@
   --mosterd: #e8b75a;
   --rood: #ef5b43;
   --groen: #8fd18a;
+  --soort-strijd: #ef5b43; /* rood */
+  --soort-geluk: #8fd18a; /* groen */
+  --soort-handel: #e8b75a; /* goud */
+  --soort-rijk: #b794e6; /* paars */
   --balk: rgba(13, 9, 5, .82);
   --statusband: transparent;
   /* het oude perkament heet nu kaart; de namen blijven, zodat oude markup meegaat */
@@ -1520,3 +1524,46 @@ button.vd-kaart:disabled { opacity: .55; }
 
 .vd-voet { display: flex; flex-direction: column; align-items: center; gap: 12px; padding: 6px 12px 2px; text-align: center; }
 .vd-voetregel { margin: 0; color: var(--zacht); font-size: 12px; line-height: 1.5; }
+
+/* ── Spelen (app/spelen.js): de uitgelichte kaart, veegrijen per soort en het vangnet Overig ── */
+.spelen > section { margin-bottom: 22px; }
+.spelen > section > .tl-kop { margin-bottom: 10px; }
+.sp-kaart--strijd { --soort: var(--soort-strijd); }
+.sp-kaart--geluk { --soort: var(--soort-geluk); }
+.sp-kaart--handel { --soort: var(--soort-handel); }
+.sp-kaart--rijk { --soort: var(--soort-rijk); }
+.sp-kaart--overig { --soort: var(--dim); }
+.sp-uitgelicht {
+  display: flex; flex-direction: column; align-items: flex-start; gap: 8px; width: 100%; min-height: 44px; padding: 16px;
+  border: 1px solid color-mix(in srgb, var(--soort, var(--goud)) 55%, transparent); border-radius: var(--r);
+  background: linear-gradient(135deg, color-mix(in srgb, var(--soort, var(--goud)) 22%, var(--vlak)), var(--vlak) 70%);
+  box-shadow: var(--kaart-glans); color: var(--tekst); font: inherit; text-align: left; cursor: pointer;
+}
+.sp-uitgelicht-label { color: var(--soort, var(--goud)); font-size: 11.5px; font-weight: 700; letter-spacing: 1px; text-transform: uppercase; }
+.sp-uitgelicht-kop { display: flex; align-items: center; gap: 12px; }
+.sp-uitgelicht-titel { font: 400 28px/1.1 var(--sier); color: var(--titel); overflow-wrap: anywhere; }
+.sp-icoon { font-size: 26px; line-height: 1; }
+.sp-icoon--groot { font-size: 40px; }
+.sp-rij {
+  display: flex; gap: 10px; margin: 0 calc(-1 * var(--rechts)) 0 calc(-1 * var(--links)); padding: 2px var(--rechts) 6px var(--links);
+  overflow-x: auto; list-style: none; scroll-snap-type: x mandatory; scroll-padding: 0 var(--links); scrollbar-width: none;
+  touch-action: pan-x pan-y;
+}
+.sp-rij::-webkit-scrollbar { display: none; }
+.sp-rij > li { display: flex; flex: 0 0 132px; scroll-snap-align: start; }
+.sp-rij--raster { flex-wrap: wrap; overflow-x: visible; scroll-snap-type: none; }
+.sp-kaart {
+  display: flex; flex-direction: column; align-items: flex-start; gap: 6px; width: 100%; min-height: 96px; padding: 12px;
+  border: 1px solid var(--kaart-rand); border-top: 3px solid var(--soort, var(--goud)); border-radius: 16px;
+  background: var(--kaart); box-shadow: var(--kaart-glans); color: var(--tekst); font: inherit; text-align: left; cursor: pointer;
+  transition: transform .14s var(--veer), opacity .14s;
+}
+.sp-kaart:active, .sp-uitgelicht:active { transform: scale(.97); opacity: .88; }
+.sp-kaart:focus-visible, .sp-uitgelicht:focus-visible { outline: 2px solid var(--goud-licht); outline-offset: 2px; }
+.sp-titel { font-weight: 700; overflow-wrap: anywhere; }
+.sp-status { margin-top: auto; padding: 2px 8px; border-radius: 999px; background: var(--goud-zacht); color: var(--dim); font-size: 12.5px; }
+.sp-status--klaar { background: color-mix(in srgb, var(--groen) 16%, transparent); color: var(--groen); }
+@media (prefers-reduced-motion: reduce) {
+  .sp-kaart, .sp-uitgelicht { transition: none; }
+  .sp-kaart:active, .sp-uitgelicht:active { transform: none; }
+}

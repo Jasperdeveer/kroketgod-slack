@@ -188,15 +188,20 @@
 
   const puntenNu = () => { const s = T().stand; return s && s.ik ? s.ik.punten : undefined; };
 
-  // Actiescherm.open(id, { vooraf, knop }) → het geduwde scherm, of null als er geen definitie met die id is.
+  // Actiescherm.open(id, { vooraf, knop }) (openDef(def, …) met een losse definitie) → het geduwde scherm, of null als er geen definitie met die id is.
   //   vooraf: { naam: waarde } die al gekozen is, bijv. { tegen: 'UB' } vanaf de kaart van dat lid.
   //   knop: { action_id, value? } van de Home-knop waarmee het scherm opengaat (Vandaag); naar() leest hem als
   //   ctx.knop, bv. de lid-id uit claim_vergeven_UB bij een voorvoegsel (knop:claim_*). Zonder knop is ctx.knop null.
   // De grote knop staat uit zolang een verplicht veld leeg is, naar() gooit, of er een verzoek loopt.
-  function open(id, { vooraf = {}, knop: vanKnop = null } = {}) {
-    const t = T();
+  function open(id, opties = {}) {
     const def = Acties.ACTIES.find((d) => d.id === id);
-    if (!def) { t.toast(t.fout('hapert')); return null; }
+    if (!def) { T().toast(T().fout('hapert')); return null; }
+    return openDef(def, opties);
+  }
+
+  // Dezelfde weg voor een definitie die niet in Acties.ACTIES staat (Spelen: een commando zonder eigen scherm).
+  function openDef(def, { vooraf = {}, knop: vanKnop = null } = {}) {
+    const t = T();
     const velden = Array.isArray(def.velden) ? def.velden : [];
 
     const wortel = maak('div', 'inhoud actiescherm');
@@ -292,5 +297,5 @@
     }
   }
 
-  return { ...api, open, stuurHomeActie };
+  return { ...api, open, openDef, stuurHomeActie };
 }));

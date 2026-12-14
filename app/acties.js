@@ -98,7 +98,7 @@
     return { pad: 'api/actie', body: { schermId: 'home', action } };
   }
 
-  const api = { ACTIES, plekVan, sleutelsVan, overig, verzendVorm };
+  const api = { ACTIES, plekVan, sleutelsVan, overig, verzendVorm, homeElementen };
   if (typeof window === 'undefined') { module.exports = api; return; }
   window.Acties = api;
 })();
