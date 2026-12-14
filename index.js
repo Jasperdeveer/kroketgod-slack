@@ -171,7 +171,7 @@ const { bewaarBericht } = require('./lib/apppostvak.js');
 const { isWeekendAms, getAmsOffsetMs, getMondayOfWeek, secondenTotVrijdagMiddag, volgendeMiddernachtPacific } = require('./lib/tijd.js');
 const { normaliseerOndertekening, splitsVoorBlokken, kiesKlasse, ontschreeuw, isSchreeuwer, roepUit, zonderToegestaanGeschreeuw, herhaaltZich } = require('./lib/tekst.js');
 const { commandoRegister, promptOverzicht, isAdminCommando, SUGGESTIES: commandoSuggesties } = require('./lib/commandoregister.js');
-const { bouwCommandoMenus, bouwMenuBlocks, bouwCommandoModal, bouwCommandoTekst, leesModalWaarden, heeftVelden } = require('./lib/homecommandos.js');
+const { bouwCommandoMenus, bouwMenuBlocks, bouwCommandoModal, bouwCommandoTekst, leesModalWaarden, naamVoorCommando, heeftVelden } = require('./lib/homecommandos.js');
 const { hpBalk, homeTabel, homeBalken, homeVoortgang, homeVoortgangInline, ladingMeter, METER_MAX, homeKaartKop } = require('./lib/blocks.js');
 const { loadInstellingen, instelling, saveInstellingen, dashboardPatchFout } = require('./lib/instellingen.js');
 const { maakRegister } = require('./lib/appregister.js');
@@ -6748,7 +6748,7 @@ async function voerFluisterUit({ command, respond, client, kanaal }) {
   saveFluisteringen({ items: fluister.bewaar(loadFluisteringen().items, fluister.nieuw({ van, aan: p.aan, anoniem: p.anoniem, tekst: p.tekst, nu }), nu) });
   // Push: de eigen soort, neutraal (zie boven). Nooit naar de afzender (die kan de ontvanger niet zijn).
   pushMelding(p.aan, 'fluister', 'gewoon', {}, 'postvak');
-  await zeg(fluister.bevestiging({ naam: naamVan(p.aan), anoniem: p.anoniem, heeftApp: appSessies.heeftApp(p.aan) }));
+  await zeg(fluister.bevestiging({ naam: naamVan(p.aan), anoniem: p.anoniem, heeftApp: appSessies.heeftApp(p.aan), zonderSlack: ZONDER_SLACK }));
 }
 
 // ── Slash command ──────────────────────────────────────────────────────────────
@@ -22276,7 +22276,7 @@ app.view('home_cmd_modal', async ({ ack, body, view, client }) => {
   await ack({ response_action: 'clear' }); // sluit ook het commandovenster eronder
   try {
     const members = loadMembers();
-    const waarden = leesModalWaarden(view.private_metadata, view.state.values, id => members[id]?.bijnaam || id);
+    const waarden = leesModalWaarden(view.private_metadata, view.state.values, naamVoorCommando(view.private_metadata, id => members[id]?.bijnaam || id));
     await voerHomeCommandoUit(client, body.user.id, bouwCommandoTekst(view.private_metadata, waarden), body.trigger_id, view.private_metadata);
   } catch (err) { await meldFout(client, body, 'Home-commandoformulier', err); }
 });
