@@ -1,5 +1,5 @@
 // De Tempel 2.0: het register van schermen (één definitie per commando of Home-knop) en het vangnet dat laat zien wat
-// nog geen eigen scherm heeft. De definities komen in Taak 12 t/m 14; hier alleen de vorm en het vangnet.
+// nog geen eigen scherm heeft. De definities van Vandaag staan hieronder (Taak 12); Spelen, Het Rijk en Ik komen in Taak 13 en 14.
 // Een definitie: { id, titel, icoon, tab, sectie, sleutels: ['cmd:duel', 'knop:open_duel', 'menu:casino'], velden: [...],
 //   naar(waarden, ctx) → { commando } | { actie: { action_id, value? } } | { toon }, zichtbaar?(stand) }.
 //   ctx (actiescherm.js, maakCtx): { naam(id) → de bijnaam, stand }. naar mag gooien (bijv. Error('reden')): de knop
@@ -13,6 +13,122 @@
 
 (function () {
   const ACTIES = [];
+
+  // ── Vandaag (Taak 12). Elke grammatica is bevestigd in index.js (regelnummers bij het commando). ──
+  // Een reden of wens staat in één regel in het commando: regeleinden worden spaties. Een bijnaam gaat nooit door deze
+  // functie: ctx.naam(id) letterlijk, want vervangNamen (index.js) schermt hele bijnamen af en getMemberByNaam zoekt op de volle naam.
+  const eenRegel = (t) => String(t == null ? '' : t).replace(/\s*[\r\n]+\s*/g, ' ').trim();
+  const heeft = (t) => eenRegel(t) !== '';
+  const lijstVan = (w) => (Array.isArray(w) ? w : w == null || w === '' ? [] : [w]);
+
+  ACTIES.push(
+    // eer: index.js:7548. Eerst de reden na het eerste " voor " (verplicht), dan de namen gesplitst op " en " of ",".
+    // De Home-knop open_eer (modal_eer) roept voerEer aan met dezelfde invoer.
+    {
+      id: 'eer', titel: 'Eer geven', icoon: '🙏', tab: 'vandaag', knop: 'Eer geven',
+      sleutels: ['cmd:eer', 'knop:open_eer'],
+      velden: [
+        { naam: 'leden', soort: 'leden', label: 'Wie eert u?' },
+        { naam: 'reden', soort: 'tekst', label: 'Waarom?', hint: 'Wat deed die volgeling? Hoe concreter, hoe zwaarder de Raad weegt.', max: 300 },
+      ],
+      naar(w, ctx) {
+        const leden = lijstVan(w.leden);
+        if (!leden.length) throw new Error('leden');
+        if (!heeft(w.reden)) throw new Error('reden');
+        return { commando: `eer ${leden.map((id) => ctx.naam(id)).join(' en ')} voor ${eenRegel(w.reden)}` };
+      },
+    },
+
+    // raadpleeg: index.js:7085 met lib/raadpleeg.js parseRaadpleeg: het eerste woord na raadpleeg is het ritueel
+    // (horoscoop, biecht, orakel, canoniseer), de rest is de zonde, de vraag of de naam. open_raadpleeg opent hetzelfde
+    // rituelenvenster (bouwCommandoModal met RAADPLEEG_SJABLOON) dat dit commando intypt.
+    {
+      id: 'raadpleeg', titel: 'Raadpleeg de Kroket God', icoon: '🔮', tab: 'vandaag', knop: 'Raadpleeg',
+      sleutels: ['cmd:raadpleeg', 'knop:open_raadpleeg'],
+      velden: [
+        { naam: 'ritueel', soort: 'keuze', label: 'Welk ritueel?', opties: [
+          { waarde: 'horoscoop', tekst: 'Horoscoop' }, { waarde: 'biecht', tekst: 'Biecht' },
+          { waarde: 'orakel', tekst: 'Orakel' }, { waarde: 'canoniseer', tekst: 'Canoniseer' }] },
+        { naam: 'rest', soort: 'tekst', label: 'Uw zonde, vraag of naam', optioneel: true, max: 300,
+          hint: 'Biecht: uw zonde. Orakel: uw vraag. Canoniseer: de naam van een lid. Horoscoop: leeg laten.' },
+      ],
+      naar(w) {
+        const ritueel = String(w.ritueel || '');
+        if (!['horoscoop', 'biecht', 'orakel', 'canoniseer'].includes(ritueel)) throw new Error('ritueel');
+        if (ritueel === 'horoscoop') return { commando: 'raadpleeg horoscoop' };
+        if (!heeft(w.rest)) throw new Error('rest');
+        return { commando: `raadpleeg ${ritueel} ${eenRegel(w.rest)}` };
+      },
+    },
+
+    // frituur: index.js:7986 -> ontleedVisioenWens (index.js:16678). "portret van <naam>" voor een lid (naam hoogstens 40
+    // tekens), anders de wens zelf, en achter een | de stijl (een deel van een stijlnaam volstaat). Leeg is het standaardvisioen.
+    // open_visioen (modal_visioen) smeedt dezelfde tekst: "portret van <bijnaam>" of de wens, " | " stijl.
+    {
+      id: 'frituur', titel: 'Frituur-visioen', icoon: '🔮', tab: 'vandaag', knop: 'Laat het fritueren',
+      sleutels: ['cmd:frituur', 'knop:open_visioen'],
+      velden: [
+        { naam: 'soort', soort: 'keuze', label: 'Wat wilt u zien?', optioneel: true, opties: [
+          { waarde: 'wens', tekst: 'Een eigen wens' }, { waarde: 'portret', tekst: 'Een staatsieportret' }] },
+        { naam: 'wens', soort: 'tekst', label: 'Wat moet de Kroket God tonen?', optioneel: true, max: 300,
+          hint: 'De almachtige Kroket God op zijn troon. Leeg laten mag.' },
+        { naam: 'lid', soort: 'lid', label: 'Een portret van wie?', optioneel: true, metZelf: true },
+        { naam: 'stijl', soort: 'tekst', label: 'Stijl', optioneel: true, max: 40,
+          hint: 'Bijvoorbeeld tarot, ukiyo-e of risograph. Leeg laten: de Raad kiest.' },
+      ],
+      naar(w, ctx) {
+        const pijp = (t) => eenRegel(t).replace(/\|/g, '/'); // een | in de wens zou als stijlscheiding gelezen worden
+        let onderwerp;
+        if (w.soort === 'portret') {
+          if (!w.lid) throw new Error('lid');
+          onderwerp = `portret van ${ctx.naam(w.lid)}`;
+        } else onderwerp = pijp(w.wens);
+        const stijl = pijp(w.stijl);
+        return { commando: ['frituur', stijl ? `${onderwerp ? `${onderwerp} ` : ''}| ${stijl}` : onderwerp].filter(Boolean).join(' ') };
+      },
+    },
+
+    // gun: index.js:7536. "gun <naam>" (of "gunst <naam>"). open_gunst opent een venster met één keuze (modal_gunst) dat
+    // voerGunst aanroept, net als dit commando: dezelfde weg dus, ook al is er geen Home-actie nodig.
+    {
+      id: 'gunnen', titel: 'Een gunst', icoon: '🎁', tab: 'vandaag', knop: 'Gunnen',
+      sleutels: ['cmd:gun', 'knop:open_gunst'],
+      velden: [{ naam: 'lid', soort: 'lid', label: 'Aan wie?', weergave: 'kaarten' }],
+      naar(w, ctx) {
+        if (!w.lid) throw new Error('lid');
+        return { commando: `gun ${ctx.naam(w.lid)}` };
+      },
+    },
+
+    // opdrachten (index.js:8262), verhoor (index.js:8324) en missie (index.js:7212): alleen lezen, dus het antwoord staat
+    // meteen op het scherm.
+    { id: 'opdrachten', titel: 'Uw opdrachten', icoon: '📜', tab: 'vandaag', sleutels: ['cmd:opdrachten'], naar: () => ({ toon: 'opdrachten' }) },
+    { id: 'verhoor', titel: 'Het Verhoor', icoon: '🕯️', tab: 'vandaag', sleutels: ['cmd:verhoor'], naar: () => ({ toon: 'verhoor' }) },
+    { id: 'missie', titel: 'Stille Missie', icoon: '🤫', tab: 'vandaag', sleutels: ['cmd:missie'], naar: () => ({ toon: 'missie' }) },
+
+    // bede: index.js:8557, "bede <punt|vloek|vrede>" (BEDEN, index.js:13878). open_bede (modal_bede) roept legBede aan met
+    // dezelfde keuze.
+    {
+      id: 'bede', titel: 'De bede', icoon: '🕳️', tab: 'vandaag', knop: 'Bede leggen',
+      sleutels: ['cmd:bede', 'knop:open_bede'],
+      velden: [{ naam: 'soort', soort: 'keuze', label: 'Wat vraagt u?', opties: [
+        { waarde: 'punt', tekst: '🤲 Sta mij één kroketpunt af' },
+        { waarde: 'vloek', tekst: '🧹 Haal de vloek van mij af' },
+        { waarde: 'vrede', tekst: '🪵 Wis onze kerfstok' }] }],
+      naar(w) {
+        if (!['punt', 'vloek', 'vrede'].includes(w.soort)) throw new Error('soort');
+        return { commando: `bede ${w.soort}` };
+      },
+    },
+
+    // sus: index.js:8550 ("sus", "vrede" of "sus vete"); de Home-knop sus_vete roept dezelfde susVete aan. Het kost een
+    // punt, dus geen { toon }: pas na de tik op de grote knop.
+    {
+      id: 'sus', titel: 'De vete sussen', icoon: '🕊️', tab: 'vandaag', knop: 'Vrede stichten',
+      sleutels: ['cmd:sus', 'knop:sus_vete'],
+      naar: () => ({ commando: 'sus' }),
+    },
+  );
 
   const NIET_TELLEN = new Set(['knop:home_verversen']);
 
