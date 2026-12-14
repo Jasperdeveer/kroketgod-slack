@@ -11,14 +11,15 @@ const { TOEGESTAAN } = require('../../lib/appstand.js');
 const FORTUIN = 'zondebok';
 
 harnas(async (h) => {
-  const { appStand, alleCommandos, geheimeCommandos, dagSleutel, rkStaat, rkBewaar, bouwAppHomeBlocks, OPPERKROKET_ID } = h.index;
+  const { appStand, alleCommandos, geheimeCommandos, dagSleutel, rkStaat, rkBewaar, bouwAppHomeBlocks, bouwAppHome2Blocks, OPPERKROKET_ID } = h.index;
   h.ok(typeof appStand === 'function' && typeof alleCommandos === 'function' && typeof geheimeCommandos === 'function',
     'appStand, alleCommandos en geheimeCommandos staan in de rooktest-export');
 
   const week = getMondayOfWeek();
   h.schrijf('instellingen.json', { weekendRust: false });
   h.schrijf('verbanning.json', {});
-  h.schrijf('bamischijf.json', { actief: true, hp: 30, maxHp: 51, strijders: { UA: { schade: 3 }, UB: { schade: 2 } },
+  // Een razende vijand (20 van 51) die voor de tweede week terug is en punten van UA in zijn buit heeft.
+  h.schrijf('bamischijf.json', { actief: true, hp: 20, maxHp: 51, wrok: 1, strijders: { UA: { schade: 3, verloren: 2 }, UB: { schade: 2 } },
     vijand: { key: 'airfryer_kroket', naam: 'De Airfryer-Kroket' } });
 
   // ── De stand van UA ──
@@ -38,9 +39,47 @@ harnas(async (h) => {
   h.ok(duel?.tekst === '⚔️ Duelleren', `de actieknoppen met hun tekst (${s.beurt.acties.map((a) => a.action_id).join(', ')})`);
   h.ok(s.beurt.status.length > 0 && s.beurt.status.every((r) => typeof r === 'string'), `de inforegels als status (${s.beurt.status.length})`);
   h.ok(Array.isArray(s.beurt.deadlines), 'deadlines is een lijst');
-  h.ok(s.vijand?.naam === 'De Airfryer-Kroket' && s.vijand.hp === 30 && s.vijand.maxHp === 51 && s.vijand.schade === 3
+  h.ok(s.vijand?.naam === 'De Airfryer-Kroket' && s.vijand.hp === 20 && s.vijand.maxHp === 51 && s.vijand.schade === 3
     && s.vijand.strijders === 2 && s.vijand.knoppen.some((k) => k.action_id === 'bamischijf_aanval'),
   `de weekvijand met hp, schade, strijders en knoppen (${JSON.stringify(s.vijand)})`);
+  // ── R10: alles wat top_beurt en top_weekvijand van de Home tonen ──
+  // Elke statusregel van een actieknop staat letterlijk op de kaart van Home 2.0.
+  const home2 = JSON.stringify(bouwAppHome2Blocks('UA'));
+  const inJson = (json, tekst) => json.includes(JSON.stringify(tekst).slice(1, -1));
+  h.ok(s.beurt.acties.every((a) => typeof a.status === 'string'), 'elke actieknop heeft een statusregel (tekst)');
+  h.ok(/^Nog \d+ duels? vandaag$/.test(duel?.status) && s.beurt.acties.find((a) => a.action_id === 'open_roof')?.status === 'Eén roof per week',
+    `de statusregels van duel en roof (${duel?.status})`);
+  const metStatus = s.beurt.acties.filter((a) => a.status);
+  h.ok(metStatus.length > 0 && metStatus.every((a) => inJson(home2, a.status)), `de statusregels staan zo op de kaarten van Home 2.0 (${metStatus.length})`);
+  h.ok(s.beurt.opdrachten.every((o) => ['', 'herkansing', 'vandaag niet haalbaar'].includes(o.noot)), 'elke opdracht heeft een noot (tekst)');
+  // De boetedoening uit de biecht: een extra dag-opdracht na de andere, zoals in opdrachtRegelsCompact.
+  const biecht = (voldaan) => h.schrijf('raadpleeg.json', { datum: dagSleutel(), heilige: null,
+    leden: { UA: { biecht: { uitkomst: 'boete', boete: { actie: 'offer', tekst: 'breng een offer' }, voldaan } } } });
+  const dagEnBoete = () => {
+    const o = appStand('UA').beurt.opdrachten;
+    const laatsteDag = o.filter((x) => x.wanneer === 'dag').at(-1);
+    return { o, laatsteDag, opPlek: o.indexOf(laatsteDag) === o.findIndex((x) => x.wanneer === 'week') - 1 };
+  };
+  biecht(false);
+  const open = dagEnBoete();
+  h.ok(open.opPlek && JSON.stringify(open.laatsteDag) === JSON.stringify({ tekst: 'Boetedoening: breng een offer', nu: 0, doel: 1, beloning: 1, klaar: false, wanneer: 'dag', noot: '' }),
+    `de boetedoening is de laatste dag-opdracht (${JSON.stringify(open.laatsteDag)})`);
+  biecht(true);
+  const voldaan = dagEnBoete().laatsteDag;
+  h.ok(voldaan.tekst === 'Boetedoening: breng een offer' && voldaan.klaar === true && voldaan.nu === 1, 'een voldane boetedoening is klaar');
+  h.schrijf('raadpleeg.json', { datum: dagSleutel(), heilige: null, leden: {} });
+  h.ok(!appStand('UA').beurt.opdrachten.some((o) => o.tekst.startsWith('Boetedoening')), 'zonder boete geen boetedoening');
+  // De weekvijand: de extra regels en razend, zoals de sectie WEEKVIJAND van de klassieke Home ze toont.
+  const vijandBlok = JSON.stringify(bouwAppHomeBlocks('UA').filter((b) => /^top_weekvijand_/.test(b.block_id || '')));
+  h.ok(s.vijand.regels.some((r) => r.includes('In zijn buit: 2')) && s.vijand.regels.some((r) => r.includes('Voor de 2e week terug')),
+    `de vijand heeft zijn extra regels (${JSON.stringify(s.vijand.regels)})`);
+  h.ok(s.vijand.regels.every((r) => inJson(vijandBlok, r)), 'elke extra regel staat zo in de Home');
+  h.ok(s.vijand.razend === true && vijandBlok.includes('😡 razend'), 'razend, net als in de Home');
+  // Het seizoen: de week en de eigen bijdrage, zoals het seizoensblok van de Home ze toont.
+  const sz = h.lees('seizoen.json');
+  h.ok(s.seizoen.week === sz.fase && s.seizoen.bijdrage === (sz.bijdragen?.UA || 0) && s.seizoen.bijdrage > 0,
+    `seizoen: week ${s.seizoen.week} en bijdrage ${s.seizoen.bijdrage}`);
+
   h.ok(s.vandaag.length >= 1 && s.vandaag.length <= 4 && s.vandaag.every((r) => !r.includes('VANDAAG') && !r.startsWith('>')),
     `vandaag: één tot vier losse regels (${JSON.stringify(s.vandaag)})`);
   // Een drukke dag: een licht tribunaal en de Hete Kroket bij UA. Elke regel van VANDAAG wordt een eigen regel.

@@ -20692,15 +20692,22 @@ function appStand(userId) {
   // Zoals de Home: een verbannen lid (Home 2.0) en een niet-lid (de klassieke Home) hebben geen beurt.
   const speelt = !!members[userId] && !verbannen;
   const knop = (k) => ({ action_id: k.action_id, tekst: k.text?.text ?? '', ...(k.value !== undefined && { value: k.value }) });
-  const d = speelt ? uwBeurtDelen(userId) : { info: [], acties: [], deadlines: [] };
+  const d = speelt ? uwBeurtDelen(userId) : { info: [], acties: [], status: {}, deadlines: [] };
   const overzicht = speelt ? opdrachtOverzicht(userId) : { dag: [], week: [] };
-  const opdracht = ({ o, klaar, nu }) => ({ tekst: opdrachtTekst(o), nu, doel: o.doel, beloning: o.beloning, klaar });
+  // De noot zoals opdrachtRegelsCompact hem achter de regel zet.
+  const opdracht = ({ o, klaar, nu }) => ({ tekst: opdrachtTekst(o), nu, doel: o.doel, beloning: o.beloning, klaar,
+    noot: o.verving ? 'herkansing' : o.onhaalbaar ? 'vandaag niet haalbaar' : '' });
+  // De boetedoening uit de biecht: in opdrachtRegelsCompact een regel na de dag-opdrachten.
+  const biecht = speelt ? raadpleegStaat().leden[userId]?.biecht : null;
+  const boete = biecht?.boete ? [{ tekst: `Boetedoening: ${biecht.boete.tekst}`, nu: biecht.voldaan ? 1 : 0, doel: 1, beloning: 1,
+    klaar: !!biecht.voldaan, noot: '' }] : [];
 
   // De weekvijand: de getallen die weekvijandDelen als tekst toont, uit dezelfde bron en met dezelfde regels.
   const w = weekvijandDelen(userId, verbannen);
   const raid = readJSON('bamischijf.json', {});
   const vandaagKey = new Intl.DateTimeFormat('nl-NL', { timeZone: 'Europe/Amsterdam' }).format(new Date());
   const strijder = raid.strijders?.[userId];
+  const gave = gaveVan(raid.vijand?.key);
 
   // VANDAAG: de regels uit vandaagBlokken, los, zonder de kop (die laat Home 2.0 ook weg) en zonder het citaatteken.
   const vandaag = vandaagBlokken(userId)
@@ -20710,7 +20717,7 @@ function appStand(userId) {
     .map((r) => r.replace(/^> ?/, ''))
     .filter(Boolean);
 
-  // Het seizoen zoals het wereldbord het toont, alleen als het loopt.
+  // Het seizoen zoals het wereldbord en het seizoensblok van de Home het tonen (week, uw bijdrage), alleen als het loopt.
   const sz = loadSeizoen();
   const fase = sz?.status === 'actief' ? SEIZOEN_FASES[Math.min(sz.fase, SEIZOEN_WEKEN) - 1] : null;
   const mijnTitels = new Set(titelsVan(userId).map((t) => t.key));
@@ -20740,9 +20747,9 @@ function appStand(userId) {
     roem: loadRoem(),
     rangVan: (roem) => { const [emoji, ...naam] = rangNaam(roem).split(' '); return { emoji, naam: naam.join(' ') }; },
     volgendeVan: volgendeDrempel,
-    opdrachten: { dag: overzicht.dag.map(opdracht), week: overzicht.week.map(opdracht) },
+    opdrachten: { dag: [...overzicht.dag.map(opdracht), ...boete], week: overzicht.week.map(opdracht) },
     beurt: {
-      acties: d.acties.map(knop),
+      acties: d.acties.map((k) => ({ ...knop(k), status: d.status[k.action_id] ?? '' })),
       status: d.info,
       deadlines: d.deadlines.map((x) => ({ tekst: x.tekst, knoppen: x.knoppen.map(knop) })),
     },
@@ -20756,9 +20763,12 @@ function appStand(userId) {
       strijders: Object.keys(raid.strijders || {}).length,
       aanvallenOver: Math.max(0, aanvalsLimiet(raid, vandaagKey) - aanvallenGedaan(strijder, vandaagKey)),
       knoppen: w.knoppen.map(knop),
+      regels: w.extra,
+      razend: isRazend(raid, gave), // dezelfde toets als de statsregel van weekvijandDelen
     } : undefined,
     vandaag,
-    seizoen: fase ? { nummer: sz.nummer, naam: sz.dreiging?.naam, fase: fase.naam, voortgang: (sz.maxHp - sz.hp) / sz.maxHp } : undefined,
+    seizoen: fase ? { nummer: sz.nummer, naam: sz.dreiging?.naam, fase: fase.naam, week: sz.fase, voortgang: (sz.maxHp - sz.hp) / sz.maxHp,
+      bijdrage: sz.bijdragen?.[userId] || 0 } : undefined,
     titels: Object.entries(TITELS).map(([key, t]) => ({ naam: t.naam, emoji: t.icoon, behaald: mijnTitels.has(key) })),
     rollen: {
       opperkroket: !!getVoorrechten(userId).decreet, // de rang die `decreet` ontsluit (zie de decreet-handler)
