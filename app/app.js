@@ -150,8 +150,67 @@
       return ververs({ deel: true });
     };
   }
+  // ── Keuzes van de bot (app/blokken.js met de bouwstenen van app/invoer.js) ──
+  // Alleen de DOM die ze krijgen, zodat Node ze test met een nep-DOM (lib/appkeuze.test.js).
+  // gekozenIn(doos): de waarden die aan staan (aria-pressed), een lid (data-lid) of een optie (data-waarde).
+  // actieVan(el, keuze): de actie zoals Slack hem stuurt: de haken van data-actie plus de keuze (Blokken.keuzeUit).
+  const gekozenIn = (doos) => [...doos.querySelectorAll('[aria-pressed="true"]')].map((k) => k.dataset.lid ?? k.dataset.waarde);
+  const actieVan = (el, keuze) => ({ ...JSON.parse(el.dataset.actie), ...keuze });
+
+  // De plek voor de fout van een block_id: de .kg-veld van zijn veld (een tekstveld met name, of een bouwsteen met
+  // data-naam en data-type, nooit een keuze met een actie). Geen plek: null, dan wordt het een toast.
+  function foutPlek(wortel, blockId) {
+    const veld = [...wortel.querySelectorAll('[name], [data-naam][data-type]:not([data-actie])')]
+      .find((x) => String(x.getAttribute('name') ?? x.dataset.naam).startsWith(`${blockId}.`));
+    return (veld && veld.closest('.kg-veld')) || null;
+  }
+
+  // Een keuze buiten een input-blok (knoppen, lijst of raster met data-actie op de doos): een tik stuurt meteen de
+  // actie, zoals de keuzelijst in Slack.
+  // vang(ev), in de vangfase van de klik: met een confirm (data-bevestig) vraagt bevestig(tekst) het eerst. Nee houdt de
+  //   klik tegen vóór Invoer.koppel de keuze zet: de keuze blijft wat hij was en er gaat niets weg.
+  // bijInvoer(ev), na 'invoer' van Invoer.koppel: de kop van de uitklap toont de keuze (Blokken.uitklapKop, als tekst),
+  //   één keuze sluit de uitklap en geeft de focus aan zijn kop (anders verdwijnt de focus met de verborgen knop), en
+  //   stuur(doos, keuze) verstuurt de keuze in de Slack-vorm. Een keuze in een input-blok heeft geen data-actie: die
+  //   gaat mee met Verstuur (verzamelState).
+  function maakKeuzeActies({ Blokken, bevestig, stuur }) {
+    const keuzeDoos = (el) => {
+      const doos = el && el.closest && el.closest('[data-actie]');
+      return doos && Blokken.KEUZE.has(doos.dataset.type) && (doos.dataset.scherm || doos.closest('[data-bron]')) ? doos : null;
+    };
+    const tekstVan = (knop) => (knop.querySelector('.inv-rij-tekst, .inv-naam') || knop).textContent;
+    function vang(ev) {
+      const knop = ev.target && ev.target.closest && ev.target.closest('.inv-knop');
+      const doos = knop && keuzeDoos(knop);
+      if (doos && doos.dataset.bevestig && !bevestig(doos.dataset.bevestig)) {
+        ev.stopPropagation();
+        ev.preventDefault();
+      }
+    }
+    function bijInvoer(ev) {
+      const doos = keuzeDoos(ev.target);
+      if (!doos) return;
+      const keuze = Blokken.keuzeUit(doos.dataset.type, gekozenIn(doos));
+      const uitklap = doos.closest('details');
+      const kop = uitklap && uitklap.querySelector('summary');
+      if (kop && kop.dataset.plaatshouder != null) {
+        kop.textContent = Blokken.uitklapKop([...doos.querySelectorAll('[aria-pressed="true"]')].map(tekstVan), kop.dataset.plaatshouder);
+      }
+      if (keuze.selected_option === null || keuze.selected_user === null) return;
+      if (uitklap && !keuze.selected_options && uitklap.hasAttribute('open')) {
+        uitklap.removeAttribute('open');
+        if (kop) kop.focus();
+      }
+      stuur(doos, keuze);
+    }
+    return { vang, bijInvoer };
+  }
+
   if (typeof window === 'undefined') {
-    module.exports = { maakTikgeheugen, maakHomeKopie, magKopieTonen, maakSamenloop, maakHomeZorg, maakVerversing, maakVanzelfVerversen };
+    module.exports = {
+      maakTikgeheugen, maakHomeKopie, magKopieTonen, maakSamenloop, maakHomeZorg, maakVerversing, maakVanzelfVerversen,
+      maakKeuzeActies, actieVan, foutPlek,
+    };
     return;
   }
 
@@ -645,7 +704,6 @@
   // Slack's view.state.values uit de invoervelden zonder data-actie: een bouwsteen van invoer.js (knoppen, lijst, raster:
   // wat aan staat; plus en min: het getal; data-naam="<block_id>.<action_id>") of een tekstveld (name). De Slack-vorm
   // maakt Blokken.stateUit.
-  const gekozenIn = (doos) => [...doos.querySelectorAll('[aria-pressed="true"]')].map((k) => k.dataset.lid ?? k.dataset.waarde);
   function verzamelState(wortel) {
     const velden = [];
     for (const el of wortel.querySelectorAll('[data-type]:not([data-actie])')) {
@@ -674,13 +732,11 @@
   // Elke fout onder het veld van zijn block_id; zonder zo'n veld als toast.
   function toonFouten(v, fouten) {
     for (const [blockId, tekst] of Object.entries(fouten)) {
-      // Een tekstveld heeft name, een bouwsteen van invoer.js data-naam (beide "<block_id>.<action_id>").
-      const veld = [...v.el.querySelectorAll('[name], [data-naam][data-type]')]
-        .find((x) => (x.getAttribute('name') ?? x.dataset.naam).startsWith(`${blockId}.`));
+      const plek = foutPlek(v.el, blockId);
       const p = document.createElement('p');
       p.className = 'kg-fout';
       p.textContent = tekst;
-      if (veld) veld.closest('.kg-veld').append(p);
+      if (plek) plek.append(p);
       else toast(tekst);
     }
     v.el.querySelector('.kg-fout')?.scrollIntoView({ block: 'center', behavior: 'smooth' });
@@ -703,7 +759,7 @@
   async function actie(el, keuze) {
     const wortel = el.closest('.vel-inhoud, .melding-inhoud, #home, #vandaag');
     const state = wortel ? verzamelState(wortel) : {};
-    const body = { schermId: el.dataset.scherm, action: { ...JSON.parse(el.dataset.actie), ...keuze } };
+    const body = { schermId: el.dataset.scherm, action: actieVan(el, keuze) };
     if (Object.keys(state).length) body.state = state;
     const data = await vraag('api/actie', body, body.schermId, { eenmalig: true });
     if (data) pasToe(data.effecten);
@@ -713,7 +769,7 @@
   // dezelfde actieroute, met { bron, ts | id }. Een 410: het bericht is weg, dus die lijst opnieuw.
   async function bronActie(el, keuze) {
     const plek = el.closest('[data-bron]');
-    const body = { bron: plek.dataset.bron, action: { ...JSON.parse(el.dataset.actie), ...keuze } };
+    const body = { bron: plek.dataset.bron, action: actieVan(el, keuze) };
     if (body.bron === 'postvak') body.id = plek.dataset.id;
     else body.ts = plek.dataset.ts;
     const state = verzamelState(plek);
@@ -1081,27 +1137,14 @@
     }
   });
 
-  // Een keuze buiten een input-blok (knoppen, lijst of raster met data-actie op de doos; blokken.js): een tik stuurt
-  // meteen de actie, zoals de keuzelijst in Slack. Invoer.koppel heeft de keuze dan al gezet en meldt hem met 'invoer'.
-  // Met een confirm vraagt de Tempel het eerst (in de vangfase, dus vóór Invoer de keuze zet): nee laat alles staan.
-  const keuzeDoos = (el) => {
-    const doos = el && el.closest && el.closest('[data-actie]');
-    return doos && window.Blokken.KEUZE.has(doos.dataset.type) && (doos.dataset.scherm || doos.closest('[data-bron]')) ? doos : null;
-  };
-  document.addEventListener('click', (ev) => {
-    const knop = ev.target.closest && ev.target.closest('.inv-knop');
-    const doos = knop && keuzeDoos(knop);
-    if (doos && doos.dataset.bevestig && !confirm(doos.dataset.bevestig)) { ev.stopPropagation(); ev.preventDefault(); }
-  }, true);
-  document.addEventListener('invoer', (ev) => {
-    const doos = keuzeDoos(ev.target);
-    if (!doos) return;
-    const keuze = window.Blokken.keuzeUit(doos.dataset.type, gekozenIn(doos));
-    if (keuze.selected_option === null || keuze.selected_user === null) return;
-    // Eén keuze is klaar: de uitklap gaat dicht. Met vinkjes blijft hij open voor de volgende.
-    if (!keuze.selected_options) doos.closest('details')?.removeAttribute('open');
-    doe(() => (doos.dataset.scherm ? actie(doos, keuze) : bronActie(doos, keuze)));
+  // Een keuze buiten een input-blok (blokken.js): de confirm in de vangfase, de actie na 'invoer' (maakKeuzeActies).
+  const keuzeActies = maakKeuzeActies({
+    Blokken: window.Blokken,
+    bevestig: (tekst) => confirm(tekst),
+    stuur: (doos, keuze) => doe(() => (doos.dataset.scherm ? actie(doos, keuze) : bronActie(doos, keuze))),
   });
+  document.addEventListener('click', keuzeActies.vang, true);
+  document.addEventListener('invoer', keuzeActies.bijInvoer);
 
   document.addEventListener('visibilitychange', () => {
     if (document.hidden) { sluitStroom(); return; }

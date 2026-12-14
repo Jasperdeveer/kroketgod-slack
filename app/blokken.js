@@ -103,12 +103,18 @@
     if (el.type === 'overflow') {
       return `<details class="kg-uitklap"><summary class="kg-uitklap-kop kg-uitklap-meer" aria-label="Meer">&#8943;</summary>${keuzeHtml(el, { naam, label: 'Meer', data }, ctx)}</details>`;
     }
+    // De kop toont de beginkeuze, anders de plaatshouder; na een tik zet app.js hem met uitklapKop (data-plaatshouder).
     const namen = (ctx && ctx.namen) || {};
     const nu = el.type === 'users_select'
-      ? (el.initial_user && Object.hasOwn(namen, el.initial_user) ? String(namen[el.initial_user]) : '')
-      : (el.type === 'static_select' && el.initial_option ? platTekst(el.initial_option.text) : '');
-    const kop = esc(nu || ph) || '&hellip;';
-    return `<details class="kg-uitklap"><summary class="kg-uitklap-kop">${kop}</summary>${keuzeHtml(el, { naam, label: ph || 'Keuze', data }, ctx)}</details>`;
+      ? (el.initial_user && Object.hasOwn(namen, el.initial_user) ? [String(namen[el.initial_user])] : [])
+      : [el.initial_option, ...(el.initial_options || [])].filter(Boolean).map((o) => platTekst(o.text));
+    return `<details class="kg-uitklap"><summary class="kg-uitklap-kop" data-plaatshouder="${esc(ph)}">${esc(uitklapKop(nu, ph))}</summary>`
+      + `${keuzeHtml(el, { naam, label: ph || 'Keuze', data }, ctx)}</details>`;
+  }
+  // De tekst op de kop van een uitklap: wat er gekozen is (de teksten, met komma's), zoals Slack de keuzelijst toont;
+  // niets gekozen: de plaatshouder, of … zonder plaatshouder. Platte tekst: wie hem in html zet, escapet hem.
+  function uitklapKop(teksten, plaatshouder) {
+    return (teksten || []).filter((t) => t != null && String(t) !== '').map(String).join(', ') || String(plaatshouder || '') || '\u2026';
   }
 
   // number_input in een input-blok: plus en min (spec §7), binnen de grenzen van Slack. Zonder ondergrens is die 0; een
@@ -267,5 +273,5 @@
     return state;
   }
 
-  return { blokkenNaarHtml, mrkdwnNaarHtml, blokHtml, actieAttrs, stateUit, keuzeUit, KEUZE };
+  return { blokkenNaarHtml, mrkdwnNaarHtml, blokHtml, actieAttrs, stateUit, keuzeUit, uitklapKop, KEUZE };
 }));
