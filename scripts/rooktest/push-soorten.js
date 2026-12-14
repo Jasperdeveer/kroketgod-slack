@@ -6,6 +6,8 @@
 // - Een anonieme gele kaart (startGeleKaartPoll) noemt de indiener niet in de push.
 // - De vijfminutenronde (pushRonde): een seintje voor iets wat binnen het uur afloopt (één keer), en ingehaald alleen
 //   voor wie hem aanzette.
+// - Een groot moment (de onthulling) gaat naar ieder lid met een toestel, zonder naam, en niet naar een balling.
+// - Een fluistering geeft één push van de soort fluister, zonder afzender of inhoud.
 // appPush.stuur wordt hier omwikkeld: elke aanroep wordt vastgelegd, en het origineel draait (voor de demping), maar
 // zonder abonnement, dus er gaat nooit iets naar een pushdienst.
 // Draaien: `node scripts/rooktest/push-soorten.js` (vanuit de repo-root).
@@ -141,7 +143,16 @@ require('./harnas.js')(async (h) => {
   h.ok(inh.length === 1 && inh[0].userId === 'UB' && /Delta/.test(inh[0].tekst) && /#\d/.test(inh[0].tekst),
     `alleen UB (die hem aanzette) hoort dat Delta hem voorbij is (${JSON.stringify(inh)})`);
 
-  // ── 6. Fluister: de eigen soort, neutraal, geen tweede push op de postvakkopie ──
+  // ── 6. Een groot moment: ieder lid met een toestel, maar niet een balling ──
+  h.schrijf('verbanning.json', { UC: { tot: new Date(Date.now() + 86_400_000).toISOString(), reden: 'rooktest' } });
+  pushes.length = 0;
+  h.index.stuurMoment('onthulling', {}, 'kanaal');
+  const momenten = pushes.filter((p) => p.soort === 'moment');
+  h.ok(momenten.length === 1 && momenten[0].userId === 'UB' && /De onthulling is daar\. Kom kijken\.$/.test(momenten[0].tekst),
+    `alleen UB kreeg de onthulling, zonder naam; de verbannen UC niet (${JSON.stringify(momenten)})`);
+  h.schrijf('verbanning.json', {});
+
+  // ── 7. Fluister: de eigen soort, neutraal, geen tweede push op de postvakkopie ──
   pushes.length = 0;
   h.index.appPush.stuur = async (userId, soort, tekst, scherm) => {
     pushes.push({ userId, soort, tekst, scherm });
