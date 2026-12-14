@@ -51,7 +51,8 @@ require('./harnas.js')(async (h) => {
   const naarB = aan('UB');
   h.ok(naarB.length === 1, `de ontvanger kreeg één ephemeral (${naarB.length})`);
   const zin = naarB[0]?.text || '';
-  h.ok(zin.includes('van *Alfa*') && zin.includes('“val de groene kroket &lt;!channel&gt; aan &amp; snel &lt;@UC&gt;”'), `woordelijk en ontsnapt, met de naam van de afzender: ${zin}`);
+  // Slack-opmaak komt leesbaar aan (@channel, @Charlie), maar als gewone tekst: geen roep, geen mention.
+  h.ok(zin.includes('van *Alfa*') && zin.includes('“val de groene kroket @channel aan &amp; snel @Charlie”'), `woordelijk, leesbaar en ontsnapt, met de naam van de afzender: ${zin}`);
   h.ok(!/<[!@]/.test(zin), 'geen kanaalroep of mention in wat de ontvanger krijgt');
   h.ok(/bezorgd/.test(laatsteAntwoord()) && laatsteAntwoord().includes('*Bravo*') && !/alleen in Slack/.test(laatsteAntwoord()),
     `de afzender kreeg een bevestiging (${laatsteAntwoord()})`);
@@ -61,7 +62,7 @@ require('./harnas.js')(async (h) => {
   h.ok(pushes.length === 1 && pushes[0][0] === 'UB' && pushes[0][1] === 'persoonlijk' && pushes[0][2] === NEUTRAAL && pushes[0][3] === 'postvak',
     `daarop een push: persoonlijk, neutraal ("${NEUTRAAL}"), naar het postvak (${JSON.stringify(pushes)})`);
   let f = fluisteringen();
-  h.ok(f.length === 1 && f[0].van === 'UA' && f[0].aan === 'UB' && f[0].anoniem === false && f[0].lengte === [...'val de groene kroket <!channel> aan & snel <@UC>'].length,
+  h.ok(f.length === 1 && f[0].van === 'UA' && f[0].aan === 'UB' && f[0].anoniem === false && f[0].lengte === [...'val de groene kroket @channel aan & snel @Charlie'].length,
     `fluisteringen.json: metadata (${JSON.stringify(f[0])})`);
   h.ok(!JSON.stringify(leesOf('fluisteringen.json', {})).includes('groene'), 'fluisteringen.json bevat de tekst niet');
   const telling = leesOf('statistiekhistorie.json', {}).dagen || {};
