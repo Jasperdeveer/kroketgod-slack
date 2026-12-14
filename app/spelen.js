@@ -204,7 +204,7 @@
         }).join('') + '</ul></section>';
     }
 
-    const alGetoond = [...(o.getoond || getoondDoorVandaag(stand)), ...naslag.map((n) => `menu:${n.value}`)];
+    const alGetoond = [...(o.getoond || getoondDoorVandaag(stand)), ...naslag.flatMap((n) => [`menu:${n.value}`, `knop:naslag_${n.value}`])];
     const rest = Acties.overig(stand, home, { getoond: alGetoond, acties });
     if (rest.length) {
       const zicht = o.alles ? rest : rest.slice(0, OVERIG_ZICHTBAAR);

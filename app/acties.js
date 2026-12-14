@@ -459,6 +459,14 @@
       if (lijstEl.blockId != null) body.block_id = lijstEl.blockId;
       return { pad: 'api/actie', body: { schermId: 'home', action: body } };
     }
+    // Home 2.0 (R23): geen keuzelijst, wel de knop naslag_<keuze> van die optie: die gaat.
+    if (!daar.length && a.keuze != null && a.value == null && Object.hasOwn(MENUS, a.action_id) && MENUS[a.action_id].includes(a.keuze)) {
+      const knop = naslagKnoppen(homeBlokken).find((k) => k.id === `naslag_${a.keuze}`);
+      if (!knop) return { fout: 'niet_in_home' };
+      const action = { action_id: knop.id };
+      if (knop.blockId != null) action.block_id = knop.blockId;
+      return { pad: 'api/actie', body: { schermId: 'home', action } };
+    }
     const plek = daar.find(({ element: e }) => !eigen || String(e.value == null ? '' : e.value) === String(a.value));
     if (!plek) return { fout: 'niet_in_home' };
     const action = { action_id: a.action_id };
@@ -468,16 +476,47 @@
     return { pad: 'api/actie', body: { schermId: 'home', action } };
   }
 
+  // De vijf menu's van de Home (spiegel van MENU_VENSTERS, index.js:20349; een test in lib/appacties.test.js leest index.js en
+  // laat een verschil de suite breken). Home 2.0 (R23) heeft geen keuzelijsten: elke optie is daar een sectie met de knop
+  // naslag_<optie>. Zonder keuzelijst vallen menuOpties en verzendVorm daarop terug.
+  const MENUS = {
+    home_menu_spel: ['casino', 'veiling', 'bingokaart', 'kvdd', 'gasten', 'winkel'],
+    home_menu_recht: ['bladzijde', 'wrok', 'tribunaal', 'premie', 'verbonden'],
+    home_menu_status: ['actief', 'sinds', 'voorrechten', 'relikwieen', 'titels'],
+    home_menu_rijk: ['ranglijst', 'seizoen', 'zegezaal', 'galerij', 'weefsel'],
+    home_menu_commandos: ['commandos'],
+  };
+
+  // De naslagknoppen van Home 2.0: { id: 'naslag_x', blockId, tekst } uit secties met zo'n knop als accessory (ook in containers).
+  function naslagKnoppen(blocks, uit = []) {
+    for (const b of Array.isArray(blocks) ? blocks : []) {
+      if (!b || typeof b !== 'object') continue;
+      if (Array.isArray(b.child_blocks)) naslagKnoppen(b.child_blocks, uit);
+      const e = b.accessory;
+      if (e && e.type === 'button' && /^naslag_/.test(String(e.action_id || ''))) {
+        const t = b.text && typeof b.text === 'object' ? String(b.text.text || '') : '';
+        uit.push({ id: String(e.action_id), blockId: b.block_id, tekst: t.replace(/[*_~`]/g, '').trim() });
+      }
+    }
+    return uit;
+  }
+
   const optiesVan = (e) => [...(e.options || []), ...(e.option_groups || []).flatMap((g) => g.options || [])].filter((o) => o && o.value != null);
   const platTekst = (t) => (t && typeof t === 'object' ? String(t.text || '') : String(t == null ? '' : t));
 
   // De opties van de keuzelijst met die action_id in de Home: [{ value, tekst }] (tekst = de gewone tekst van de optie).
   function menuOpties(homeBlokken, actionId) {
     const plek = homeElementen(homeBlokken).find(({ element: e }) => e.type === 'static_select' && e.action_id === actionId);
-    return plek ? optiesVan(plek.element).map((o) => ({ value: String(o.value), tekst: platTekst(o.text) || String(o.value) })) : [];
+    if (plek) return optiesVan(plek.element).map((o) => ({ value: String(o.value), tekst: platTekst(o.text) || String(o.value) }));
+    // Home 2.0: de opties van het menu waarvan de knop naslag_<optie> in de Home staat.
+    const knoppen = naslagKnoppen(homeBlokken);
+    return (MENUS[actionId] || []).map((v) => {
+      const k = knoppen.find((x) => x.id === `naslag_${v}`);
+      return k ? { value: v, tekst: k.tekst || v } : null;
+    }).filter(Boolean);
   }
 
-  const api = { ACTIES, plekVan, sleutelsVan, overig, verzendVorm, homeElementen, menuOpties };
+  const api = { ACTIES, MENUS, plekVan, sleutelsVan, overig, verzendVorm, homeElementen, menuOpties };
   if (typeof window === 'undefined') { module.exports = api; return; }
   window.Acties = api;
 })();

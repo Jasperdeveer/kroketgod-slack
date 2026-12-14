@@ -169,6 +169,31 @@ harnas(async (h) => {
         }
       }
     }
+    // R23: Home 2.0 heeft geen keuzelijsten. menuOpties vindt de opties via de knoppen naslag_<optie>, de keuze gaat als die knop, en
+    // Vandaag zet die secties niet nog eens in "Ook vandaag".
+    {
+      const { menuOpties, MENUS, verzendVorm } = require('../../app/acties.js');
+      const { homeDelen } = require('../../app/vandaag.js');
+      for (const dag of ['schoon', 'vol']) {
+        if (dag === 'vol') vol(); else schoon();
+        const stand = await appStand('UA');
+        for (const [versie, bouw] of [['klassiek', bouwAppHomeBlocks], ['2.0', bouwAppHome2Blocks]]) {
+          const blocks = bouw('UA');
+          for (const menu of Object.keys(MENUS)) {
+            const opties = menuOpties(blocks, menu);
+            tel(opties.length > 0, `gelijk aan Slack: ${dag}, ${versie}: ${menu} heeft ${opties.length} opties`);
+            for (const o of opties) {
+              const v = verzendVorm({ actie: { action_id: menu, keuze: o.value } }, blocks);
+              tel(!v.fout, `gelijk aan Slack: ${dag}, ${versie}: ${menu} keuze ${o.value} gaat (${v.fout || v.body.action.action_id})`);
+            }
+          }
+          if (versie === '2.0') {
+            const ook = JSON.stringify(homeDelen(blocks, stand).ook);
+            tel(!/naslag_/.test(ook), `gelijk aan Slack: ${dag}, 2.0: geen naslagknop dubbel in Ook vandaag`);
+          }
+        }
+      }
+    }
     // Elk commando in de definities van Vandaag en Spelen moet de bot kennen (de stand van UA somt ze op).
     const bekend = new Set(((await appStand('UA')).commandos || []).map((c) => c.woord));
     for (const d of ACTIES.filter((x) => x.tab === 'vandaag' || x.tab === 'spelen')) {
