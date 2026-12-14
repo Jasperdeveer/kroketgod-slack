@@ -67,7 +67,8 @@ harnas(async (h) => {
     const def = Acties.plekVan('cmd:opdrachten');
     const delen = [
       Vandaag.vandaagHtml(stand, { ctx, wieExtra: d.wieExtra, voet: d.voet, opdrachtenId: def ? def.id : '', meldingHtml: blok(d.melding), ookVandaagHtml: blok(d.ook) }),
-      // Spelen met elke "meer" open en het scherm achter Naslag erbij (één tik, geen vel).
+      // Spelen met heel Overig en het scherm achter Naslag erbij (één tik, geen vel). De chips achter "meer" staan er ook
+      // dicht in (hidden), dus die tellen vanzelf mee.
       Spelen.spelenHtml(stand, blocks, { alles: true }) + Spelen.naslagHtml(stand, blocks),
       Rijk.rijkHtml(stand, blocks) + Rijk.naslagHtml(stand, blocks),
       IkTab.ikHtml(stand, blocks),

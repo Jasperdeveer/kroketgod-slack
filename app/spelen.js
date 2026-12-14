@@ -288,9 +288,9 @@
 
   // spelenHtml(stand, homeBlokken, { nu, acties, getoond, alles, meer, overigLeeg, uitkomsten }). getoond: nog meer sleutels die
   // elders al staan; wat Vandaag toont (getoondDoorVandaag, met Ook vandaag) blijft altijd uit Overig. alles: alle Overig-kaarten
-  // (anders de eerste twaalf) en elke "meer" open. meer: de id's van de groepen waarvan "meer" open staat. overigLeeg: het
-  // grapje als Overig leeg is (grapjes.js, 'overig-leeg'); zonder grapje dan geen Overig. uitkomsten: { [def.id of
-  // Overig-sleutel]: uitkomst } van vandaag (Uitkomst.alle()).
+  // (anders de eerste twaalf; "meer" blijft zoals het staat). meer: de id's van de groepen waarvan "meer" open staat (dicht
+  // staan de chips er ook, met hidden). overigLeeg: het grapje als Overig leeg is (grapjes.js, 'overig-leeg'); zonder grapje
+  // dan geen Overig. uitkomsten: { [def.id of Overig-sleutel]: uitkomst } van vandaag (Uitkomst.alle()).
   function spelenHtml(stand, homeBlokken, opties = {}) {
     if (!stand || typeof stand !== 'object') return '';
     const o = opties || {};
@@ -314,7 +314,7 @@
         + `${statusHtml(statusVan(ud, stand, home), uitkomstVan(ud.id))}</button></section>`;
     }
 
-    for (const g of groepenVan(stand, home, acties)) html += groepHtml(g, uitkomstVan, !!o.alles || meerOpen.has(g.groep.id));
+    for (const g of groepenVan(stand, home, acties)) html += groepHtml(g, uitkomstVan, meerOpen.has(g.groep.id));
 
     // Naslag: één ingang; het scherm erachter heeft de opties van home_menu_spel als rijen (naslagHtml).
     const naslag = naslagOpties(home);
