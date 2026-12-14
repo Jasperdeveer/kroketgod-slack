@@ -90,10 +90,13 @@
       + `<small>${s.fase ? `${esc(s.fase)} · ` : ''}${pct}% bevrijd${s.bijdrage ? ` · uw bijdrage ${esc(getal(s.bijdrage))}` : ''}</small></section>`;
   }
 
-  const rijHtml = (attr, waarde, icoon, titel, sub = '') => `<li><button type="button" class="rj-actie" ${attr}="${esc(waarde)}">`
+  const rijHtml = (attrs, icoon, titel, sub = '') => `<li><button type="button" class="rj-actie" ${attrs}>`
     + `<span class="rj-actie-icoon" aria-hidden="true">${esc(icoon)}</span>`
     + `<span class="rj-actie-tx"><span class="rj-actie-titel">${esc(titel)}</span>${sub ? `<small>${esc(sub)}</small>` : ''}</span>`
     + '<span class="rj-pijl" aria-hidden="true">›</span></button></li>';
+
+  // Een zichtbaar() dat gooit (bijv. stand.rollen ontbreekt) verbergt de rij.
+  const zichtbaar = (d, stand) => { try { return !!d.zichtbaar(stand); } catch (e) { return false; } };
 
   // rijkHtml(stand, homeBlokken, { acties }): homeBlokken (Tempel.homeBlokken) levert de naslag-opties; zonder Home
   // vallen die weg (de rest staat er dan wel).
@@ -116,10 +119,10 @@
           + `<span class="sp-icoon" aria-hidden="true">${esc(k.beeld)}</span><span class="sp-titel">${esc(k.titel)}</span></button></li>`).join('')}</ul></section>`;
     }
 
-    const defs = acties.filter((d) => d && d.tab === 'rijk' && (typeof d.zichtbaar !== 'function' || d.zichtbaar(stand)));
+    const defs = acties.filter((d) => d && d.tab === 'rijk' && (typeof d.zichtbaar !== 'function' || zichtbaar(d, stand)));
     if (defs.length) {
       html += '<section class="rj-sectie" aria-label="Acties van het rijk"><h2 class="tl-kop">Uit naam van het rijk</h2>'
-        + `<ul class="rj-acties kaart">${defs.map((d) => rijHtml('data-rj-open', d.id, d.icoon || '🏛️', d.titel || d.id)).join('')}</ul></section>`;
+        + `<ul class="rj-acties kaart">${defs.map((d) => rijHtml(`data-rj-open="${esc(d.id)}"`, d.icoon || '🏛️', d.titel || d.id)).join('')}</ul></section>`;
     }
 
     const eigen = new Set(VEEG.map((v) => v[0]));
@@ -131,7 +134,7 @@
       html += '<section class="rj-sectie" aria-label="Naslag"><h2 class="tl-kop">Naslag</h2>'
         + `<ul class="rj-acties kaart">${naslag.map((o) => {
           const { teken, rest } = splitTeken(o.tekst);
-          return rijHtml('data-rj-naslag', `${o.menu}\u0000${o.value}`, teken || '📜', rest || o.tekst, o.menu === MENU_RECHT ? 'Recht & Raad' : '');
+          return rijHtml(`data-rj-nmenu="${esc(o.menu)}" data-rj-nkeuze="${esc(o.value)}"`, teken || '📜', rest || o.tekst, o.menu === MENU_RECHT ? 'Recht & Raad' : '');
         }).join('')}</ul></section>`;
     }
     return html;
@@ -146,14 +149,13 @@
   let vinger = false; // een vinger op de veegrij: dan niet onder hem weg tekenen
   let later = false;
 
-  const FOCUS = '[data-rj-open], [data-rj-naslag], [data-rj-keuze]';
+  const FOCUS = '[data-rj-open], [data-rj-nkeuze], [data-rj-keuze]';
   function focusKiezer(f) {
-    for (const a of ['rjOpen', 'rjNaslag', 'rjKeuze']) {
-      if (f.dataset[a] != null) {
-        const naam = a.replace(/[A-Z]/g, (c) => `-${c.toLowerCase()}`);
-        return `[data-${naam}="${CSS.escape(f.dataset[a])}"]`;
-      }
-    }
+    const d = f.dataset;
+    const q = (s) => CSS.escape(s);
+    if (d.rjOpen != null) return `[data-rj-open="${q(d.rjOpen)}"]`;
+    if (d.rjNkeuze != null) return `[data-rj-nmenu="${q(d.rjNmenu || '')}"][data-rj-nkeuze="${q(d.rjNkeuze)}"]`;
+    if (d.rjKeuze != null) return `[data-rj-menu="${q(d.rjMenu || '')}"][data-rj-keuze="${q(d.rjKeuze)}"]`;
     return null;
   }
 
@@ -183,10 +185,10 @@
   }
 
   document.addEventListener('click', (ev) => {
-    const t = ev.target.closest('#rijk [data-rj-open], #rijk [data-rj-naslag], #rijk [data-rj-keuze]');
+    const t = ev.target.closest('#rijk [data-rj-open], #rijk [data-rj-nkeuze], #rijk [data-rj-keuze]');
     if (!t || t.disabled) return;
     if (t.dataset.rjOpen) window.Actiescherm.open(t.dataset.rjOpen, {});
-    else if (t.dataset.rjNaslag) { const [menu, keuze] = t.dataset.rjNaslag.split('\u0000'); stuurKeuze(menu, keuze); }
+    else if (t.dataset.rjNkeuze) stuurKeuze(t.dataset.rjNmenu, t.dataset.rjNkeuze);
     else stuurKeuze(t.dataset.rjMenu, t.dataset.rjKeuze);
   });
   const opRij = (ev) => !!(ev.target && ev.target.closest && ev.target.closest('#rijk .sp-rij'));
