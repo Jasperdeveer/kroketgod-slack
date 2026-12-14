@@ -297,5 +297,27 @@
     }
   }
 
-  return { ...api, open, openDef, stuurHomeActie };
+  // Een keuze uit een keuzelijst van de Home (home_menu_*): dezelfde weg als stuurHomeActie. Het antwoord van de bot is
+  // een venster (open): dat opent via Tempel.pasToe, er komt geen uitslagvel.
+  async function stuurHomeKeuze(actionId, keuze, { vorigePunten, terugNaar } = {}) {
+    const sleutel = `${actionId}\0keuze\0${keuze}`;
+    if (lopend.has(sleutel)) return false;
+    lopend.add(sleutel);
+    const vanaf = Date.now();
+    try {
+      return await stuur({ actie: { action_id: actionId, keuze } }, {
+        vorigePunten: vorigePunten !== undefined ? vorigePunten : puntenNu(),
+        vanaf,
+        terugNaar: terugNaar !== undefined ? terugNaar : tabNaam(),
+      });
+    } catch (err) {
+      console.error(err);
+      T().toast(T().fout('hapert'));
+      return false;
+    } finally {
+      lopend.delete(sleutel);
+    }
+  }
+
+  return { ...api, open, openDef, stuurHomeActie, stuurHomeKeuze };
 }));

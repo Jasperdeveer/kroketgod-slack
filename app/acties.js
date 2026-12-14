@@ -78,7 +78,8 @@
   //   { actie }    → de Home-knop met die action_id: block_id en (zonder eigen value) de value komen uit de Home, want
   //                  de server neemt alleen een knop aan die in de Home staat (schermen.magActie). Een eigen value kiest
   //                  de knop met die value. Staat hij er niet: { fout: 'niet_in_home' } (de Home is verlopen of anders).
-  // Een keuzelijst of ander niet-knop-element met die action_id, of iets anders: { fout: 'onbekend' }.
+  // { actie: { action_id, keuze } } op een keuzelijst (static_select) geeft selected_option, alleen als keuze een optie is.
+  // Een keuzelijst zonder keuze, een knop met keuze, ander niet-knop-element, of iets anders: { fout: 'onbekend' }.
   function verzendVorm(uit, homeBlokken) {
     const commando = (tekst) => ({ pad: 'api/kanaal/commando', body: { tekst: `/kroketgod ${tekst}` } });
     if (uit && typeof uit.commando === 'string') return commando(uit.commando);
@@ -87,8 +88,16 @@
     if (!a || typeof a.action_id !== 'string') return { fout: 'onbekend' };
     const eigen = a.value != null;
     const daar = homeElementen(homeBlokken).filter(({ element: e }) => e.action_id === a.action_id);
-    // Een keuzelijst wil selected_option, geen value (schermen.waardenOk): tot een taak dat toevoegt, onbekend.
-    if (daar.some(({ element: e }) => e.type !== 'button')) return { fout: 'onbekend' };
+    // Een keuzelijst wil selected_option, geen value (schermen.waardenOk): alleen met een keuze die een optie is.
+    const lijstEl = daar.find(({ element: e }) => e.type === 'static_select');
+    if (daar.some(({ element: e }) => e.type !== 'button' && e.type !== 'static_select')) return { fout: 'onbekend' };
+    if (daar.length && (lijstEl || a.keuze != null)) {
+      if (!lijstEl || daar.some(({ element: e }) => e.type !== 'static_select') || typeof a.keuze !== 'string' || a.value != null) return { fout: 'onbekend' };
+      if (!optiesVan(lijstEl.element).some((o) => String(o.value) === a.keuze)) return { fout: 'onbekend' };
+      const body = { action_id: a.action_id, selected_option: { value: a.keuze } };
+      if (lijstEl.blockId != null) body.block_id = lijstEl.blockId;
+      return { pad: 'api/actie', body: { schermId: 'home', action: body } };
+    }
     const plek = daar.find(({ element: e }) => !eigen || String(e.value == null ? '' : e.value) === String(a.value));
     if (!plek) return { fout: 'niet_in_home' };
     const action = { action_id: a.action_id };
@@ -98,7 +107,16 @@
     return { pad: 'api/actie', body: { schermId: 'home', action } };
   }
 
-  const api = { ACTIES, plekVan, sleutelsVan, overig, verzendVorm, homeElementen };
+  const optiesVan = (e) => [...(e.options || []), ...(e.option_groups || []).flatMap((g) => g.options || [])].filter((o) => o && o.value != null);
+  const platTekst = (t) => (t && typeof t === 'object' ? String(t.text || '') : String(t == null ? '' : t));
+
+  // De opties van de keuzelijst met die action_id in de Home: [{ value, tekst }] (tekst = de gewone tekst van de optie).
+  function menuOpties(homeBlokken, actionId) {
+    const plek = homeElementen(homeBlokken).find(({ element: e }) => e.type === 'static_select' && e.action_id === actionId);
+    return plek ? optiesVan(plek.element).map((o) => ({ value: String(o.value), tekst: platTekst(o.text) || String(o.value) })) : [];
+  }
+
+  const api = { ACTIES, plekVan, sleutelsVan, overig, verzendVorm, homeElementen, menuOpties };
   if (typeof window === 'undefined') { module.exports = api; return; }
   window.Acties = api;
 })();
