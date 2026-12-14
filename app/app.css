@@ -60,7 +60,19 @@
   --links: max(16px, env(safe-area-inset-left, 0px));
   --rechts: max(16px, env(safe-area-inset-right, 0px));
   --nav: calc(44px + var(--boven));
-  --tabs: calc(50px + var(--onder));
+  /* De tabbalk zweeft (Tempel 3): een glazen capsule met marges rondom, zodat de knoppen nooit in de ronde hoeken van
+     het scherm of tegen de thuisbalk vallen. Onder: minstens 10px, en anders de thuisbalkruimte min 12 (de capsule mag
+     over de rand van de veilige zone, zoals bij iOS). --onder zet navigatie.js na het meten (volgOnderrand). */
+  --balk-h: 62px;
+  --balk-onder: max(10px, calc(var(--onder) - 12px));
+  --balk-zij-l: max(14px, env(safe-area-inset-left, 0px));
+  --balk-zij-r: max(14px, env(safe-area-inset-right, 0px));
+  --tabs: calc(var(--balk-h) + var(--balk-onder));
+  --glas: linear-gradient(180deg, rgba(255, 236, 200, .15), rgba(255, 236, 200, .05) 46%, rgba(255, 236, 200, .02)), rgba(30, 20, 9, .5);
+  --glas-rand: rgba(255, 228, 175, .22);
+  --glas-glans: inset 0 1px 0 rgba(255, 246, 226, .32), inset 0 -1px 1px rgba(255, 206, 130, .12), inset 0 0 14px rgba(255, 220, 160, .05);
+  --glas-schaduw: 0 12px 30px rgba(0, 0, 0, .5), 0 2px 8px rgba(0, 0, 0, .35);
+  --glas-filter: blur(20px) saturate(185%) brightness(1.1);
   --systeem: -apple-system, system-ui, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", sans-serif;
   --sier: 'Tempel', Georgia, "Times New Roman", serif;
   --veer: cubic-bezier(.2, .85, .25, 1);
@@ -130,6 +142,20 @@ svg { fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round
   background: var(--statusband);
   pointer-events: none;
 }
+/* De rand onderaan: wat onder de zwevende tabbalk scrolt, vervaagt in het donker (zoals de scrollrand van iOS 26), zodat
+   het niet hard afknipt tegen de onderrand of de strook van iOS. Onder de balk (z-index 20), boven de schermen. */
+.tempel::after {
+  content: '';
+  position: absolute;
+  z-index: 19;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: calc(var(--tabs) + 22px);
+  background: linear-gradient(180deg, rgba(13, 9, 5, 0), rgba(13, 9, 5, .55) 45%, rgba(13, 9, 5, .92));
+  pointer-events: none;
+}
+.tempel:has(.tabbalk[data-tab="kanaal"])::after { display: none; } /* daar staat het invoerveld boven de balk */
 body.vel-open .tempel {
   transform: translateY(calc(var(--boven) * .4 + 8px)) scale(.94);
   border-radius: 12px;
@@ -253,35 +279,79 @@ body.vel-open .tempel {
 .rol--ververst .trek-draai { animation: draai .8s linear infinite; }
 @keyframes draai { to { transform: rotate(360deg); } }
 
-/* Tabbalk */
+/* Tabbalk: een zwevende capsule van glas (in de geest van Liquid Glass van iOS 26), met een glazen druppel achter de
+   gekozen tab die meeschuift. Wat eronder scrolt, schemert er wazig en warm doorheen. */
 .tabbalk {
   position: absolute;
   z-index: 20;
-  left: 0;
-  right: 0;
-  bottom: 0;
-  height: var(--tabs);
-  padding: 0 max(4px, env(safe-area-inset-right, 0px)) var(--onder) max(4px, env(safe-area-inset-left, 0px));
+  left: var(--balk-zij-l);
+  right: var(--balk-zij-r);
+  bottom: var(--balk-onder);
+  height: var(--balk-h);
+  padding: 4px;
   display: flex;
-  background: var(--balk);
-  -webkit-backdrop-filter: saturate(160%) blur(22px);
-  backdrop-filter: saturate(160%) blur(22px);
-  border-top: .5px solid var(--lijn);
-  box-shadow: 0 -1px 0 rgba(255, 220, 150, .04) inset;
+  border: .5px solid var(--glas-rand);
+  border-radius: calc(var(--balk-h) / 2);
+  background: var(--glas);
+  -webkit-backdrop-filter: var(--glas-filter);
+  backdrop-filter: var(--glas-filter);
+  box-shadow: var(--glas-glans), var(--glas-schaduw);
+  isolation: isolate;
   view-transition-name: tabbalk;
 }
+.tabbalk::before { /* licht dat over de bovenrand van het glas strijkt, en een warme weerkaatsing onderin */
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  border-radius: inherit;
+  background:
+    radial-gradient(120% 95% at 16% -24%, rgba(255, 242, 214, .2), transparent 56%),
+    radial-gradient(90% 80% at 96% 134%, rgba(255, 196, 112, .12), transparent 62%);
+  pointer-events: none;
+}
+.tabdruppel {
+  --druppel-nr: 0;
+  position: absolute;
+  z-index: 0;
+  top: 4px;
+  bottom: 4px;
+  left: 4px;
+  width: calc((100% - 8px) / 5);
+  border-radius: calc((var(--balk-h) - 8px) / 2);
+  background: linear-gradient(180deg, rgba(255, 226, 166, .22), rgba(255, 226, 166, .08));
+  box-shadow: inset 0 1px 0 rgba(255, 246, 226, .38), inset 0 -1px 0 rgba(255, 200, 120, .12), 0 2px 10px rgba(0, 0, 0, .28);
+  transform: translateX(calc(var(--druppel-nr) * 100%));
+  pointer-events: none;
+}
+.tabbalk:not([data-tab]) .tabdruppel { opacity: 0; }
+.tabbalk[data-tab="vandaag"] .tabdruppel { --druppel-nr: 0; }
+.tabbalk[data-tab="spelen"] .tabdruppel { --druppel-nr: 1; }
+.tabbalk[data-tab="kanaal"] .tabdruppel { --druppel-nr: 2; }
+.tabbalk[data-tab="rijk"] .tabdruppel { --druppel-nr: 3; }
+.tabbalk[data-tab="ik"] .tabdruppel { --druppel-nr: 4; }
+@media (prefers-reduced-motion: no-preference) {
+  .tabdruppel { transition: transform .55s cubic-bezier(.3, 1.32, .42, 1), opacity .2s; }
+  .tabknop .tabknop-icoon { transition: transform .18s var(--veer); }
+  .tabknop:active .tabknop-icoon { transform: scale(.86); }
+}
+/* Het meetpeil voor de veilige zone onderaan (navigatie.js, volgOnderrand) */
+.onderpeil { position: fixed; top: 0; left: 0; width: 1px; height: 0; padding-bottom: env(safe-area-inset-bottom, 0px); visibility: hidden; pointer-events: none; }
 .tabknop {
-  flex: 1 1 auto;
+  position: relative;
+  z-index: 1;
+  flex: 1 1 0;
   min-width: 0;
   display: flex;
   flex-direction: column;
   align-items: center;
   justify-content: center;
   gap: 1px;
-  padding: 4px 2px 2px;
+  padding: 3px 2px 2px;
   border: 0;
+  border-radius: calc((var(--balk-h) - 8px) / 2);
   background: none;
-  color: var(--zacht);
+  color: var(--dim);
   cursor: pointer;
 }
 .tabknop[aria-selected="true"] { color: var(--tint); }
@@ -289,8 +359,8 @@ body.vel-open .tempel {
 .tabknop[aria-selected="true"] .tabknop-icoon { filter: drop-shadow(0 0 7px rgba(245, 204, 112, .55)); animation: tabwip .42s var(--stuiter); }
 .tabknop[aria-selected="true"] .tabknop-naam { text-shadow: 0 0 10px rgba(245, 204, 112, .45); }
 @keyframes tabwip { 0% { transform: scale(.82); } 100% { transform: scale(1); } }
-.tabknop-icoon { position: relative; display: block; width: 28px; height: 28px; }
-.tabknop-icoon svg { width: 28px; height: 28px; stroke-width: 1.7; }
+.tabknop-icoon { position: relative; display: block; width: 27px; height: 27px; }
+.tabknop-icoon svg { width: 27px; height: 27px; stroke-width: 1.7; }
 .tabknop-naam { max-width: 100%; overflow: hidden; font-size: 10.5px; font-weight: 600; line-height: 1.2; white-space: nowrap; text-overflow: ellipsis; letter-spacing: .1px; }
 .teller {
   position: absolute;
@@ -324,16 +394,19 @@ body.vel-open .tempel {
   color: var(--goud-licht);
   cursor: pointer;
 }
-.bel::before {
+.bel::before { /* een glazen knopje, zoals de tabbalk */
   content: '';
   position: absolute;
   inset: 5px;
-  border: 1px solid var(--kaart-rand);
+  border: .5px solid var(--glas-rand);
   border-radius: 50%;
-  background: var(--goud-zacht);
-  transition: background-color .15s;
+  background: var(--glas);
+  -webkit-backdrop-filter: var(--glas-filter);
+  backdrop-filter: var(--glas-filter);
+  box-shadow: var(--glas-glans), 0 4px 12px rgba(0, 0, 0, .35);
+  transition: background-color .15s, transform .15s var(--veer);
 }
-.bel:active::before { background: rgba(232, 183, 90, .3); }
+.bel:active::before { background: rgba(232, 183, 90, .3); transform: scale(.92); }
 .bel:focus-visible { outline: none; }
 .bel:focus-visible::before { box-shadow: 0 0 0 2px var(--tint); }
 .bel svg { position: relative; width: 19px; height: 19px; stroke-width: 1.8; filter: drop-shadow(0 0 5px rgba(245, 204, 112, .35)); }
@@ -1116,7 +1189,7 @@ html:not(.schil) h1 { font: 400 34px/1.15 var(--sier); color: var(--titel); }
 }
 
 /* ── Het Kanaal (kanaal.js, kanaal-invoer.js, emojikiezer.js) ── */
-.scherm--kanaal .rol { padding-bottom: calc(max(var(--tabs), var(--toetsenbord, 0px)) + var(--invoer-h, 58px) + 8px); }
+.scherm--kanaal .rol { padding-bottom: calc(max(calc(var(--tabs) + 6px), var(--toetsenbord, 0px)) + var(--invoer-h, 58px) + 8px); }
 .kanaal-kop { padding: 0 var(--rechts) 8px var(--links); }
 .kanaal-kop-tekst { margin: 0; padding: 8px 0; color: var(--zacht); font-size: 14px; text-align: center; }
 .kanaal-lijst { display: flex; flex-direction: column; }
@@ -1257,11 +1330,11 @@ span.reactie { cursor: default; }
 .kanaal-lijst > .melding { flex-wrap: wrap; margin: 8px var(--rechts) 6px var(--links); border-style: dashed; background: var(--vlak); -webkit-backdrop-filter: none; backdrop-filter: none; box-shadow: none; animation: none; }
 .bericht--prive::before { content: 'Alleen voor u'; flex-basis: 100%; color: var(--dim); font-size: 11px; font-weight: 700; letter-spacing: .4px; text-transform: uppercase; }
 
-.naar-onder { position: absolute; z-index: 14; left: 50%; bottom: calc(max(var(--tabs), var(--toetsenbord, 0px)) + var(--invoer-h, 58px) + 10px); padding: 8px 14px; border: 0; border-radius: 18px; background: var(--knop-hoofd); color: var(--tint-tekst); font-size: 14px; font-weight: 600; box-shadow: var(--schaduw); transform: translateX(-50%); cursor: pointer; }
+.naar-onder { position: absolute; z-index: 14; left: 50%; bottom: calc(max(calc(var(--tabs) + 6px), var(--toetsenbord, 0px)) + var(--invoer-h, 58px) + 10px); padding: 8px 14px; border: 0; border-radius: 18px; background: var(--knop-hoofd); color: var(--tint-tekst); font-size: 14px; font-weight: 600; box-shadow: var(--schaduw); transform: translateX(-50%); cursor: pointer; }
 
 /* Het invoerveld: boven de tabbalk, of boven het toetsenbord */
 .invoer-balk { display: flex; flex-direction: column; gap: 6px; padding: 8px var(--rechts) 8px var(--links); border-top: .5px solid var(--lijn); background: var(--balk); -webkit-backdrop-filter: saturate(170%) blur(20px); backdrop-filter: saturate(170%) blur(20px); }
-.scherm--kanaal > .invoer-balk { position: absolute; z-index: 15; left: 0; right: 0; bottom: max(var(--tabs), var(--toetsenbord, 0px)); }
+.scherm--kanaal > .invoer-balk { position: absolute; z-index: 15; left: 0; right: 0; bottom: max(calc(var(--tabs) + 6px), var(--toetsenbord, 0px)); }
 .vel > .invoer-balk { flex: none; padding-bottom: calc(8px + var(--onder)); }
 .invoer-rij { display: flex; align-items: flex-end; gap: 8px; }
 .invoer-tekst { flex: 1; min-height: 40px; max-height: 150px; padding: 8px 14px; border-radius: 20px; border-color: rgba(232, 183, 90, .2); background: rgba(5, 3, 1, .55); line-height: 1.35; resize: none; }

@@ -54,9 +54,63 @@
     const tegen = (ev) => ev.preventDefault();
     for (const soort of ['gesturestart', 'gesturechange', 'gestureend']) doel.addEventListener(soort, tegen, { passive: false });
   }
-  if (typeof window === 'undefined') { module.exports = { maakTabkeuze, TAB_ALIAS, TABS, doelUit, zoomUit }; return; }
+  // ── De onderrand van een beginscherm-app ──
+  // Puur, voor de tests. iOS 26 en 27 hebben twee toestanden voor een app met doorzichtige statusbalk (gemeten in de
+  // simulator, WebKit-bug 301994). Na een verse start is de laag zo hoog als het scherm maar de hoogte van de
+  // statusbalk omhoog geschoven (scrollY en visualViewport.offsetTop negatief), en landen tikken zoveel lager:
+  // herstel, met scrollTo(0, 0). Daarna (en na herladen of het toetsenbord) stopt de laag die hoogte boven de
+  // onderrand; die strook tekent iOS in de kleur van de body, en de thuisbalk valt erin. --onder is dan de ruimte voor
+  // de thuisbalk die nog binnen de laag valt: de veilige zone min de strook. In de browser, met het toetsenbord open
+  // of een veld in focus meten we niet (null: laat staan wat er is).
+  // m: { standalone, schermB, schermH, innerB, innerH, safeOnder, scrollY, vvTop, vvH, veldFocus } → { herstel, onder }
+  function onderrand(m) {
+    const getal = (x) => typeof x === 'number' && Number.isFinite(x);
+    if (!m.standalone || !['schermB', 'schermH', 'innerB', 'innerH', 'safeOnder'].every((k) => getal(m[k]))) return { herstel: false, onder: null };
+    const herstel = (getal(m.scrollY) && m.scrollY < 0) || (getal(m.vvTop) && m.vvTop < 0);
+    if (m.veldFocus || (getal(m.vvH) && m.vvH > 0 && m.vvH < m.innerH - 80)) return { herstel, onder: null };
+    const liggend = m.innerB > m.innerH;
+    const hoog = liggend ? Math.min(m.schermB, m.schermH) : Math.max(m.schermB, m.schermH);
+    if (!(hoog > 0) || !(m.innerH > 0)) return { herstel, onder: null };
+    const strook = Math.max(0, hoog - m.innerH);
+    return { herstel, onder: Math.max(0, Math.round(m.safeOnder - strook)) };
+  }
+  if (typeof window === 'undefined') { module.exports = { maakTabkeuze, TAB_ALIAS, TABS, doelUit, zoomUit, onderrand }; return; }
 
   zoomUit(document);
+
+  // Meet de onderrand bij elke verandering van de laag; zet --onder (de CSS-terugval geldt tot de eerste meting).
+  // Een verse start schuift de laag pas na het laden omhoog, dus ook nog even na de start kijken.
+  (function volgOnderrand() {
+    const standalone = navigator.standalone === true || matchMedia('(display-mode: standalone)').matches;
+    if (!standalone) return;
+    const peil = document.createElement('div');
+    peil.className = 'onderpeil';
+    peil.setAttribute('aria-hidden', 'true');
+    let herstellen = 0;
+    const meet = () => {
+      if (!peil.isConnected) { if (!document.body) return; document.body.append(peil); }
+      const vv = window.visualViewport;
+      const a = document.activeElement;
+      const r = onderrand({
+        standalone, schermB: screen.width, schermH: screen.height, innerB: innerWidth, innerH: innerHeight,
+        safeOnder: parseFloat(getComputedStyle(peil).paddingBottom), scrollY: window.scrollY,
+        vvTop: vv ? vv.offsetTop : 0, vvH: vv ? vv.height : innerHeight,
+        veldFocus: !!a && a !== document.body && !!a.matches && a.matches('input, textarea, select, [contenteditable="true"]'),
+      });
+      if (r.onder !== null) document.documentElement.style.setProperty('--onder', `${r.onder}px`);
+      if (r.herstel && herstellen < 20) { herstellen += 1; window.scrollTo(0, 0); requestAnimationFrame(meet); }
+    };
+    const later = () => setTimeout(meet, 350);
+    addEventListener('resize', meet);
+    addEventListener('scroll', meet, { passive: true });
+    addEventListener('orientationchange', later);
+    addEventListener('pageshow', () => { herstellen = 0; meet(); });
+    document.addEventListener('visibilitychange', () => { if (!document.hidden) { herstellen = 0; meet(); later(); } });
+    document.addEventListener('focusout', later);
+    window.visualViewport?.addEventListener('resize', meet);
+    window.visualViewport?.addEventListener('scroll', meet);
+    for (const ms of [0, 250, 800, 2000]) setTimeout(meet, ms);
+  })();
   const I = window.TempelInstellingen;
   const $ = (id) => document.getElementById(id);
   const VEER = 'cubic-bezier(.2,.85,.25,1)'; // ongeveer de veer van iOS
@@ -92,6 +146,8 @@
     }
     for (const t of document.querySelectorAll('.tab')) t.hidden = t.dataset.tab !== naam;
     for (const k of document.querySelectorAll('.tabknop')) k.setAttribute('aria-selected', String(k.dataset.tab === naam));
+    const balk = document.querySelector('.tabbalk');
+    if (balk) balk.dataset.tab = naam; // de glazen druppel schuift erheen (app.css)
     opTab(naam);
     volgGeschiedenis();
   }
