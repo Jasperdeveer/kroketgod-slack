@@ -117,7 +117,29 @@
     return { fout: 'niet_in_home' };
   }
 
-  const api = { ledenVoor, veldHtml, uitkomstVan, maakCtx, verstuur, NIET_NU };
+  // Vraagt een scherm meteen bij openen? Alleen een definitie zonder velden waarvan naar() een { toon } geeft (alleen lezen),
+  // en niet met meteen: false: een commando dat een LLM-aanroep of iets anders kost (missie), vraagt pas na een tik (eindreview M5).
+  function vraagtMeteen(def, ctx) {
+    if (!def || typeof def !== 'object' || def.meteen === false) return false;
+    if (Array.isArray(def.velden) && def.velden.length) return false;
+    const u = uitkomstVan(def, {}, ctx);
+    return !!u.uit && typeof u.uit.toon === 'string';
+  }
+
+  // Wat al gekozen staat bij openen: def.vooraf(ctx) (bijv. vanaf welke Home-knop, ctx.knop), en daaroverheen wat de aanroeper
+  // meegeeft. Een vooraf die gooit of geen object geeft, telt niet.
+  function voorafVan(def, ctx, vooraf = {}) {
+    let eigen = {};
+    if (def && typeof def.vooraf === 'function') {
+      try {
+        const v = def.vooraf(ctx);
+        if (v && typeof v === 'object') eigen = v;
+      } catch (e) { eigen = {}; }
+    }
+    return { ...eigen, ...(vooraf || {}) };
+  }
+
+  const api = { ledenVoor, veldHtml, uitkomstVan, maakCtx, verstuur, vraagtMeteen, voorafVan, NIET_NU };
   if (typeof document === 'undefined') return api;
 
   // ── DOM ──
@@ -207,9 +229,10 @@
   }
 
   // Dezelfde weg voor een definitie die niet in Acties.ACTIES staat (Spelen: een commando zonder eigen scherm).
-  function openDef(def, { vooraf = {}, knop: vanKnop = null } = {}) {
+  function openDef(def, { vooraf: meegegeven = {}, knop: vanKnop = null } = {}) {
     const t = T();
     const velden = Array.isArray(def.velden) ? def.velden : [];
+    const vooraf = voorafVan(def, maakCtx({ namen: t.ctx && t.ctx.namen, stand: t.stand, knop: vanKnop }), meegegeven);
 
     const wortel = maak('div', 'inhoud actiescherm');
     const kop = maak('div', 'as-kop');
@@ -273,11 +296,8 @@
       Promise.resolve(t.laadStand()).catch(() => null).then(() => { if (scherm.isConnected) tekenVelden(); });
     } else tekenVelden();
 
-    // Een scherm zonder invoer dat alleen toont (ranglijst, kerfstok …): meteen vragen.
-    if (!velden.length) {
-      const u = nu();
-      if (u.uit && typeof u.uit.toon === 'string') druk();
-    }
+    // Een scherm zonder invoer dat alleen toont (ranglijst, kerfstok …): meteen vragen, behalve als dat iets kost (vraagtMeteen).
+    if (vraagtMeteen(def, ctx())) druk();
     return scherm;
   }
 

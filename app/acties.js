@@ -7,7 +7,10 @@
 // Een sleutel mag op * eindigen: voorvoegsel ('knop:claim_*'). Een exacte sleutel wint van een voorvoegsel.
 // Optioneel in een definitie: knop (de tekst op de grote knop, anders de titel); knopTekst(ctx, homeBlokken) → de tekst op de grote
 //   knop als die van de aangetikte knop afhangt (wint van knop; leeg of gooit: knop of titel); ook: [{ tab, sectie }]: de definitie
-//   telt daarnaast als kaart in die sectie van die tab (Spelen toont gunnen ook bij Handel); sleutels blijven uniek. Optioneel in een veld: label (de kop en
+//   telt daarnaast als kaart in die sectie van die tab (Spelen toont gunnen ook bij Handel); sleutels blijven uniek; vooraf(ctx) →
+//   { naam: waarde }: wat al gekozen staat als het scherm opent (bijv. vanaf welke Home-knop, ctx.knop; wat de aanroeper zelf
+//   meegeeft wint); meteen: false: een scherm zonder velden met een { toon } vraagt dan niet vanzelf bij openen (voor een
+//   commando dat een LLM-aanroep of iets anders kost, zie actiescherm.js vraagtMeteen). Optioneel in een veld: label (de kop en
 // de toegankelijke naam, anders de titel), optioneel: true (mag leeg), en per soort: lid weergave: 'kaarten' en metZelf;
 // getal min, max, waarde, uitleg; keuze opties; tekst hint en max. verzendVorm maakt van de uitkomst het verzoek.
 // Draait in de browser (window.Acties) en in Node (module.exports).
@@ -108,10 +111,11 @@
     },
 
     // opdrachten (index.js:8262), verhoor (index.js:8324) en missie (index.js:7212): alleen lezen, dus het antwoord staat
-    // meteen op het scherm.
+    // op het scherm. Opdrachten en verhoor vragen meteen bij openen; missie niet (meteen: false), want wie geen deelnemer
+    // is, krijgt een antwoord van de LLM (kroketResponse): dat kost pas iets na een tik op de knop (eindreview M5).
     { id: 'opdrachten', titel: 'Uw opdrachten', icoon: '📜', tab: 'vandaag', sleutels: ['cmd:opdrachten'], naar: () => ({ toon: 'opdrachten' }) },
     { id: 'verhoor', titel: 'Het Verhoor', icoon: '🕯️', tab: 'vandaag', sleutels: ['cmd:verhoor'], naar: () => ({ toon: 'verhoor' }) },
-    { id: 'missie', titel: 'Stille Missie', icoon: '🤫', tab: 'vandaag', sleutels: ['cmd:missie'], naar: () => ({ toon: 'missie' }) },
+    { id: 'missie', titel: 'Stille Missie', icoon: '🤫', tab: 'vandaag', knop: 'De missie raadplegen', meteen: false, sleutels: ['cmd:missie'], naar: () => ({ toon: 'missie' }) },
 
     // bede: index.js:8557, "bede <punt|vloek|vrede>" (BEDEN, index.js:13878). open_bede (modal_bede) roept legBede aan met
     // dezelfde keuze.
@@ -233,6 +237,8 @@
     {
       id: 'aanval', titel: 'Val de weekvijand aan', icoon: '🗡️', tab: 'spelen', sectie: 'strijd', knop: 'Aanvallen',
       sleutels: ['cmd:aanval', 'knop:bamischijf_aanval', 'knop:bamischijf_offer'],
+      // Vanaf de offer-knop (bamischijf_offer) staat de keuze al op offer (eindreview M6).
+      vooraf: (ctx) => (ctx && ctx.knop && ctx.knop.action_id === 'bamischijf_offer' ? { soort: 'offer' } : {}),
       velden: [{ naam: 'soort', soort: 'keuze', label: 'Hoe valt u aan?', waarde: 'gewoon', opties: [
         { waarde: 'gewoon', tekst: '🗡️ Een gewone aanval' }, { waarde: 'offer', tekst: '🕯️ Met een offer (1 punt)' }] }],
       naar(w) {
@@ -542,8 +548,10 @@
     // ── Beheer: alleen de beheerder (de eigenaar, index.js:3699). De bot toetst op zijn gebruikers-id; ik ook (rollen.beheerder). ──
     // De sleutel is de vaste tekst van het register (lib/commandoregister.js, admin: true), want 'quiz' en 'missie' bestaan ook als eigen woord.
     // missie starten (index.js:7247), quiz starten (6818), quiz onthul (6825) en kroket-van-de-dag (6842) posten in het kanaal.
+    // De stand noemt een commando bij zijn eerste woord (index.js appStand, perWoord): quiz bestaat alleen als beheerwoord, dus
+    // staat het als cmd:quiz in de stand van de beheerder. Dat hoort bij quiz_starten (eindreview M1).
     { id: 'missie_starten', titel: 'Een stille missie starten', icoon: '🤫', tab: 'ik', sectie: 'beheer', knop: 'Missie starten', zichtbaar: BEHEERDER, sleutels: ['cmd:missie starten'], naar: () => ({ commando: 'missie starten' }) },
-    { id: 'quiz_starten', titel: 'Een quiz starten', icoon: '🧠', tab: 'ik', sectie: 'beheer', knop: 'Quiz starten', zichtbaar: BEHEERDER, sleutels: ['cmd:quiz starten'], naar: () => ({ commando: 'quiz starten' }) },
+    { id: 'quiz_starten', titel: 'Een quiz starten', icoon: '🧠', tab: 'ik', sectie: 'beheer', knop: 'Quiz starten', zichtbaar: BEHEERDER, sleutels: ['cmd:quiz starten', 'cmd:quiz'], naar: () => ({ commando: 'quiz starten' }) },
     { id: 'quiz_onthul', titel: 'Het quizantwoord onthullen', icoon: '💡', tab: 'ik', sectie: 'beheer', knop: 'Onthullen', zichtbaar: BEHEERDER, sleutels: ['cmd:quiz onthul'], naar: () => ({ commando: 'quiz onthul' }) },
     { id: 'kroket_van_de_dag', titel: 'De Kroket van de Dag oproepen', icoon: '🥖', tab: 'ik', sectie: 'beheer', knop: 'Oproepen', zichtbaar: BEHEERDER, sleutels: ['cmd:kroket-van-de-dag'], naar: () => ({ commando: 'kroket-van-de-dag' }) },
 

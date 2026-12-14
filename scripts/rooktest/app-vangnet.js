@@ -1,6 +1,8 @@
 // Rooktest: het vangnet van De Tempel 2.0. Elk commando en elke Home-knop of menu-optie hoort een eigen scherm te
-// hebben (app/acties.js). Deze test bouwt voor UA de stand en de Home (klassiek en Home 2.0, lege en volle dag) en
-// drukt af wat nog geen scherm heeft. Zolang die lijst niet leeg is, eindigt hij met exit 1.
+// hebben (app/acties.js). Deze test bouwt de stand en de Home (klassiek en Home 2.0, lege en volle dag) voor elk
+// rolprofiel van app-pariteit.js (zonder rol, profeet, Zwarte Korst, opperkroket, beheerder, zegendag) en voor een lid
+// met een geheime rol (de Verborgen Hand én de verrader), en drukt af wat nog geen scherm heeft. Zolang die lijst niet
+// leeg is, eindigt hij met exit 1: zo faalt ook een knop of commando dat alleen bij een rol hoort (eindreview M1).
 // Ruling R26: een knop van de Home zonder invoer (claim_laten_*, regie_hete_kroket, tribunaal_voor, ...) heeft geen eigen
 // definitie nodig als de tab die hem toont hem zelf stuurt, zoals Slack: Vandaag (beurt- en deadlinekaarten via
 // Actiescherm.stuurHomeActie, of "Ook vandaag" door de bloklaag), Het Rijk of Ik. Dat wordt per stand gecontroleerd door de tabs
@@ -76,21 +78,80 @@ harnas(async (h) => {
     return [...new Set([...bedieningVanTabs(html), ...bedieningVanHtml(html)])].filter((k) => k.startsWith('knop:')).map((k) => k.split(':')[1]);
   };
 
-  const alle = new Set();
+  // De rolprofielen van app-pariteit.js (overgenomen, niet geïmporteerd): UC Profeet van de Week, UB draagt de Zwarte Korst,
+  // UE heeft de rang Opperkroket. De beheerder is de vaste eigenaar-id van index.js: die staat niet in de seedleden, dus
+  // wordt hij hier als lid "Omega" in de testmap gezet (alleen state van de rooktest). Plus de geheime rol: UA is de
+  // Verborgen Hand én de verrader. De sabotageknoppen staan er alleen in de week van de ronde, van maandag tot donderdag
+  // 14:00 (magSaboteren leest Date.now): dat profiel bouwt stand en Home met de klok op maandag 10:00 van deze week.
+  const { sleutelsVanBlokken } = require('../../app/acties.js');
+  const { amsMoment, maandagVan } = require('../../lib/rottekroket.js');
+  const eigenaar = h.index.OPPERKROKET_ID;
+  const echteNu = Date.now;
+  const maandag10 = amsMoment(maandagVan(echteNu()), 10, 0);
+  const RK_LEEG = { telling: {}, overgeslagen: null, ronde: null, geschiedenis: [] };
+  const BEWAARD = ['profeet.json', 'zwartekorst.json', 'roem.json', 'members.json', 'verborgenhand.json', 'rottekroket.json'];
+  const bewaard = Object.fromEntries(BEWAARD.map((f) => { try { return [f, h.lees(f)]; } catch { return [f, undefined]; } }));
+  const zetRollen = () => {
+    const week = getMondayOfWeek();
+    h.schrijf('profeet.json', { userId: 'UC', weekStart: week });
+    h.schrijf('zwartekorst.json', { weekStart: week, houderId: 'UB', bedeGebruikt: false });
+    h.schrijf('roem.json', { ...h.lees('roem.json'), UE: 150 });
+    const leden = h.lees('members.json');
+    if (!leden[eigenaar]) h.schrijf('members.json', { ...leden, [eigenaar]: { ...leden.UA, bijnaam: 'Omega', naam: 'Omega', voornaam: 'omega' } });
+  };
+  const zegendag = () => h.schrijf('regie.json', { ...h.lees('regie.json'), effecten: [...(h.lees('regie.json').effecten || []),
+    { id: 'zegendag', soort: 'zegendag', tot: nu + 3_600_000, data: { gezegend: [] } }] });
+  const geenGeheim = () => { h.schrijf('verborgenhand.json', {}); h.index.rkBewaar({ ...RK_LEEG }); };
+  const geheimeRol = () => {
+    h.schrijf('verborgenhand.json', { datum: h.index.dagSleutel(), userId: 'UA', vorige: null, telling: {}, keuze: null, uitnodigingen: 0, laatsteUitnodiging: 0 });
+    h.index.rkBewaar({ ...RK_LEEG, ronde: { verrader: 'UA', verdachten: ['UA', 'UB', 'UC', 'UD'], doel: 'gele-kaart', sabotages: [], aanwijzingen: [], stembord: null, maandag: maandagVan(maandag10) } });
+  };
+  const heeftGeheim = (blocks) => {
+    const k = sleutelsVanBlokken(blocks);
+    return k.includes('knop:verborgenhand_open') && k.some((x) => x.startsWith('knop:rk_sabotage_'));
+  };
+  // [naam, lid, wat stand en Home van dat lid moeten zeggen (anders meet het profiel niets), vooraf, klok]
+  const PROFIELEN = [
+    ['geen rol', 'UA', (s) => Object.values(s.rollen).every((x) => !x) && !s.mag.dagZegen],
+    ['profeet', 'UC', (s) => s.rollen.profeet],
+    ['zwarte korst', 'UB', (s) => s.rollen.zwarteKorst],
+    ['opperkroket', 'UE', (s) => s.rollen.opperkroket && !s.rollen.beheerder],
+    ['beheerder', eigenaar, (s) => s.rollen.beheerder],
+    ['zegendag', 'UD', (s) => s.mag.dagZegen && !s.rollen.profeet, zegendag],
+    ['geheime rol', 'UA', (s, blocks) => heeftGeheim(blocks), geheimeRol, maandag10],
+  ];
+
+  const alle = new Map(); // sleutel zonder scherm → de profielen waarin hij opdook
   const gedektDoorTab = new Set();
   for (const [dag, opbouw] of [['schoon', schoon], ['vol', () => { schoon(); vol(); }]]) {
     for (const [versie, bouw] of [['klassiek', bouwAppHomeBlocks], ['2.0', bouwAppHome2Blocks]]) {
-      opbouw();
-      const stand = await appStand('UA');
-      const blocks = bouw('UA');
-      const zonderDef = overig(stand, blocks);
-      const knoppen = new Set(tabKnoppen(stand, blocks));
-      const lijst = zonderDef.filter((sl) => !(sl.startsWith('knop:') && knoppen.has(sl.slice(5))));
-      zonderDef.filter((sl) => !lijst.includes(sl)).forEach((sl) => gedektDoorTab.add(sl));
-      console.log(`${versie}, ${dag}: ${(stand.commandos || []).length} commando's, ${blocks.length} blokken, ${zonderDef.length} zonder definitie, ${zonderDef.length - lijst.length} daarvan stuurt een tab zelf (R26), ${lijst.length} zonder scherm`);
-      h.ok((stand.commandos || []).length > 0 && blocks.length > 3, `${versie}, ${dag}: stand en Home gebouwd`);
-      lijst.forEach((s) => alle.add(s));
+      for (const [profiel, lid, klopt, vooraf, klok] of PROFIELEN) {
+        opbouw();
+        zetRollen();
+        geenGeheim();
+        if (vooraf) vooraf();
+        let stand;
+        let blocks;
+        if (klok) Date.now = () => klok;
+        try {
+          stand = await appStand(lid);
+          blocks = bouw(lid);
+        } finally { Date.now = echteNu; }
+        const naam = `${versie}, ${dag}, ${profiel}`;
+        h.ok(!!klopt(stand, blocks), `${naam}: stand en Home van ${lid === eigenaar ? 'de beheerder' : lid} hebben wat dit profiel meet`);
+        const zonderDef = overig(stand, blocks);
+        const knoppen = new Set(tabKnoppen(stand, blocks));
+        const lijst = zonderDef.filter((sl) => !(sl.startsWith('knop:') && knoppen.has(sl.slice(5))));
+        zonderDef.filter((sl) => !lijst.includes(sl)).forEach((sl) => gedektDoorTab.add(sl));
+        console.log(`${naam}: ${(stand.commandos || []).length} commando's, ${blocks.length} blokken, ${zonderDef.length} zonder definitie, ${zonderDef.length - lijst.length} daarvan stuurt een tab zelf (R26), ${lijst.length} zonder scherm${lijst.length ? ` (${lijst.join(', ')})` : ''}`);
+        h.ok((stand.commandos || []).length > 0 && blocks.length > 3, `${naam}: stand en Home gebouwd`);
+        lijst.forEach((s) => alle.set(s, [...(alle.get(s) || []), naam]));
+      }
     }
+  }
+  // Terug zoals het was, voor de rest van de test (alleen de bestanden die de profielen veranderden).
+  for (const [f, inhoud] of Object.entries(bewaard)) {
+    h.schrijf(f, inhoud !== undefined ? inhoud : f === 'rottekroket.json' ? { ...RK_LEEG } : {});
   }
   // ── Gelijk aan Slack: elke definitie met een commando-uitkomst gaat door dezelfde commandoroute als een getypt commando ──
   // Per definitie: de waarden die het scherm zou lezen, en de tekst die een lid in Slack zou typen. De app moet exact die
@@ -309,8 +370,8 @@ harnas(async (h) => {
 
   console.log(`R26: ${gedektDoorTab.size} knoppen zonder definitie die een tab zelf stuurt:`);
   for (const s of [...gedektDoorTab].sort()) console.log(`  ${s}`);
-  const lijst = [...alle].sort();
-  for (const s of lijst) console.log(`  ${s}`);
+  const lijst = [...alle.keys()].sort();
+  for (const s of lijst) console.log(`  ${s} (${alle.get(s).join('; ')})`);
   if (lijst.length) faal(`zonder eigen scherm: ${lijst.length} sleutels (zie boven)`);
   h.ok(!lijst.length, 'elke sleutel heeft een eigen scherm');
   if (fouten) process.exitCode = 1;
