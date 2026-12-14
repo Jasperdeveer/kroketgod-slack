@@ -1528,7 +1528,7 @@ span.reactie { cursor: default; }
 
 .vd-sectiekop { display: flex; align-items: center; gap: 10px; margin-bottom: 10px; }
 .vd-sectiekop .tl-kop { flex: 1; }
-.vd-beurt > .tl-kop, .vd-wacht > .tl-kop, .vd-ook > .tl-kop { margin-bottom: 10px; }
+.vd-beurt > .tl-kop, .vd-wacht > .tl-kop, .vd-ook > .tl-kop, .vd-open-sectie > .tl-kop { margin-bottom: 10px; }
 .vd-alles { min-width: 44px; min-height: 44px; padding: 0 4px; border: 0; background: none; color: var(--tint); font: inherit; font-size: 15px; font-weight: 600; cursor: pointer; }
 .vd-carrousel { padding: 2px 0 6px; }
 .vd-carrousel > li { display: flex; }
@@ -1575,6 +1575,36 @@ button.vd-kaart:disabled { opacity: .55; }
 .vd-wacht-tekst { margin: 0; font-size: 15px; }
 .vd-knoppen { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
 .vd-knop { padding: 8px 14px; font-size: 15px; }
+
+/* Hoe u ervoor staat (Tempel 3, F4): de beweging sinds gisteren onder het cijfer, groen omhoog, rood omlaag */
+.vd-beweging { margin-top: 4px; font-size: 11px; font-weight: 700; line-height: 1.2; font-variant-numeric: tabular-nums; }
+.vd-beweging--op { color: var(--groen); }
+.vd-beweging--neer { color: #f2a493; }
+
+/* Wat openstaat (Tempel 3, F4, Nachtfrituur): kaarten onder elkaar, de aftelling als gouden pil rechtsboven. Wat binnen
+   twee uur valt gloeit; de gloed ademt alleen zonder prefers-reduced-motion, anders staat hij stil. */
+.vd-open-lijst { display: flex; flex-direction: column; gap: 10px; margin: 0; padding: 0; list-style: none; }
+.vd-open-lijst > li { display: flex; }
+.vd-open { display: flex; flex-direction: column; gap: 4px; width: 100%; margin: 0; padding: 12px 14px; color: var(--tekst); font: inherit; text-align: left; }
+button.vd-open { cursor: pointer; transition: transform .14s var(--veer), opacity .14s; }
+button.vd-open:active { transform: scale(.98); opacity: .85; }
+button.vd-open:disabled { opacity: .55; }
+.vd-open:focus-visible { outline: 2px solid var(--goud-licht); outline-offset: 2px; }
+.vd-open-boven { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; width: 100%; }
+.vd-open-titel { min-width: 0; font: 400 18px/1.2 var(--sier); color: var(--titel); overflow-wrap: anywhere; }
+.vd-afteller { flex: none; padding: 2px 9px; border-radius: 99px; background: var(--goud-zacht); color: var(--goud-licht); font-size: 12.5px; font-weight: 700; white-space: nowrap; font-variant-numeric: tabular-nums; box-shadow: inset 0 0 0 1px rgba(232, 183, 90, .3); }
+.vd-open-tekst { display: block; margin: 0; color: var(--dim); font-size: 14.5px; line-height: 1.4; }
+.vd-open--komt .vd-afteller, .vd-open--beperking .vd-afteller { background: transparent; color: var(--dim); box-shadow: inset 0 0 0 1px var(--lijn); }
+.vd-open--dringend { border-color: rgba(240, 192, 96, .6); box-shadow: 0 0 22px rgba(245, 204, 112, .24), var(--kaart-glans); }
+.vd-open--dringend .vd-afteller { background: var(--knop-hoofd); color: var(--tint-tekst); box-shadow: var(--goud-gloed); }
+.vd-open-leeg { margin: 0; padding: 4px 0 4px 12px; border-left: 2px solid var(--kaart-rand); color: var(--dim); font-size: 14.5px; font-style: italic; }
+@media (prefers-reduced-motion: no-preference) {
+  .vd-open--dringend { animation: vd-gloed 2.4s ease-in-out infinite alternate; }
+  @keyframes vd-gloed {
+    from { box-shadow: 0 0 12px rgba(245, 204, 112, .14), var(--kaart-glans); }
+    to { box-shadow: 0 0 28px rgba(245, 204, 112, .34), var(--kaart-glans); }
+  }
+}
 
 /* De eindbaas: de weekvijand in rood (richting C) */
 .eindbaas {

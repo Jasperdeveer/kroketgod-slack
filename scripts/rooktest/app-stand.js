@@ -6,6 +6,17 @@
 const harnas = require('./harnas.js');
 const { getMondayOfWeek } = require('../../lib/tijd.js');
 const { TOEGESTAAN } = require('../../lib/appstand.js');
+const { SOORTEN, volgendMoment, middernacht, plusDagen, MOMENT } = require('../../lib/appopenstaand.js');
+const { amsDelen, amsMoment, maandagVan } = require('../../lib/rottekroket.js');
+
+const iso = (ms) => new Date(ms).toISOString();
+// Een item van Wat openstaat zoals de stand hem geeft (lib/appopenstaand.js, door de witte lijst van lib/appstand.js).
+const geldigItem = (x) => typeof x.sleutel === 'string' && x.sleutel && SOORTEN.includes(x.soort) && typeof x.titel === 'string'
+  && typeof x.tekst === 'string' && typeof x.dringend === 'boolean' && (x.wanneer === null || iso(Date.parse(x.wanneer)) === x.wanneer)
+  && Object.keys(x).every((k) => ['sleutel', 'soort', 'titel', 'wanneer', 'tekst', 'actie', 'value', 'dringend'].includes(k));
+// Eerst met tijd (vroegste eerst), dan zonder.
+const gesorteerd = (lijst) => lijst.every((x, i) => i === 0 || (lijst[i - 1].wanneer !== null
+  && (x.wanneer === null || Date.parse(lijst[i - 1].wanneer) <= Date.parse(x.wanneer))) || (lijst[i - 1].wanneer === null && x.wanneer === null));
 
 // Een bestaand commando als nep-fortuincode: de stand moet het dan weglaten, zoals de kroketprompts.
 const FORTUIN = 'zondebok';
@@ -92,6 +103,20 @@ harnas(async (h) => {
     `vandaag: twee losse regels zonder citaatteken (${JSON.stringify(druk.vandaag)})`);
   const hete = druk.beurt.deadlines.find((x) => x.knoppen.some((k) => k.action_id === 'regie_hete_kroket'));
   h.ok(hete && hete.tekst.includes('Hete Kroket') && hete.knoppen[0].value === 'hete', 'een deadline met tekst en knop, de value gaat mee');
+
+  // ── Wat openstaat (Tempel 3, F4): elke deadline van de beurt ook als item, met zijn echte tijd en dezelfde sleutel ──
+  h.ok(Array.isArray(druk.openstaand) && druk.openstaand.length > 0 && druk.openstaand.every(geldigItem),
+    `openstaand: een lijst van geldige items (${druk.openstaand.map((x) => x.sleutel).join(', ')})`);
+  h.ok(gesorteerd(druk.openstaand), 'openstaand: eerst met tijd (vroegste eerst), dan zonder');
+  h.ok(druk.beurt.deadlines.length > 0 && druk.beurt.deadlines.every((dl) => dl.sleutel && druk.openstaand.some((x) => x.sleutel === dl.sleutel)),
+    `openstaand: elke deadline heeft een sleutel en een item met die sleutel (${druk.beurt.deadlines.map((dl) => dl.sleutel).join(', ')})`);
+  const heteItem = druk.openstaand.find((x) => x.sleutel === `hete-kroket:${nu + 30 * MIN}`);
+  h.ok(heteItem && heteItem.titel === 'Hete Kroket' && heteItem.wanneer === iso(nu + 30 * MIN) && heteItem.dringend === true
+    && heteItem.actie === 'regie_hete_kroket' && heteItem.value === 'hete' && /^U houdt hem vast/.test(heteItem.tekst),
+  `openstaand: de Hete Kroket met zijn echte deadline, dringend, en zijn ene knop als actie (${JSON.stringify(heteItem)})`);
+  const zaakItem = druk.openstaand.find((x) => x.sleutel === `licht-tribunaal:zaak-${nu}`);
+  h.ok(zaakItem && zaakItem.soort === 'stemming' && zaakItem.wanneer === iso(nu + 30 * MIN) && !('actie' in zaakItem),
+    'openstaand: het lichte tribunaal als stemming, zonder eigen actie (drie knoppen: die tekent de app uit de deadline)');
   h.schrijf('regie.json', { schatkist: 0, zaak: null, effecten: [], log: [], verrassing: null });
   h.ok(s.seizoen?.naam === 'De Grote Verkilling' && s.seizoen.voortgang > 0 && s.seizoen.voortgang < 1 && typeof s.seizoen.fase === 'string',
     `het seizoen (${JSON.stringify(s.seizoen)})`);
@@ -139,7 +164,63 @@ harnas(async (h) => {
   const uf = appStand('UF');
   h.ok(uf.beurt.acties.length === 0 && uf.beurt.opdrachten.length === 0 && uf.vijand.knoppen.length === 0,
     'een verbannen lid krijgt geen beurt en geen aanvalsknoppen, zoals in de Home');
+  h.ok(Array.isArray(uf.openstaand) && uf.openstaand.length === 0, 'een verbannen lid heeft niets openstaan');
   h.schrijf('verbanning.json', {});
+
+  // ── Wat openstaat: de weekvijand, de loterij, de gokpauze, en de beweging van Hoe u ervoor staat ──
+  {
+    const t = Date.now();
+    const o = appStand('UA').openstaand;
+    h.ok(o.every(geldigItem) && gesorteerd(o), `openstaand van UA: geldig en gesorteerd (${o.map((x) => x.sleutel).join(', ')})`);
+    // Geen deadlineTs in de state: de ontsnapping komt uit de cron (vrijdag 14:50).
+    const ontsnapt = o.find((x) => x.sleutel.startsWith('weekvijand-ontsnapt:'));
+    h.ok(ontsnapt && ontsnapt.titel === 'De Airfryer-Kroket ontsnapt' && ontsnapt.wanneer === iso(volgendMoment(MOMENT.vijandOntsnapt, t))
+      && ontsnapt.actie === 'bamischijf_aanval' && ontsnapt.tekst.includes('20 van 51'),
+    `openstaand: de weekvijand ontsnapt vrijdag 14:50 (${JSON.stringify(ontsnapt)})`);
+    // UA viel vandaag nog niet aan: vóór 12:40 op di-vr zijn zet, anders de klap die om middernacht vervalt.
+    const { dag, weekdag } = amsDelen(t);
+    const zet = [2, 3, 4, 5].includes(weekdag) && t < amsMoment(dag, 12, 40);
+    const beurt = o.find((x) => /^weekvijand-(zet|aanval):/.test(x.sleutel));
+    h.ok(beurt && beurt.sleutel === `weekvijand-${zet ? 'zet' : 'aanval'}:${dag}` && beurt.actie === 'bamischijf_aanval'
+      && beurt.wanneer === iso(zet ? amsMoment(dag, 12, 40) : Math.min(middernacht(t), volgendMoment(MOMENT.vijandOntsnapt, t))),
+    `openstaand: de weekvijand, ${zet ? 'zijn zet om 12:40' : 'uw klap van vandaag'} (${JSON.stringify(beurt)})`);
+    // Een lid dat vandaag al aanviel, heeft alleen de ontsnapping nog, zonder knop.
+    h.schrijf('bamischijf.json', { ...h.lees('bamischijf.json'), strijders: { ...h.lees('bamischijf.json').strijders, UB: { schade: 2, laatsteAanval: new Intl.DateTimeFormat('nl-NL', { timeZone: 'Europe/Amsterdam' }).format(new Date()) } } });
+    const ub = appStand('UB').openstaand;
+    h.ok(!ub.some((x) => /^weekvijand-(zet|aanval):/.test(x.sleutel)) && ub.some((x) => x.sleutel.startsWith('weekvijand-ontsnapt:') && !('actie' in x)),
+      'openstaand: wie vandaag al aanviel, ziet alleen de ontsnapping, zonder knop');
+
+    // De loterij: met een lot in de pot de trekking van maandag 09:02.
+    h.schrijf('loterij.json', { loten: [{ userId: 'UA', dag: '2026-01-05' }, { userId: 'UB', dag: '2026-01-05' }], historie: [] });
+    const lot = appStand('UA').openstaand.find((x) => x.sleutel.startsWith('loterij:'));
+    h.ok(lot && lot.soort === 'komt' && lot.wanneer === iso(volgendMoment(MOMENT.loterij, Date.now())) && /1 lot in een pot van 4 punten/.test(lot.tekst) && lot.dringend === false,
+      `openstaand: de loterij met de trekking van maandag 09:02 (${JSON.stringify(lot)})`);
+    h.schrijf('loterij.json', { loten: [], historie: [] });
+
+    // De gokpauze: pas na de waarschuwing, tot het eind van de laatste verboden dag.
+    const vandaag = dagSleutel();
+    h.schrijf('gokpauze.json', { UA: { laatste: plusDagen(vandaag, -1), reeks: 0, rustdag: vandaag, rustTot: vandaag, gemeld: false, pogingen: 0 } });
+    h.ok(!appStand('UA').openstaand.some((x) => x.soort === 'beperking'), 'openstaand: geen gokpauze vóór de waarschuwing');
+    h.schrijf('gokpauze.json', { UA: { laatste: plusDagen(vandaag, -1), reeks: 0, rustdag: vandaag, rustTot: vandaag, gemeld: true, pogingen: 0 } });
+    const pauze = appStand('UA').openstaand.find((x) => x.soort === 'beperking');
+    h.ok(pauze && pauze.sleutel === `gokpauze:${vandaag}` && pauze.titel === 'Gokpauze' && pauze.wanneer === iso(middernacht(Date.now())) && !('actie' in pauze),
+      `openstaand: de gokpauze tot middernacht (${JSON.stringify(pauze)})`);
+    h.schrijf('gokpauze.json', {});
+
+    // Hoe u ervoor staat: de beweging sinds de dagstand van gisteren (op maandag niet: de week begon op nul). De klok
+    // staat vast op dinsdag en maandag 12:00 van deze week, zodat beide gevallen op elke dag van de test meedoen.
+    const echt = Date.now;
+    const op = (ms, f) => { Date.now = () => ms; try { return f(); } finally { Date.now = echt; } };
+    const ma = maandagVan(t);
+    h.schrijf('puntenhistorie.json', { dagen: { [ma]: { UA: 0, UB: 50 } } }); // gisteren (maandag): UB 50, UA 0 → UA #2
+    const ik = op(amsMoment(plusDagen(ma, 1), 12, 0), () => appStand('UA').ik);
+    h.ok(ik.beweging?.punten === ik.punten && ik.beweging.plaats === 2 - ik.positie && ik.beweging.sinds === 'gisteren',
+      `beweging sinds gisteren, op dinsdag (${JSON.stringify(ik.beweging)}, punten ${ik.punten}, plaats ${ik.positie})`);
+    h.schrijf('puntenhistorie.json', { dagen: { [plusDagen(ma, -1)]: { UA: 0, UB: 50 } } }); // de zondag ervoor
+    h.ok(op(amsMoment(ma, 12, 0), () => appStand('UA').ik.beweging) === null, 'op maandag geen beweging: de week begon op nul');
+    h.schrijf('puntenhistorie.json', { dagen: {} });
+    h.ok(op(amsMoment(plusDagen(ma, 1), 12, 0), () => appStand('UA').ik.beweging) === null, 'zonder dagstand van gisteren geen beweging');
+  }
 
   // ── Geheime rollen: UA wordt de Verborgen Hand én de verrader ──
   const vast = Date.now();
@@ -157,6 +238,32 @@ harnas(async (h) => {
   h.ok(JSON.stringify(JSON.parse(na).titels.map((t) => t.naam)) === JSON.stringify(appStand('UB').titels.map((t) => t.naam)),
     'de titellijst is voor ieder lid dezelfde (openbaar)');
   for (const w of ['verborgen', 'perkament', 'verrader', 'rk_sabotage', 'Rotte Kroket']) h.ok(!zonderTitels.includes(w.toLowerCase()), `de stand bevat niet "${w}"`);
+
+  // ── Het stembord staat open (Tempel 3, F4): Wat openstaat noemt het neutraal "Het stembord", en de stand van UA is
+  // byte-gelijk of UA nu de verrader is of UB. Sabotage, doel en "sabotages over" komen er nooit in. ──
+  {
+    // Een ronde waarvan het stembord nog open is: deze week, of (na donderdag 15:00) de volgende.
+    const dezeMaandag = maandagVan(vast);
+    const maandag = amsMoment(plusDagen(dezeMaandag, 3), 15, 0) > vast ? dezeMaandag : plusDagen(dezeMaandag, 7);
+    const ronde = (verrader, stemmen = {}) => rkBewaar({ ...rkStaat(), ronde: { verrader, verdachten: ['UA', 'UB', 'UC', 'UD'], doel: 'vijand-ontsnapt', maandag,
+      sabotages: verrader === 'UA' ? [{ soort: 'ranzig', ts: vast, meldTs: vast + 3_600_000, gemeld: false }] : [], aanwijzingen: [], stembord: { kanaal: 'CKANAAL', ts: '1' }, stemmen } });
+    ronde('UA');
+    const alsVerrader = standOpVastMoment('UA');
+    const bord = JSON.parse(alsVerrader).openstaand.find((x) => x.sleutel === `stembord:${maandag}`);
+    h.ok(bord && bord.titel === 'Het stembord' && bord.soort === 'stemming' && bord.actie === 'rk_stem_open'
+      && bord.wanneer === iso(amsMoment(plusDagen(maandag, 3), 15, 0)),
+    `het stembord staat in Wat openstaat, tot donderdag 15:00 (${JSON.stringify(bord)})`);
+    ronde('UB');
+    h.ok(standOpVastMoment('UA') === alsVerrader, 'de stand van UA is byte-gelijk of UA nu de verrader is of UB (met een open stembord)');
+    const json = JSON.stringify({ ...JSON.parse(alsVerrader), titels: [] }).toLowerCase();
+    for (const w of ['verborgen', 'perkament', 'verrader', 'rk_sabotage', 'rotte kroket', 'sabotage', 'ranzig'])
+      h.ok(!json.includes(w), `met een open stembord bevat de stand niet "${w}"`);
+    ronde('UA', { UA: 'UB' });
+    h.ok(!appStand('UA').openstaand.some((x) => x.sleutel.startsWith('stembord:')), 'wie al stemde, heeft het stembord niet meer openstaan');
+    h.ok(appStand('UC').openstaand.some((x) => x.sleutel === `stembord:${maandag}`), 'een ander lid dat nog niet stemde, wel');
+    // Terug naar de ronde van hierboven (zonder stembord), voor de controles met de Home hieronder.
+    rkBewaar({ ...rkStaat(), ronde: { verrader: 'UA', verdachten: ['UA', 'UB', 'UC', 'UD'], doel: 'gele-kaart', sabotages: [], aanwijzingen: [], stembord: null } });
+  }
 
   // ── De fortuincode ──
   h.ok(geheimeCommandos('UA').some((i) => i.cmd === FORTUIN), `controle: ${FORTUIN} staat in het register`);

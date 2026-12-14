@@ -1,13 +1,15 @@
 // De Tempel 2.0, Vandaag (spec §2): de eerste tab, met de hand gebouwd uit de stand (lib/appstand.js). Van boven naar
-// beneden: de kop met de Kroket God, de datum en de regels van vandaag (de eerste groot), wie u bent, "Uw beurt" als
-// raster van kaarten (opdrachten en acties), wat op u wacht, de eindbaas (alleen als er een weekvijand is) en
+// beneden: de kop met de Kroket God, de datum en de regels van vandaag (de eerste groot), hoe u ervoor staat (punten,
+// plaats, roem, en de beweging sinds gisteren), "Wat openstaat" (Tempel 3, F4: wat sluit of gebeurt, met een aftelling
+// die elke 30 s bijwerkt zonder netwerk), "Uw beurt" als raster van kaarten (opdrachten en acties), wat verder op u
+// wacht, de eindbaas (alleen als er een weekvijand is) en
 // "Ook vandaag": alles van de Home dat Vandaag niet zelf toont, in de volgorde van de Home (perkament, sabotage, …).
 // De Home blijft laden (de server neemt alleen knoppen aan uit een Home die hij toonde); zodra Vandaag er staat, gaat
 // de oude weergave (#home) uit beeld.
 // Een kaart of knop van Vandaag (data-vd-actie) gaat naar het actiescherm: met een eigen scherm (Acties.plekVan) opent
 // dat, anders gaat de Home-actie zoals Slack hem stuurt (Actiescherm.stuurHomeActie). De app weigert nooit zelf: een
 // kaart is alleen rustig (geen knop) als de bot zelf zegt dat de actie gedaan is.
-// Het pure deel (GEDEKT, homeDelen, ookVandaag, vandaagHtml) draait ook in Node (lib/appvandaag.test.js).
+// Het pure deel (GEDEKT, homeDelen, ookVandaag, vandaagHtml, aftelTekst) draait ook in Node (lib/appvandaag.test.js).
 // Beveiliging: tekst van de bot door Opmaak.opmaak, de blokken van de Home door de bloklaag; elk attribuut door esc().
 // Laadt na opmaak.js; Tempel, Tempellaag, Acties en Actiescherm pas bij gebruik.
 (function (root, fabriek) {
@@ -108,6 +110,39 @@
 
   const knopAttrs = (k) => ` data-vd-actie="${esc(k.action_id)}"${k.value != null ? ` data-vd-value="${esc(k.value)}"` : ''}`;
 
+  // ── De aftelling van Wat openstaat (puur: `nu` komt van buiten) ──
+  const MIN = 60_000;
+  const DRINGEND_MS = 2 * 60 * MIN; // zoals lib/appopenstaand.js: onder twee uur gloeit een item
+  const RELATIEF_MS = 3 * 60 * MIN; // daaronder "nog 2 u 14 m", daarboven de klok
+  // Wat alleen gebeurt (een trekking, het zakgeld) of alleen zegt wat niet kan (de gokpauze), gloeit nooit.
+  const STIL = ['komt', 'beperking'];
+  const AMS = 'Europe/Amsterdam';
+  const dagVan = (ms) => new Intl.DateTimeFormat('en-CA', { timeZone: AMS, year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date(ms));
+  const klokVan = (ms) => new Intl.DateTimeFormat('nl-NL', { timeZone: AMS, hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(new Date(ms));
+  // "nog 2 u 14 m" onder drie uur (minuten naar boven: "nog 1 m" tot het moment er is), dan "middernacht" (het einde van
+  // vandaag), "vandaag 12:40", "morgen 09:02", de weekdag binnen zes dagen ("vrijdag 14:50"), anders "22 dec 09:02".
+  // Alles in Amsterdamse wandkloktijd, ook rond de zomer- en wintertijd. Geen geldige tijd: ''.
+  function aftelTekst(wanneer, nu) {
+    const t = typeof wanneer === 'number' ? wanneer : NaN;
+    if (!Number.isFinite(t) || !Number.isFinite(nu)) return '';
+    const over = t - nu;
+    if (over <= 0) return 'nu';
+    if (over < RELATIEF_MS) {
+      const m = Math.ceil(over / MIN);
+      const u = Math.floor(m / 60);
+      return `nog ${[u ? `${u} u` : '', m % 60 ? `${m % 60} m` : ''].filter(Boolean).join(' ')}`;
+    }
+    const dagen = Math.round((Date.parse(dagVan(t)) - Date.parse(dagVan(nu))) / 86_400_000);
+    const klok = klokVan(t);
+    if (dagen === 1 && klok === '00:00') return 'middernacht';
+    if (dagen === 0) return `vandaag ${klok}`;
+    if (dagen === 1) return `morgen ${klok}`;
+    if (dagen < 7) return `${new Intl.DateTimeFormat('nl-NL', { timeZone: AMS, weekday: 'long' }).format(new Date(t))} ${klok}`;
+    return `${new Intl.DateTimeFormat('nl-NL', { timeZone: AMS, day: 'numeric', month: 'short' }).format(new Date(t)).replace('.', '')} ${klok}`;
+  }
+  // Gloeit een item? Wat de server zei, of (de stand is van even geleden) of het intussen binnen twee uur valt.
+  const gloeit = (soort, tot, nu, dringend) => !STIL.includes(soort) && (!!dringend || (Number.isFinite(tot) && tot - nu <= DRINGEND_MS));
+
   // De emoji van de weekvijand: een teken blijft staan, een :naam: wordt teken of plaatje uit de kluis, nooit rauwe tekst.
   function eindbaasEmoji(e, ctx) {
     const m = typeof e === 'string' ? /^:([^:\s]+(?:::skin-tone-[2-6])?):$/.exec(e) : null;
@@ -131,27 +166,67 @@
     if (rest.length) html += `<ul class="vd-regels">${rest.map((r) => `<li class="vd-regel">${opm(r)}</li>`).join('')}</ul>`;
     if (o.meldingHtml) html += `<div class="vd-melding vd-blokken">${o.meldingHtml}</div>`;
 
-    // Wie u bent: de cijfers en de balk naar de volgende rang.
+    // Hoe u ervoor staat: punten, plaats en roem, met de beweging sinds gisteren als de server die kent (ik.beweging,
+    // uit de dagstand van de puntenhistorie; niets verzonnen, en een beweging van nul zegt niets), en de balk naar de
+    // volgende rang.
     const ik = stand.ik;
     if (ik && typeof ik === 'object') {
       const punten = getal(ik.punten);
       const roem = getal(ik.roem);
-      const cijfer = (b, s) => `<div class="tl-cijfer"><b>${esc(b)}</b><span>${esc(s)}</span></div>`;
+      const bw = ik.beweging && typeof ik.beweging === 'object' ? ik.beweging : null;
+      const beweging = (n, tekst) => (n ? `<span class="vd-beweging vd-beweging--${n > 0 ? 'op' : 'neer'}">${tekst}</span>` : '');
+      const dp = bw ? getal(bw.punten) : 0;
+      const dpl = bw ? getal(bw.plaats) : 0;
+      const sinds = bw && bw.sinds === 'gisteren' ? 'sinds gisteren' : '';
+      const cijfer = (b, s, extra = '') => `<div class="tl-cijfer"><b>${esc(b)}</b><span>${esc(s)}</span>${extra}</div>`;
       const vol = ik.volgende && typeof ik.volgende === 'object' ? ik.volgende : null;
       const doel = vol ? roem + getal(vol.nog) : 0;
-      html += '<section class="vd-wie kaart" aria-label="Wie u bent">'
+      html += '<section class="vd-wie kaart" aria-label="Hoe u ervoor staat">'
         + `<p class="vd-wie-naam">${esc(ik.naam || '')}</p>`
         + `<p class="vd-wie-rang">${esc(`${ik.emoji || ''} ${ik.rang || ''}`.trim())}</p>`
-        + `<div class="tl-cijfers">${cijfer(punten, `kroketpunt${meervoud(punten, '', 'en')}`)}${cijfer(roem, 'roem')}`
-        + `${ik.positie ? cijfer(`#${getal(ik.positie)}`, `van ${getal(ik.van)}`) : ''}</div>`
+        + '<div class="tl-cijfers">'
+        + cijfer(punten, `kroketpunt${meervoud(punten, '', 'en')}`, beweging(dp, esc(`${dp > 0 ? '+' : '−'}${Math.abs(dp)} ${sinds}`.trim())))
+        + (ik.positie ? cijfer(`#${getal(ik.positie)}`, `van ${getal(ik.van)}`, beweging(dpl, `<span aria-hidden="true">${dpl > 0 ? '▲' : '▼'}</span> `
+          + esc(`${Math.abs(dpl)} ${meervoud(Math.abs(dpl), 'plaats', 'plaatsen')} ${dpl > 0 ? 'gestegen' : 'gezakt'}`))) : '')
+        + `${cijfer(roem, 'roem')}</div>`
         + (vol ? `<div class="tl-voortgang"><progress class="kg-balk" value="${roem}" max="${Math.max(doel, 1)}" aria-label="${esc(`Roem tot ${vol.kort || 'de volgende rang'}`)}">${roem}/${doel}</progress>`
           + `<div class="tl-balk-uitleg"><span><b>${roem}/${doel}</b> roem</span><span>nog ${getal(vol.nog)} tot ${esc(vol.kort || '')}</span></div></div>` : '')
         + (o.wieExtra ? `<p class="vd-wie-extra">${opm(o.wieExtra)}</p>` : '')
         + '</section>';
     }
 
-    // 2. Uw beurt: de open opdrachten, de acties, en wat al geïnd is, als kaarten naast elkaar.
+    // Wat openstaat (Tempel 3, F4): wat sluit of gebeurt, vroegste eerst (lib/appopenstaand.js sorteert al). Een item
+    // met dezelfde sleutel als een deadline van de beurt is die deadline: de kaart krijgt de tekst door opmaak en alle
+    // knoppen van de bot, en de deadline staat niet nog eens onder "Wacht op u" (ruling: één plek voor deadlines). Een
+    // ander item met een actie is zelf de knop (die opent de bestaande actie). Geen lijst (een oudere server): geen sectie.
     const beurt = stand.beurt && typeof stand.beurt === 'object' ? stand.beurt : {};
+    const nu = o.nu == null ? Date.now() : o.nu;
+    const deadlines = lijst(beurt.deadlines).filter((x) => typeof x === 'object');
+    const open = Array.isArray(stand.openstaand) ? stand.openstaand.filter((x) => x && typeof x === 'object' && x.sleutel) : null;
+    const gekoppeld = new Map(deadlines.filter((d) => d.sleutel && open && open.some((x) => x.sleutel === d.sleutel)).map((d) => [d.sleutel, d]));
+    if (open) {
+      const item = (x) => {
+        const soort = String(x.soort || '');
+        const tot = x.wanneer ? Date.parse(x.wanneer) : NaN;
+        const klasse = `vd-open kaart vd-open--${esc(soort)}${gloeit(soort, tot, nu, x.dringend) ? ' vd-open--dringend' : ''}`;
+        const klok = Number.isFinite(tot) ? `<time class="vd-afteller" datetime="${esc(x.wanneer)}" data-vd-tot="${tot}">${esc(aftelTekst(tot, nu))}</time>` : '';
+        const boven = `<span class="vd-open-boven"><span class="vd-open-titel">${esc(x.titel || '')}</span>${klok}</span>`;
+        const d = gekoppeld.get(x.sleutel);
+        if (!d && x.actie) {
+          return `<li><button type="button" class="${klasse}" data-vd-sleutel="${esc(x.sleutel)}"${knopAttrs({ action_id: x.actie, value: x.value })}>`
+            + `${boven}<span class="vd-open-tekst">${esc(x.tekst || '')}</span></button></li>`;
+        }
+        const knoppen = d ? lijst(d.knoppen).filter((k) => typeof k === 'object' && k.action_id) : [];
+        return `<li><article class="${klasse}" data-vd-sleutel="${esc(x.sleutel)}">${boven}<p class="vd-open-tekst">${opm(x.tekst)}</p>`
+          + (knoppen.length ? `<div class="vd-knoppen">${knoppen.map((k) => `<button type="button" class="knop vd-knop"${knopAttrs(k)}>${esc(k.tekst || k.action_id)}</button>`).join('')}</div>` : '')
+          + '</article></li>';
+      };
+      html += sectie('vd-open-sectie', 'Wat openstaat', open.length
+        ? `<ul class="vd-open-lijst">${open.map(item).join('')}</ul>`
+        : '<p class="vd-open-leeg">Niets wacht op u. De frituur borrelt rustig na, en de Kroket God waakt.</p>');
+    }
+
+    // 2. Uw beurt: de open opdrachten, de acties, en wat al geïnd is, als kaarten naast elkaar.
     const opdrachten = lijst(beurt.opdrachten).filter((x) => typeof x === 'object');
     const acties = lijst(beurt.acties).filter((x) => typeof x === 'object' && x.action_id);
     const opdrachtKaart = (x) => {
@@ -193,10 +268,10 @@
         + '</section>';
     }
 
-    // Wat op u wacht: elke regel met een deadline, met de knoppen van de bot.
-    const deadlines = lijst(beurt.deadlines).filter((x) => typeof x === 'object');
-    if (deadlines.length) {
-      html += sectie('vd-wacht', 'Wacht op u', deadlines.map((d) => {
+    // Wat verder op u wacht: elke deadline die niet al in Wat openstaat staat, met de knoppen van de bot.
+    const wacht = deadlines.filter((d) => !gekoppeld.has(d.sleutel));
+    if (wacht.length) {
+      html += sectie('vd-wacht', 'Wacht op u', wacht.map((d) => {
         const knoppen = lijst(d.knoppen).filter((k) => typeof k === 'object' && k.action_id);
         return `<article class="vd-wacht-kaart kaart"><p class="vd-wacht-tekst">${opm(d.tekst)}</p>`
           + (knoppen.length ? `<div class="vd-knoppen">${knoppen.map((k) => `<button type="button" class="knop vd-knop"${knopAttrs(k)}>${esc(k.tekst || k.action_id)}</button>`).join('')}</div>` : '')
@@ -239,7 +314,7 @@
     return html;
   }
 
-  const api = { GEDEKT, homeDelen, ookVandaag, vandaagHtml };
+  const api = { GEDEKT, homeDelen, ookVandaag, vandaagHtml, aftelTekst };
   if (typeof document === 'undefined') return api;
 
   // ── In de browser: tekenen bij een nieuwe stand of Home, en de tikken ──
@@ -269,7 +344,7 @@
       ctx, wieExtra: d.wieExtra, voet: d.voet, opdrachtenId: def ? def.id : '', homeFout: T.homeFout,
       meldingHtml: blok(d.melding), ookVandaagHtml: blok(d.ook),
     });
-    if (html === vorige) return;
+    if (html === vorige) { startAftellen(); return; }
     const eerste = !vorige;
     // Een tweede tekening terwijl de binnenkomst nog loopt (bij het inloggen eerst de stand, dan de Home): de nieuwe
     // kaarten krijgen de verstreken tijd als negatieve vertraging (--al) en lopen verder waar de oude waren. Zo speelt
@@ -292,7 +367,39 @@
       el.classList.add('opkomst');
       setTimeout(() => { el.classList.remove('opkomst'); el.style.removeProperty('--al'); }, 1400);
     }
+    startAftellen();
   }
+
+  // De aftelling van Wat openstaat: elke 30 s de tekst en de gloed bij, zonder netwerk en zonder hertekenen. Alleen
+  // zolang Vandaag in beeld is: de app op de achtergrond of een andere tab zet de klok stil, terugkomen zet hem meteen
+  // weer gelijk.
+  const AFTEL_MS = 30_000;
+  let aftelKlok = null;
+  const inBeeld = () => {
+    const el = $('vandaag');
+    return !!el && !document.hidden && !el.closest('[hidden]') && !!el.querySelector('.vd-afteller');
+  };
+  function stopAftellen() { clearInterval(aftelKlok); aftelKlok = null; }
+  function werkAftellersBij() {
+    if (!inBeeld()) { stopAftellen(); return; }
+    const nu = Date.now();
+    for (const t of $('vandaag').querySelectorAll('.vd-afteller[data-vd-tot]')) {
+      const tot = Number(t.dataset.vdTot);
+      const tekst = aftelTekst(tot, nu);
+      if (t.textContent !== tekst) t.textContent = tekst;
+      const kaart = t.closest('.vd-open');
+      // Wat intussen binnen twee uur valt, gaat gloeien (STIL: de trekking en de gokpauze nooit).
+      if (kaart && !STIL.some((x) => kaart.classList.contains(`vd-open--${x}`)) && gloeit('', tot, nu, false)) kaart.classList.add('vd-open--dringend');
+    }
+  }
+  function startAftellen() {
+    if (!inBeeld()) { stopAftellen(); return; }
+    werkAftellersBij();
+    if (!aftelKlok) aftelKlok = setInterval(werkAftellersBij, AFTEL_MS);
+  }
+  document.addEventListener('visibilitychange', () => { if (document.hidden) stopAftellen(); else startAftellen(); });
+  // De tab wordt pas na dit bericht zichtbaar: daarom een tel later kijken.
+  document.addEventListener('tempel:tab', (ev) => { if (ev.detail === 'vandaag') setTimeout(startAftellen, 0); else stopAftellen(); });
 
   // De eindbaas schudt bij een aanval (app.css: alleen zonder prefers-reduced-motion; dan wacht er ook niets).
   function schud(baas) {
@@ -336,6 +443,7 @@
   document.addEventListener('tempel:uit', () => {
     vorige = '';
     schudTot = 0;
+    stopAftellen();
     clearTimeout(naSchud);
     if ($('vandaag')) {
       $('vandaag').innerHTML = '';

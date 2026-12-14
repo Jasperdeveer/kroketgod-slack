@@ -83,7 +83,7 @@ harnas(async (h) => {
     { woord: 'open', bron: /^Open$/, reden: 'de bare knoptekst "Open" op elke naslag_<optie>-knop van Home 2.0: in de app is de hele rij de knop (met ›)' },
     { woord: 'lid', bron: /^Lid$/, reden: 'kolomkop van de ingeklapte tabel Ranglijst in Home 2.0; Het Rijk toont dezelfde ranglijst uit de stand als podium en lijst' },
     { woord: 'spellen', bron: /^\W*Spellen$/u, reden: 'titel van de ingeklapte container met naslagknoppen (Home 2.0); Spelen toont diezelfde opties onder Naslag' },
-    { woord: 'deadlines', bron: /UW BEURT: deadlines/, reden: 'titel van de container met deadlines in Home 2.0; Vandaag toont ze als kaarten onder "Wacht op u"' },
+    { woord: 'deadlines', bron: /UW BEURT: deadlines/, reden: 'titel van de container met deadlines in Home 2.0; Vandaag toont ze als kaarten onder "Wat openstaat" (of, zonder item, onder "Wacht op u")' },
   ];
   const zonderWhitelist = (lijst) => lijst.filter((t) => {
     const m = /^"([^"]+)" \(uit: (.*)\)$/s.exec(t);
