@@ -71,7 +71,56 @@
       vergeet: () => opVolgorde(wis, false),
     };
   }
-  if (typeof window === 'undefined') { module.exports = { maakTikgeheugen, maakHomeKopie, magKopieTonen }; return; }
+  // ── Eén lading tegelijk ──
+  // Puur, zodat Node hem kan testen (lib/appladen.test.js). maakSamenloop(werk) geeft laad(): loopt werk() al, dan
+  // krijgt de aanroeper die lopende belofte, en (met achteraan, de standaard) komt er hoogstens één lading achteraan,
+  // zodat wat intussen veranderde toch binnenkomt. Zonder achteraan delen ze alleen de lopende lading. Zo stapelen
+  // ladingen niet op de tellers van de server (30 per minuut voor stand, postvak en acties samen; 10 Homes).
+  function maakSamenloop(werk, { achteraan = true } = {}) {
+    let loopt = null;
+    let nogEens = false;
+    return function laad() {
+      if (loopt) {
+        if (achteraan) nogEens = true;
+        return loopt;
+      }
+      loopt = (async () => {
+        try {
+          let uit;
+          do {
+            nogEens = false;
+            uit = await werk();
+          } while (nogEens);
+          return uit;
+        } finally {
+          loopt = null;
+          nogEens = false;
+        }
+      })();
+      return loopt;
+    };
+  }
+
+  // ── Een verse Home vóór een actie ──
+  // Puur (lib/appladen.test.js). zorg() → Promise<boolean>: true als de laatste goede Home jonger is dan houdbaar, of
+  // na een geslaagde nieuwe lading; false als die lading mislukte (geen netwerk, te vaak, een serverfout): dan staat
+  // er nog een oude Home, en een actie zou een 403 krijgen. laatste() is het tijdstip van de laatste goede Home (0: nog
+  // geen). laad() deelt een lading die al loopt (maakSamenloop zonder achteraan).
+  function maakHomeZorg({ laatste, laad, houdbaar, klok = Date.now }) {
+    const vers = () => {
+      const t = laatste();
+      return t > 0 && klok() - t < houdbaar;
+    };
+    return async function zorg() {
+      if (vers()) return true;
+      try { await laad(); } catch { return false; }
+      return vers();
+    };
+  }
+  if (typeof window === 'undefined') {
+    module.exports = { maakTikgeheugen, maakHomeKopie, magKopieTonen, maakSamenloop, maakHomeZorg };
+    return;
+  }
 
   const I = window.TempelInstellingen;
   const N = window.Navigatie;
@@ -319,7 +368,10 @@
     vergeetHome();
   }
 
-  async function laadHome() {
+  // Eén Home-lading tegelijk: wie laadt terwijl er een loopt (trekken om te verversen, zorgVoorHome, een 410), krijgt
+  // die lading. Niets achteraan: de server laadt hoogstens 10 Homes per minuut.
+  const laadHome = maakSamenloop(laadHomeNu, { achteraan: false });
+  async function laadHomeNu() {
     const r = await api(ctx.emojiVersie ? `api/home?emojiVersie=${encodeURIComponent(ctx.emojiVersie)}` : 'api/home');
     if (r.ok) {
       laatsteHome = Date.now();
@@ -337,15 +389,11 @@
     await toonBewaardeHome(['Vandaag laat even op zich wachten', 'Trek het scherm omlaag om het opnieuw te proberen.']);
   }
 
-  // Voor een actie uit een eigen scherm (Taak 6): is de laatste Home ouder dan I.homeHoudbaar (25 minuten) of er nog
-  // niet, dan eerst een verse; anders meteen klaar. Eén lading tegelijk, en niet via doe(): de actie die erop wacht,
-  // houdt dat slot al. De server laadt hoogstens 10 Homes per minuut: roep dit niet in een lus aan.
-  let homeLoopt = null;
-  function zorgVoorHome() {
-    if (laatsteHome && Date.now() - laatsteHome < I.homeHoudbaar) return Promise.resolve();
-    homeLoopt ||= laadHome().finally(() => { homeLoopt = null; });
-    return homeLoopt;
-  }
+  // Voor een actie uit een eigen scherm (Taak 6) → Promise<boolean>. Is de laatste Home ouder dan I.homeHoudbaar (25
+  // minuten) of er nog niet, dan eerst een verse (of de lading die al loopt); true als de Home daarna vers is, false
+  // als het laden mislukte (dan is de fout al getoond). Niet via doe(): de actie die erop wacht, houdt dat slot al. De
+  // server laadt hoogstens 10 Homes per minuut: roep dit niet in een lus aan.
+  const zorgVoorHome = maakHomeZorg({ laatste: () => laatsteHome, laad: laadHome, houdbaar: I.homeHoudbaar });
 
   // ── De stand (De Tempel 2.0, lib/appstand.js) ──
   // Alleen lezen: wat de eigen schermen tonen. Hij laadt na inloggen (samen met de Home), na elke actie die effecten gaf
@@ -353,30 +401,17 @@
   // van 30 per minuut. Loopt er al een, dan komt er hoogstens één achteraan. Na elke nieuwe stand: 'tempel:stand'. Een
   // fout zegt niets: de schermen houden de vorige stand (of tonen hun lege toestand bij null).
   let stand = null;
-  let standLoopt = null;
-  let standNogEens = false;
   let standRonde = 0; // uitgelogd() telt op: een stand die daarna nog binnenkomt, is van het vorige lid
-  function laadStand() {
-    if (standLoopt) { standNogEens = true; return standLoopt; }
-    standLoopt = (async () => {
-      try {
-        do {
-          standNogEens = false;
-          const ronde = standRonde;
-          const r = await api('api/stand');
-          const nieuw = r.ok && r.data && r.data.stand;
-          if (nieuw && typeof nieuw === 'object' && ronde === standRonde) {
-            stand = nieuw;
-            document.dispatchEvent(new Event('tempel:stand'));
-          }
-        } while (standNogEens);
-      } finally {
-        standLoopt = null;
-      }
-      return stand;
-    })();
-    return standLoopt;
-  }
+  const laadStand = maakSamenloop(async () => {
+    const ronde = standRonde;
+    const r = await api('api/stand');
+    const nieuw = r.ok && r.data && r.data.stand;
+    if (nieuw && typeof nieuw === 'object' && ronde === standRonde) {
+      stand = nieuw;
+      document.dispatchEvent(new Event('tempel:stand'));
+    }
+    return stand;
+  });
   const naEffecten = (data) => { if (data && Array.isArray(data.effecten) && data.effecten.length) laadStand(); };
 
   // Staat er een echte Home (of een kopie)? Een uitlegkaart (leeg--tijdelijk) telt niet: die mag een kopie vervangen.
@@ -636,9 +671,10 @@
     const r = await tik('api/actie', body);
     if (r.ok) pasToe(r.data.effecten);
     else if (r.status !== 401) toast(r.fout);
-    // Het postvak toont wat de knop ervan maakte (vervangen of weg; bij 410 is het bericht weg); het kanaal hoort het
-    // via de stroom.
-    if (body.bron === 'postvak' && r.status !== 401) laadPostvak();
+    // Het postvak toont wat de knop ervan maakte (vervangen of weg). Staat de live stroom open, dan meldt die elke
+    // wijziging zelf (en laadt het postvak dan), behalve bij een 410: dat bericht was al weg. Het kanaal hoort het via
+    // de stroom.
+    if (body.bron === 'postvak' && r.status !== 401 && (!verbonden() || r.status === 410)) laadPostvak();
   }
 
   // ── Voor uw ogen alleen (het postvak): een vel achter het belletje ──
@@ -649,8 +685,9 @@
   let bel = null; // het vel, of null
   const belOpen = () => !!bel && vellen.includes(bel);
 
+  // Al open (een push naar het postvak terwijl het vel er staat): de live stroom laadt het al, anders wij.
   function openBel() {
-    if (belOpen()) { laadPostvak(); return; }
+    if (belOpen()) { if (!verbonden()) laadPostvak(); return; }
     const doos = document.createElement('div');
     doos.id = 'postvak';
     doos.className = 'postvak';
@@ -658,11 +695,21 @@
     laadPostvak();
   }
 
-  async function laadPostvak() {
+  // Eén lading tegelijk, met hoogstens één achteraan (een knop, de stroom en een push tegelijk worden er zo twee).
+  // Mislukt hij en is het vel nog leeg, dan geen kroket die eeuwig draait maar een kaart; staan er al berichten, dan
+  // blijven die en zegt een toast wat er misging.
+  const laadPostvak = maakSamenloop(laadPostvakNu);
+  async function laadPostvakNu() {
     if (!belOpen()) return;
     const v = bel;
     const r = await api('api/postvak');
-    if (!r.ok) { if (r.status !== 401) toast(r.fout); return; }
+    if (!r.ok) {
+      if (r.status === 401) return;
+      const doos = v.el.querySelector('.postvak');
+      if (doos.firstElementChild) toast(r.fout);
+      else doos.innerHTML = leeg('Het postvak bleef dicht', 'Sluit dit vel en probeer het zo nog eens.');
+      return;
+    }
     zetTeller('postvak', 0);
     const doos = v.el.querySelector('.postvak');
     const berichten = r.data.berichten || [];
@@ -837,6 +884,7 @@
   // weggehaald bericht komt zo door); `kanaal` en elke (her)verbinding gaan als document-gebeurtenis door naar Het
   // Kanaal (kanaal.js). Op de achtergrond gaat hij dicht.
   let stroom = null;
+  const verbonden = () => !!stroom && stroom.readyState === EventSource.OPEN;
   const lees = (ev) => { try { return JSON.parse(ev.data); } catch { return null; } };
   function openStroom() {
     if (stroom || !window.EventSource || document.hidden || $('tempel').hidden || !ik) return;
@@ -902,7 +950,8 @@
     document.dispatchEvent(new Event('tempel:klaar')); // Het Kanaal laadt (ook voor het getal op zijn tab)
     N.kiesTab((gevraagd && gevraagd.scherm) || localStorage.getItem('kg_tab') || 'vandaag');
     naarDoel();
-    await Promise.all([doe(laadHome), laadStand()]);
+    laadStand(); // niet afwachten: de stroom, de meldingen en Face ID wachten niet op de stand
+    await doe(laadHome);
     openStroom();
     window.Meldingen?.synchroniseer();
     if (ik) window.Aanmelden.misschienFaceIdVragen(ik);
@@ -914,7 +963,8 @@
     if (r.status === 403) { window.Aanmelden.toon(r.fout); return; }
     if (!r.ok) return; // 401: api() toonde het inlogscherm al; 0: nog steeds geen verbinding
     tekenInstallkaart();
-    await Promise.all([doe(laadHome), laadStand()]);
+    laadStand(); // niet afwachten, zoals in binnen()
+    await doe(laadHome);
     if (N.huidigeTab() === 'ik') tekenIk();
     if (belOpen()) laadPostvak();
     openStroom(); // Het Kanaal haalt bij 'tempel:verbonden' zelf op wat het miste
@@ -1026,8 +1076,10 @@
   //   Tempel.ik: het laatste antwoord van api/ik ({ userId, naam, passkeys, stand, slackGekoppeld }), of null.
   //   Tempel.stand: de laatst geladen stand van api/stand (lib/appstand.js), of null. Tempel.laadStand() → Promise
   //       (de stand, of null): laadt hem opnieuw; daarna 'tempel:stand'. Gebruik het spaarzaam (zie laadStand).
-  //   Tempel.homeBlokken: de blokken van de laatste Home, of null. Tempel.zorgVoorHome() → Promise: een verse Home
-  //       als de laatste ouder is dan 25 minuten of er nog niet is (vóór een actie uit een eigen scherm).
+  //   Tempel.homeBlokken: de blokken van de laatste Home, of null. Tempel.zorgVoorHome() → Promise<boolean>: laadt
+  //       de Home opnieuw als de laatste ouder is dan 25 minuten of er nog niet is (of wacht op een lading die al
+  //       loopt); true als er daarna een verse Home is, false als het laden mislukte (vóór een actie uit een eigen
+  //       scherm: bij false niet versturen, de fout is al getoond).
   //   Tempel.pasToe(effecten, { plek? }): effecten van de server toepassen (melding, open, update, …); plek(kaart)
   //       zet een nieuwe melding ergens anders dan bovenaan.
   //   Tempel.ctx: { namen, emoji, emojiVersie } uit de laatste Home. Tempel.verbonden: staat de live stroom open?
@@ -1051,7 +1103,7 @@
     get ctx() { return ctx; },
     get stand() { return stand; },
     get homeBlokken() { return laatsteHomeBlokken; },
-    get verbonden() { return !!stroom && stroom.readyState === EventSource.OPEN; },
+    get verbonden() { return verbonden(); },
   });
 
   // ── Start ──
