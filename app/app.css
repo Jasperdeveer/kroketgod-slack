@@ -1511,7 +1511,8 @@ span.reactie { cursor: default; }
 .vel--actie { max-height: min(88%, calc(100% - var(--boven) - 12px - var(--toetsenbord, 0px))); }
 .vel--actie .vel-inhoud { padding-bottom: calc(16px + var(--onder)); }
 .vel--actie .actiescherm { gap: 16px; padding-top: 0; }
-.vel--actie .as-knop { position: sticky; bottom: 0; z-index: 1; }
+/* bottom: de thuisbalkruimte (--onder, door volgOnderrand gemeten), zodat de knop niet in de strook van iOS zakt. */
+.vel--actie .as-knop { position: sticky; bottom: var(--onder, 0px); z-index: 1; }
 .vel--actie .uitslag { padding-top: 8px; }
 
 /* De onthulling: het spel loopt, de uitslag komt zo. Zonder beweging een rustige regel; met beweging ademt het icoon. */

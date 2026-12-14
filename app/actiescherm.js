@@ -210,11 +210,14 @@
     return uit;
   }
 
-  // Wat er na een geslaagde tik onthouden wordt: per soort het eerste veld, nooit tekst. null als er niets is.
+  // Wat er na een geslaagde tik onthouden wordt: per soort het eerste veld, nooit tekst, en nooit een veld met een eigen
+  // waarde (fluister anoniem, troon, aanval): dat wordt nooit voorgevuld (standaardVoor), en {keuze:'ja'} zou op dit
+  // toestel een spoor zijn dat dit lid anoniem fluisterde (fixronde 1). null als er niets is.
   function laatsteUit(def, waarden) {
     const uit = {};
     const w = waarden || {};
     for (const veld of (def && Array.isArray(def.velden) ? def.velden : [])) {
+      if (!veld || veld.waarde != null) continue;
       const v = w[veld.naam];
       if (veld.soort === 'lid' && !('lid' in uit) && v != null && v !== '') uit.lid = String(v);
       else if (veld.soort === 'leden' && !('leden' in uit) && Array.isArray(v) && v.length) uit.leden = v.map(String);
@@ -254,9 +257,22 @@
     return Acties.knopTekst(def, ctx, homeBlokken);
   }
 
+  // Het gekozen lid in beeld, met de eigen scroll van het vel (fixronde 1): nooit de browser naar het element laten
+  // scrollen, dat op iOS ook het venster kan verschuiven (de bekende toestand waarin tikken 62 px verspringen).
+  // zicht: { top: scrollTop, hoog: wat er van de inhoud te zien is }, kaart: { top, hoog } in dezelfde maat (vanaf het
+  // begin van de inhoud). → de nieuwe scrollTop, of null als de kaart al in beeld is (of er nog geen opmaak is).
+  const SCROLL_MARGE = 12;
+  function scrollVoorKeuze({ zicht, kaart } = {}) {
+    const g = (x) => typeof x === 'number' && Number.isFinite(x);
+    if (!zicht || !kaart || ![zicht.top, zicht.hoog, kaart.top, kaart.hoog].every(g) || zicht.hoog <= 0) return null;
+    if (kaart.top < zicht.top) return Math.max(0, kaart.top - SCROLL_MARGE);
+    if (kaart.top + kaart.hoog > zicht.top + zicht.hoog) return kaart.top + kaart.hoog - zicht.hoog + SCROLL_MARGE;
+    return null;
+  }
+
   const api = {
     ledenVoor, veldHtml, uitkomstVan, maakCtx, verstuur, vraagtMeteen, voorafVan, NIET_NU,
-    rivaalVan, standaardVoor, laatsteUit, leesLaatste, metLaatste, knopZin, LAATSTE,
+    rivaalVan, standaardVoor, laatsteUit, leesLaatste, metLaatste, knopZin, LAATSTE, scrollVoorKeuze,
   };
   if (typeof document === 'undefined') return api;
 
@@ -352,13 +368,18 @@
     try { return leesLaatste(localStorage.getItem(LAATSTE))[id] || null; } catch (e) { return null; }
   }
 
-  // De uitkomst voor de tegel (uitkomst.js): de toon van de uitslag, met de tegel van Vandaag van vlak vóór de tik.
+  // De uitkomst voor de tegel (uitkomst.js): de toon van de uitslag, met de tegel van Vandaag van vlak vóór de tik. De toon
+  // komt pas na een standlading; was er intussen een 401 (uitgelogd: alles van het lid is al gewist, Tempel.ik leeg), dan
+  // wordt er niets meer bewaard (fixronde 1).
   function bewaarder(sleutel, spel, vorigeStand) {
     const U = window.Uitkomst;
     if (!sleutel || !U) return null;
     const acties = vorigeStand && vorigeStand.beurt && vorigeStand.beurt.acties;
     const tegel = U.tegelVoor(sleutel, acties, (id) => U.sleutelVoorKnop(id, Acties));
-    return (tn) => U.bewaar(sleutel, { ...U.uitkomstVan({ spel, ...(tn || {}) }), tijd: Date.now(), ...(tegel ? { tegel } : {}) });
+    return (tn) => {
+      if (!T() || !T().ik) return;
+      U.bewaar(sleutel, { ...U.uitkomstVan({ spel, ...(tn || {}) }), tijd: Date.now(), ...(tegel ? { tegel } : {}) });
+    };
   }
 
   // ── De onthulling (F5): verzoek en spanning tegelijk ──
@@ -370,11 +391,10 @@
     duel: 'De zwaarden kruisen…',
     roof: 'U sluipt naar de schatkist…',
     offer: 'Het vet borrelt in het Vetbad…',
-    gok: 'De kroket valt…',
     aanval: 'U stormt op de weekvijand af…',
     troon: 'De troon kraakt…',
   };
-  const ONTHUL_ICOON = { duel: '⚔️', roof: '🗝️', offer: '🫕', gok: '🎲', aanval: '🗡️', troon: '👑' };
+  const ONTHUL_ICOON = { duel: '⚔️', roof: '🗝️', offer: '🫕', aanval: '🗡️', troon: '👑' };
   function onthulDuur() {
     const kalm = typeof matchMedia !== 'function' || matchMedia('(prefers-reduced-motion: reduce)').matches;
     return kalm ? ONTHUL_KALM : ONTHUL_MIN;
@@ -473,9 +493,24 @@
       }
       getekend = true;
       werkBij();
-      // Het gekozen lid in beeld (de kaarten kunnen breder zijn dan het vel): zichtbaar en met één tik te wijzigen.
+      toonGekozen();
+    }
+
+    // Het gekozen lid in beeld (het raster van kaarten kan hoger zijn dan het vel): zichtbaar en met één tik te wijzigen.
+    // Alleen de scroll van het vel zelf (.vel-inhoud) verschuift; de rechthoeken van kaart en inhoud schuiven tijdens het
+    // inschuiven van het vel samen mee, dus het verschil klopt ook dan. De sticky knop dekt de onderkant af.
+    function toonGekozen() {
       const aan = veldenEl.querySelector('[data-lid][aria-pressed="true"]');
-      if (aan && typeof aan.scrollIntoView === 'function') aan.scrollIntoView({ block: 'nearest', inline: 'center' });
+      const rol = vel.inhoud;
+      if (!aan || !rol || typeof aan.getBoundingClientRect !== 'function' || typeof rol.getBoundingClientRect !== 'function') return;
+      const r = rol.getBoundingClientRect();
+      const a = aan.getBoundingClientRect();
+      const top = rol.scrollTop || 0;
+      const nieuw = scrollVoorKeuze({
+        zicht: { top, hoog: (rol.clientHeight || 0) - (knop.offsetHeight || 0) },
+        kaart: { top: a.top - r.top + top, hoog: a.height },
+      });
+      if (nieuw != null) rol.scrollTop = nieuw;
     }
 
     const vel = maakActievel(t, wortel, def.titel || '');

@@ -25,7 +25,7 @@
   const getal = (n) => typeof n === 'number' && Number.isFinite(n);
 
   // Van de toon van de uitslag (Uitslag.toon: { soort: feest|somber|neutraal, verschil }) naar de regel. Alleen een echt
-  // spel (Uitslag.isSpel: duel, roof, troon uitdagen, offer, gok, de weekvijand) wint of verliest; de rest is gedaan, ook
+  // spel (Uitslag.isSpel: duel, roof, troon uitdagen, offer, de weekvijand) wint of verliest; de rest is gedaan, ook
   // als het een punt kostte (een gunst, een anonieme fluistering).
   function uitkomstVan({ spel = false, soort = 'neutraal', verschil = 0 } = {}) {
     const n = getal(verschil) ? verschil : 0;

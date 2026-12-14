@@ -223,9 +223,10 @@
           return `<li><button type="button" class="${klasse}"${voorbij ? ' disabled' : ''} data-vd-sleutel="${esc(x.sleutel)}"${knopAttrs({ action_id: x.actie, value: x.value })}>`
             + `${boven}<span class="vd-open-tekst">${esc(x.tekst || '')}</span></button></li>`;
         }
+        // Een gekoppelde deadline: voorbij staan ook de knoppen van de bot uit (fixronde 1).
         const knoppen = d ? lijst(d.knoppen).filter((k) => typeof k === 'object' && k.action_id) : [];
         return `<li><article class="${klasse}" data-vd-sleutel="${esc(x.sleutel)}">${boven}<p class="vd-open-tekst">${opm(x.tekst)}</p>`
-          + (knoppen.length ? `<div class="vd-knoppen">${knoppen.map((k) => `<button type="button" class="knop vd-knop"${knopAttrs(k)}>${esc(k.tekst || k.action_id)}</button>`).join('')}</div>` : '')
+          + (knoppen.length ? `<div class="vd-knoppen">${knoppen.map((k) => `<button type="button" class="knop vd-knop"${voorbij ? ' disabled' : ''}${knopAttrs(k)}>${esc(k.tekst || k.action_id)}</button>`).join('')}</div>` : '')
           + '</article></li>';
       };
       html += sectie('vd-open-sectie', 'Wat openstaat', open.length
@@ -417,6 +418,15 @@
     return !!el && !document.hidden && !el.closest('[hidden]') && !!el.querySelector('.vd-afteller');
   };
   function stopAftellen() { clearInterval(aftelKlok); aftelKlok = null; }
+  // Een item waarvan de tijd om is: geen gloed, en elke knop uit, het item zelf (een knop) of de knoppen van de bot erin
+  // (een gekoppelde deadline, een artikel). Zoals vandaagHtml het tekent als het al voorbij is.
+  function zetVoorbij(kaart) {
+    kaart.classList.remove('vd-open--dringend');
+    kaart.classList.add('vd-open--voorbij');
+    if (kaart.tagName === 'BUTTON') kaart.disabled = true;
+    for (const k of kaart.querySelectorAll('button')) k.disabled = true;
+  }
+
   // Is de tijd van een item om, dan gloeit het niet meer, de knop gaat uit, en de stand wordt één keer opnieuw gevraagd
   // (per tijdstip: komt het item met de nieuwe stand toch terug, dan geen tweede keer; de server telt standladingen).
   const nagevraagd = new Set();
@@ -432,9 +442,7 @@
       const kaart = t.closest('.vd-open');
       if (!kaart) continue;
       if (voorbij) {
-        kaart.classList.remove('vd-open--dringend');
-        kaart.classList.add('vd-open--voorbij');
-        if (kaart.tagName === 'BUTTON') kaart.disabled = true;
+        zetVoorbij(kaart);
         if (!nagevraagd.has(tot)) { nagevraagd.add(tot); opnieuw = true; }
         continue;
       }
@@ -509,5 +517,5 @@
     teken(); // het wachten, voor wie straks weer inlogt
   });
 
-  return { ...api, teken };
+  return { ...api, teken, zetVoorbij };
 }));

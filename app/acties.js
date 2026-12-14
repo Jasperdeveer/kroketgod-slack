@@ -22,6 +22,23 @@
 'use strict';
 
 (function () {
+  // ── De kosten op de knop van het actievel (F5, fixronde 1) ──
+  // Het duel: de inzet volgt lib/paar.js duelInzet: minstens 1, hoogstens INZET_MAX (4), en nooit boven de helft van de
+  // armste (naar beneden, minstens 1). Kerven, twist en vete kent de app niet: dus een bereik van 1 tot het plafond.
+  // Onbekende punten (geen stand, het lid staat er niet in): null, dan geen getal op de knop.
+  const DUEL_INZET_MAX = 4; // lib/paar.js INZET_MAX
+  function duelInzet(stand, tegen) {
+    const ik = stand && stand.ik;
+    const hij = ((stand && stand.leden) || []).find((l) => l && l.id === tegen);
+    const a = Number(ik && ik.punten);
+    const b = Number(hij && hij.punten);
+    if (!ik || !hij || !Number.isFinite(a) || !Number.isFinite(b)) return null;
+    return { van: 1, tot: Math.min(DUEL_INZET_MAX, Math.max(1, Math.floor(Math.min(a, b) / 2))) };
+  }
+  const kosten = (r) => (r ? ` · ${r.van === r.tot ? r.van : `${r.van}–${r.tot}`} pt` : '');
+  // De roof: mislukt hij, dan betaalt u smartengeld (index.js ROOF_BOETE); op de knop heet dat de borg.
+  const ROOF_BORG = 1;
+
   const ACTIES = [];
 
   // ── Vandaag (Taak 12). Elke grammatica is bevestigd in index.js (regelnummers bij het commando). ──
@@ -175,7 +192,7 @@
       id: 'duel', titel: 'Heilig frituurduel', icoon: '⚔️', tab: 'spelen', sectie: 'strijd', knop: 'Uitdagen',
       sleutels: ['cmd:duel', 'knop:open_duel'],
       velden: [{ naam: 'tegen', soort: 'lid', label: 'Uw tegenstander', weergave: 'kaarten', tegenstander: true }],
-      zin: (w, ctx) => `Daag ${ctx.naam(w.tegen)} uit`,
+      zin: (w, ctx) => `Daag ${ctx.naam(w.tegen)} uit${kosten(duelInzet(ctx.stand, w.tegen))}`,
       naar(w, ctx) {
         if (!w.tegen) throw new Error('tegen');
         return { commando: `duel ${ctx.naam(w.tegen)}` };
@@ -187,7 +204,7 @@
       id: 'roof', titel: 'De Grote Kroketroof', icoon: '🥷', tab: 'spelen', sectie: 'strijd', knop: 'Beroven',
       sleutels: ['cmd:roof', 'knop:open_roof'],
       velden: [{ naam: 'doelwit', soort: 'lid', label: 'Wie berooft u?', weergave: 'kaarten', tegenstander: true }],
-      zin: (w, ctx) => `Beroof ${ctx.naam(w.doelwit)}`,
+      zin: (w, ctx) => `Beroof ${ctx.naam(w.doelwit)} · borg ${ROOF_BORG} pt`,
       naar(w, ctx) {
         if (!w.doelwit) throw new Error('doelwit');
         return { commando: `roof ${ctx.naam(w.doelwit)}` };

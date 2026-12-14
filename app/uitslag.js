@@ -5,7 +5,7 @@
 // - de toon (feest, somber, neutraal) volgt uit de punten vóór en na, nooit uit de tekst;
 // - open- en push-effecten gaan gewoon naar Tempel.pasToe (het venster van de bot opent zoals altijd).
 // De Tempel 3 (F5): de uitslag komt in het actievel zelf (vel), niet in een tweede vel. Alleen een echt spel (isSpel:
-// duel, roof, troon uitdagen, offer, gok, de weekvijand) heeft spanning (onthulling: de uitslag wacht tot de toon er is)
+// duel, roof, troon uitdagen, offer, de weekvijand) heeft spanning (onthulling: de uitslag wacht tot de toon er is)
 // en winst of verlies; al het andere (fluisteren, een klacht, een gunst, raadplegen) is een rustige bevestiging (rustig):
 // de titel van de actie, het antwoord van de Kroket God en Klaar. opToon(toon) meldt de uitkomst voor de tegel (uitkomst.js).
 // Het pure deel (toon, kanaalVanActie, uitslagKaarten, splits, isSpel) draait ook in Node (lib/appuitslag.test.js).
@@ -91,8 +91,9 @@
   }
 
   // Is deze uitkomst een echt spel, met kans of een tegenstander (Tempel 3, F5)? Dan spanning, en winst of verlies uit de
-  // punten. Het casino niet: het commando opent alleen het venster waarin u speelt. De troon alleen bij uitdagen.
-  const SPEL = /^(duel|roof|offer|gok|aanval|troon\s+uitdagen)(\s|$)/i;
+  // punten. Het casino niet: het commando opent alleen het venster waarin u speelt. De troon alleen bij uitdagen. De gok
+  // niet: dat is een voorspelling, de uitslag komt later op de dag (fixronde 1).
+  const SPEL = /^(duel|roof|offer|aanval|troon\s+uitdagen)(\s|$)/i;
   function isSpel(uit) {
     if (!uit || typeof uit !== 'object') return false;
     if (uit.actie) return AANVAL_KNOPPEN.includes(uit.actie.action_id);
