@@ -28,6 +28,14 @@
     return n;
   }
 
+  // De grenzen uit de data-attributen: min is 1 als hij ontbreekt of onleesbaar is (0 blijft 0), max is null zonder bovengrens.
+  const getalOf = (v) => (v == null || String(v).trim() === '' ? NaN : Number(v));
+  function grenzenUit({ min, max } = {}) {
+    const lo = getalOf(min);
+    const hi = getalOf(max);
+    return { min: Number.isFinite(lo) ? lo : 1, max: Number.isFinite(hi) ? hi : null };
+  }
+
   const ledenKnop = (l, gekozen, kaart) => {
     const aan = gekozen.includes(String(l.id));
     const naam = String(l.naam == null ? l.id : l.naam);
@@ -118,8 +126,7 @@
       if (!doos) return;
       if (knop.dataset.stap != null) {
         const uit = doos.querySelector('output');
-        const max = doos.dataset.max != null ? Number(doos.dataset.max) : null;
-        uit.textContent = String(stap(uit.textContent, Number(knop.dataset.stap), { min: Number(doos.dataset.min) || 1, max }));
+        uit.textContent = String(stap(uit.textContent, Number(knop.dataset.stap), grenzenUit({ min: doos.dataset.min, max: doos.dataset.max })));
       } else if (doos.dataset.soort === 'lijst') {
         knop.setAttribute('aria-pressed', knop.getAttribute('aria-pressed') === 'true' ? 'false' : 'true');
       } else {
@@ -129,5 +136,5 @@
     });
   }
 
-  return { ledenRaster, lidKaarten, getalKiezer, keuzeKnoppen, tekstVak, leesWaarden, waardenUit, stap, koppel };
+  return { ledenRaster, lidKaarten, getalKiezer, keuzeKnoppen, tekstVak, leesWaarden, waardenUit, stap, grenzenUit, koppel };
 }));
