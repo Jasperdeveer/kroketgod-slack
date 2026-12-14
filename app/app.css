@@ -713,20 +713,8 @@ label.rij { cursor: pointer; }
 .kg-kaart-titel { font: 400 19px/1.2 var(--sier); color: var(--titel); }
 .kg-kaart-subtitel { color: var(--dim); font-size: 14px; }
 .kg-kaart .kg-acties { margin-top: 6px; }
-.kg-carrousel {
-  display: flex;
-  gap: 10px;
-  overflow-x: auto;
-  scroll-snap-type: x mandatory;
-  scroll-padding: 0 var(--links);
-  margin-left: calc(-1 * var(--links));
-  margin-right: calc(-1 * var(--rechts));
-  padding: 0 var(--rechts) 0 var(--links);
-  scrollbar-width: none;
-  touch-action: pan-x pan-y;
-}
-.kg-carrousel::-webkit-scrollbar { display: none; }
-.kg-carrousel > * { flex: 0 0 78%; scroll-snap-align: start; }
+.kg-carrousel { display: flex; flex-direction: column; gap: 10px; }
+.kg-carrousel > * { min-width: 0; }
 .kg-container { padding: 14px; border: 1px solid var(--kaart-rand); border-radius: var(--r); background: var(--kaart); box-shadow: var(--kaart-glans); }
 .kg-container > summary, .kg-container-titel { font: 400 19px/1.2 var(--sier); color: var(--titel); cursor: pointer; }
 .kg-melding { padding: 11px 13px; border: 1px solid var(--mosterd); border-radius: 14px; background: color-mix(in srgb, var(--mosterd) 9%, var(--vlak)); }
@@ -1470,20 +1458,8 @@ span.reactie { cursor: default; }
 .vd-sectiekop .tl-kop { flex: 1; }
 .vd-beurt > .tl-kop, .vd-wacht > .tl-kop, .vd-ook > .tl-kop { margin-bottom: 10px; }
 .vd-alles { min-width: 44px; min-height: 44px; padding: 0 4px; border: 0; background: none; color: var(--tint); font: inherit; font-size: 15px; font-weight: 600; cursor: pointer; }
-.vd-carrousel {
-  display: flex;
-  gap: 10px;
-  margin: 0 calc(-1 * var(--rechts)) 0 calc(-1 * var(--links));
-  padding: 2px var(--rechts) 6px var(--links);
-  overflow-x: auto;
-  list-style: none;
-  scroll-snap-type: x mandatory;
-  scroll-padding: 0 var(--links);
-  scrollbar-width: none;
-  touch-action: pan-x pan-y;
-}
-.vd-carrousel::-webkit-scrollbar { display: none; }
-.vd-carrousel > li { display: flex; flex: 0 0 148px; scroll-snap-align: start; }
+.vd-carrousel { padding: 2px 0 6px; }
+.vd-carrousel > li { display: flex; }
 .vd-kaart {
   display: flex;
   flex-direction: column;
@@ -1511,7 +1487,7 @@ button.vd-kaart:disabled { opacity: .55; }
 .vd-kaart-teken { font-size: 24px; line-height: 1; }
 .vd-kaart-god { width: 28px; height: 28px; border-radius: 50%; background: #2a1808; object-fit: cover; object-position: 50% 15%; }
 .vd-kaart-wanneer { color: var(--goud); font-size: 11px; font-weight: 700; letter-spacing: 1px; text-transform: uppercase; }
-.vd-kaart-titel { font-weight: 700; overflow-wrap: anywhere; }
+.vd-kaart-titel { font-weight: 700; overflow-wrap: break-word; -webkit-hyphens: auto; hyphens: auto; }
 .vd-kaart-status, .vd-kaart-noot { color: var(--dim); font-size: 12.5px; }
 .vd-kaart-noot { font-style: italic; }
 .vd-kaart .kg-balk--mini { margin: auto 0 0; }

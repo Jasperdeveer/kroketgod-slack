@@ -1,6 +1,6 @@
 // De Tempel 2.0, Vandaag (spec §2): de eerste tab, met de hand gebouwd uit de stand (lib/appstand.js). Van boven naar
 // beneden: de kop met de Kroket God, de datum en de regels van vandaag (de eerste groot), wie u bent, "Uw beurt" als
-// carrousel van kaarten (opdrachten en acties), wat op u wacht, de eindbaas (alleen als er een weekvijand is) en
+// raster van kaarten (opdrachten en acties), wat op u wacht, de eindbaas (alleen als er een weekvijand is) en
 // "Ook vandaag": alles van de Home dat Vandaag niet zelf toont, in de volgorde van de Home (perkament, sabotage, …).
 // De Home blijft laden (de server neemt alleen knoppen aan uit een Home die hij toonde); zodra Vandaag er staat, gaat
 // de oude weergave (#home) uit beeld.
@@ -188,7 +188,7 @@
       html += '<section class="vd-beurt" aria-label="Uw beurt"><div class="vd-sectiekop"><h2 class="tl-kop">Uw beurt</h2>'
         + (o.opdrachtenId ? `<button type="button" class="vd-alles" data-vd-open="${esc(o.opdrachtenId)}">alles<span class="tl-vh"> opdrachten</span> <span aria-hidden="true">›</span></button>` : '')
         + '</div>'
-        + (kaarten.length ? `<ul class="vd-carrousel">${kaarten.join('')}</ul>` : '')
+        + (kaarten.length ? `<ul class="vd-carrousel tl-raster">${kaarten.join('')}</ul>` : '')
         + (info.length ? `<div class="vd-info">${info.map((r) => `<p>${opm(r)}</p>`).join('')}</div>` : '')
         + '</section>';
     }
@@ -245,8 +245,6 @@
   // ── In de browser: tekenen bij een nieuwe stand of Home, en de tikken ──
   const $ = (id) => document.getElementById(id);
   let vorige = '';
-  let vinger = false; // een vinger op de carrousel: dan niet onder hem weg tekenen
-  let later = false;
   let opkomstSinds = 0; // de eerste tekening: daar begint de binnenkomst (app.css, .opkomst en kaart-veer)
   // Zolang de eindbaas schudt, wacht een nieuwe tekening: het antwoord op de aanval (een nieuwe Home, de stand) komt
   // vaak binnen een halve seconde en zou de beweging anders afbreken.
@@ -260,7 +258,6 @@
     // Nog geen stand: het grapje dat wacht, of na een mislukte lading de uitleg (grapjes.js, wachtSoort).
     if (window.Grapjes && window.Grapjes.toonWacht(el, window.Grapjes.wachtSoort(T, { vandaag: true }))) return;
     if (!T.stand) return;
-    if (vinger) { later = true; return; }
     const wachten = schudTot - Date.now();
     if (wachten > 0) { clearTimeout(naSchud); naSchud = setTimeout(teken, wachten); return; }
     const L = window.Tempellaag;
@@ -281,15 +278,13 @@
       opkomstSinds = Date.now();
       el.style.removeProperty('--al');
     } else if (el.classList.contains('opkomst')) el.style.setProperty('--al', `${opkomstSinds - Date.now()}ms`);
-    // Waar u was: de scrollplek, de carrousel en de knop met de focus.
+    // Waar u was: de scrollplek en de knop met de focus.
     const rol = el.closest('.rol');
     const boven = rol ? rol.scrollTop : 0;
-    const opzij = [...el.querySelectorAll('.vd-carrousel')].map((c) => c.scrollLeft);
     const f = document.activeElement && el.contains(document.activeElement) ? document.activeElement : null;
     const focus = f && f.dataset.vdActie != null ? `[data-vd-actie="${CSS.escape(f.dataset.vdActie)}"]` : null;
     el.innerHTML = html;
     vorige = html;
-    el.querySelectorAll('.vd-carrousel').forEach((c, i) => { if (opzij[i]) c.scrollLeft = opzij[i]; });
     if (rol && rol.scrollTop !== boven) rol.scrollTop = boven;
     if (focus) { const n = el.querySelector(focus); if (n) n.focus({ preventScroll: true }); }
     if ($('home')) $('home').hidden = true; // ruling R11: de oude weergave uit beeld, de Home zelf blijft laden
@@ -332,15 +327,6 @@
     const t = ev.target.closest('#vandaag [data-vd-actie], #vandaag [data-vd-open]');
     if (t && !t.disabled) tik(t);
   });
-  const opCarrousel = (ev) => !!(ev.target && ev.target.closest && ev.target.closest('#vandaag .vd-carrousel'));
-  document.addEventListener('touchstart', (ev) => { if (opCarrousel(ev)) vinger = true; }, { passive: true });
-  const los = () => {
-    if (!vinger) return;
-    vinger = false;
-    if (later) { later = false; setTimeout(teken, 350); } // even wachten tot hij uitgegleden is
-  };
-  document.addEventListener('touchend', los, { passive: true });
-  document.addEventListener('touchcancel', los, { passive: true });
 
   // Verversen de Home en de stand samen (Tempel.verversing), dan één keer tekenen als beide binnen zijn.
   const bijNieuws = () => { if (!(window.Tempel && window.Tempel.verversing)) teken(); };
@@ -349,8 +335,6 @@
   document.addEventListener('tempel:ververst', teken);
   document.addEventListener('tempel:uit', () => {
     vorige = '';
-    vinger = false;
-    later = false;
     schudTot = 0;
     clearTimeout(naSchud);
     if ($('vandaag')) {
