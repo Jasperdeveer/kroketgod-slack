@@ -1,13 +1,20 @@
-// Rooktest: alles wat de Home in Slack toont, toont De Tempel ook (spec §6). Voor de klassieke Home en Home 2.0, op een
-// schone en op een volle dag, gaat elke knop, keuze, veld en elk woord door de bloklaag van de app (app/tempellaag.js),
-// samen met de schermen achter de menurijen. Ontbreekt er iets, dan noemt de melding de sleutel of het woord.
+// Rooktest: alles wat de Home in Slack toont, toont De Tempel ook (spec §6 en §8, "app = Slack"). Voor de klassieke Home en
+// Home 2.0, op een schone en op een volle dag, telt als "in de app" de som van de vijf tabs zoals de browser ze tekent:
+// Vandaag (vandaagHtml met "Ook vandaag" door de bloklaag), Spelen (alles uitgeklapt), Het Rijk en Ik, plus de menuschermen
+// van de bloklaag (menuScherm) voor wat de tabs nog als menurij tonen. De stand is die van appStand('UA'), de Home die van
+// de bot. Ontbreekt er iets, dan noemt de melding de sleutel of het woord.
 // Na een nieuwe functie van de bot: draai dit, en wat ontbreekt staat in de uitvoer.
 // Run: `node scripts/rooktest/app-pariteit.js`.
 'use strict';
 const harnas = require('./harnas.js');
 const { getMondayOfWeek } = require('../../lib/tijd.js');
 const { tempelNaarHtml, menuScherm } = require('../../app/tempellaag.js');
-const { vergelijk } = require('../../lib/apppariteit.js');
+const Vandaag = require('../../app/vandaag.js');
+const Spelen = require('../../app/spelen.js');
+const Rijk = require('../../app/rijk.js');
+const IkTab = require('../../app/ik-tab.js');
+const Acties = require('../../app/acties.js');
+const { vergelijk, bedieningVanBlokken, bedieningVanTabs, sleutelIn } = require('../../lib/apppariteit.js');
 
 const MIN = 60_000;
 
@@ -48,21 +55,71 @@ harnas(async (h) => {
   const namen = Object.fromEntries(Object.entries(h.lees('members.json')).map(([id, m]) => [id, m.bijnaam]));
   const ctx = { namen, schermId: 'home' };
   const kort = (lijst) => lijst.slice(0, 12).join(' · ') + (lijst.length > 12 ? ` … (+${lijst.length - 12})` : '');
+  const { appStand } = h.index;
+
+  // Wat de app van deze stand en Home tekent: precies de aanroepen van de teken()-functies van de tabs in de browser.
+  function appHtml(stand, blocks) {
+    const blok = (bl) => (bl.length ? tempelNaarHtml(bl, { ...ctx, home: true }) : '');
+    const d = Vandaag.homeDelen(blocks, stand);
+    const def = Acties.plekVan('cmd:opdrachten');
+    const delen = [
+      Vandaag.vandaagHtml(stand, { ctx, wieExtra: d.wieExtra, voet: d.voet, opdrachtenId: def ? def.id : '', meldingHtml: blok(d.melding), ookVandaagHtml: blok(d.ook) }),
+      Spelen.spelenHtml(stand, blocks, { alles: true }),
+      Rijk.rijkHtml(stand, blocks),
+      IkTab.ikHtml(stand, blocks),
+    ];
+    return { delen, ook: d.ook };
+  }
+
+  // Wat bewust niet als knop in een tab staat, met de reden (elk punt wordt in het verslag van Taak 16 genoemd).
+  const BEDIENING_NIET_NODIG = {
+    'knop:home_verversen:': 'Ververs-knop: de app ververst door te trekken en vanzelf (app.js, ververs); een knop is er overbodig',
+  };
+  // Woorden die geen betekenis dragen buiten Slack en daarom niet in de tabs hoeven.
+  const WOORD_NIET_NODIG = {
+    open: 'het werkwoord op elke naslag_<optie>-knop van Home 2.0 ("Open"): in de app is de hele rij de knop (met ›)',
+  };
+  // Een knop of keuze van de Home is gedekt als een tab hem zelf tekent (data-vd-actie, de menurijen), of als zijn sleutel een
+  // zichtbare definitie heeft (Acties.plekVan: een eigen scherm dat hetzelfde verstuurt). Home 2.0 heeft naslag_<optie> in
+  // plaats van de keuzelijst: die is gedekt als de tabs de optie als rij tonen.
+  function bedieningOntbreekt(blocks, delen, stand, extraHtml) {
+    const html = [...delen, ...extraHtml];
+    const gedekt = bedieningVanTabs(html.join(''));
+    const zichtbaar = (d) => !d || typeof d.zichtbaar !== 'function' || d.zichtbaar(stand);
+    return vergelijk(blocks, html, ctx).bedieningOntbreekt.filter((k) => {
+      if (BEDIENING_NIET_NODIG[k]) return false;
+      if (sleutelIn(k, gedekt)) return false;
+      const [soort, id, ...rest] = k.split(':');
+      if (soort === 'knop') {
+        if (id.startsWith('naslag_') && sleutelIn(`keuze:x:${id.slice(7)}`, gedekt.map((g) => g.replace(/^keuze:[^:]*:/, 'keuze:x:')))) return false;
+        const d = Acties.plekVan(`knop:${id}`);
+        return !(d && zichtbaar(d));
+      }
+      if (soort === 'keuze') {
+        const d = Acties.plekVan(`menu:${rest.join(':')}`);
+        return !(d && zichtbaar(d));
+      }
+      return true;
+    });
+  }
 
   for (const [dag, opbouw] of [['schoon', schoon], ['vol', () => { schoon(); vol(); }]]) {
     for (const [versie, bouw] of [['klassiek', bouwAppHomeBlocks], ['2.0', bouwAppHome2Blocks]]) {
       opbouw();
+      const stand = await appStand('UA');
       const blocks = bouw('UA');
-      const html = tempelNaarHtml(blocks, { ...ctx, home: true });
-      const menus = [...html.matchAll(/data-menu="([^"]+)"/g)].map(([, s]) => s.replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&'));
-      const schermen = menus.map((s) => [s, menuScherm(blocks, s, ctx)]);
-      const zonder = schermen.filter(([, m]) => !m).map(([s]) => s);
+      const { delen } = appHtml(stand, blocks);
       const naam = `${versie}, ${dag}`;
-      h.ok(blocks.length > 3 && /tl-profiel/.test(html), `${naam}: de Home tekent (${blocks.length} blokken, profielkaart)`);
-      h.ok(!zonder.length, `${naam}: elke menurij heeft een scherm (${menus.length} menu's${zonder.length ? `; zonder: ${zonder.join(', ')}` : ''})`);
-      const v = vergelijk(blocks, [html, ...schermen.filter(([, m]) => m).map(([, m]) => m.html)], ctx);
-      h.ok(!v.bedieningOntbreekt.length, `${naam}: geen knop, keuze of veld kwijt${v.bedieningOntbreekt.length ? ` (ontbreekt: ${kort(v.bedieningOntbreekt)})` : ''}`);
-      h.ok(!v.tekstOntbreekt.length, `${naam}: geen woord kwijt${v.tekstOntbreekt.length ? ` (ontbreekt: ${kort(v.tekstOntbreekt)})` : ''}`);
+      h.ok(blocks.length > 3 && delen.every((x) => x.length > 100), `${naam}: Home en de vier tabs tekenen (${blocks.length} blokken)`);
+      const v = vergelijk(blocks, delen, ctx);
+      const mist = bedieningOntbreekt(blocks, delen, stand, []);
+      h.ok(!mist.length, `${naam}: geen knop, keuze of veld kwijt (${bedieningVanBlokken(blocks).length} sleutels)${mist.length ? ` (ontbreekt: ${kort(mist)})` : ''}`);
+      if (versie === '2.0' && dag === 'vol') { // controle: de test ziet het als een tab ontbreekt
+        h.ok(vergelijk(blocks, delen.slice(0, 1), ctx).tekstOntbreekt.length > 0 && vergelijk(blocks, [''], ctx).bedieningOntbreekt.length > 0,
+          `${naam}: controle, zonder Spelen, Het Rijk en Ik meldt de test wat ontbreekt`);
+      }
+      const tekstMist = v.tekstOntbreekt.filter((t) => !WOORD_NIET_NODIG[/^"([^"]+)"/.exec(t)[1]]);
+      h.ok(!tekstMist.length, `${naam}: geen woord kwijt${tekstMist.length ? ` (ontbreekt: ${kort(tekstMist)})` : ''}`);
     }
   }
 });

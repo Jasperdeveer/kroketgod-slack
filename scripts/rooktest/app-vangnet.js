@@ -1,12 +1,19 @@
 // Rooktest: het vangnet van De Tempel 2.0. Elk commando en elke Home-knop of menu-optie hoort een eigen scherm te
 // hebben (app/acties.js). Deze test bouwt voor UA de stand en de Home (klassiek en Home 2.0, lege en volle dag) en
-// drukt af wat nog geen scherm heeft. Zolang die lijst niet leeg is, eindigt hij met exit 1 (Taak 16 maakt hem groen).
+// drukt af wat nog geen scherm heeft. Zolang die lijst niet leeg is, eindigt hij met exit 1.
+// Ruling R26: een knop van de Home zonder invoer (claim_laten_*, regie_hete_kroket, tribunaal_voor, ...) heeft geen eigen
+// definitie nodig als de tab die hem toont hem zelf stuurt, zoals Slack: Vandaag (beurt- en deadlinekaarten via
+// Actiescherm.stuurHomeActie, of "Ook vandaag" door de bloklaag), Het Rijk of Ik. Dat wordt per stand gecontroleerd door de tabs
+// te tekenen en te zoeken naar een tikbaar element met die action_id (geen vaste lijst). Een knop die alleen in Overig van Spelen
+// opduikt (het vangnet zelf) telt niet als gedekt.
 // Het blok "gelijk aan Slack" (Taak 12 en volgende) stuurt de tekst van elke definitie met een commando-uitkomst door de
 // commandoroute van de bot, zoals het harnas een slash-commando nabootst (h.commando), en eist dat de bot het kent.
 // Run: `node scripts/rooktest/app-vangnet.js`.
 'use strict';
 const harnas = require('./harnas.js');
 const { getMondayOfWeek } = require('../../lib/tijd.js');
+const { bedieningVanTabs, bedieningVanHtml } = require('../../lib/apppariteit.js');
+const { tempelNaarHtml } = require('../../app/tempellaag.js');
 
 const MIN = 60_000;
 let fouten = 0;
@@ -54,14 +61,33 @@ harnas(async (h) => {
     h.schrijf('puntenhistorie.json', { dagen: { [getMondayOfWeek()]: { UA: 2, UB: 4 }, [d1]: { UA: 5, UB: 4 } } });
   };
 
+  // Welke knoppen de tabs zelf als tikbaar element tekenen, voor deze stand en Home: de aanroepen van de teken()-functies van de tabs
+  // in de browser. Spelen telt zonder zijn Overig-rij (data-sp-overig), want die is het vangnet dat deze test bewaakt.
+  const tabKnoppen = (stand, blocks) => {
+    const Vandaag = require('../../app/vandaag.js');
+    const ctx = { namen: Object.fromEntries(Object.entries(h.lees('members.json')).map(([id, m]) => [id, m.bijnaam])), schermId: 'home', home: true };
+    const blok = (bl) => (bl.length ? tempelNaarHtml(bl, ctx) : '');
+    const d = Vandaag.homeDelen(blocks, stand);
+    const spelen = require('../../app/spelen.js').spelenHtml(stand, blocks, { alles: true }).replace(/<button[^>]*data-sp-overig[^>]*>/g, '<button>');
+    const html = [
+      Vandaag.vandaagHtml(stand, { ctx, wieExtra: d.wieExtra, voet: d.voet, meldingHtml: blok(d.melding), ookVandaagHtml: blok(d.ook) }),
+      spelen, require('../../app/rijk.js').rijkHtml(stand, blocks), require('../../app/ik-tab.js').ikHtml(stand, blocks),
+    ].join('');
+    return [...new Set([...bedieningVanTabs(html), ...bedieningVanHtml(html)])].filter((k) => k.startsWith('knop:')).map((k) => k.split(':')[1]);
+  };
+
   const alle = new Set();
+  const gedektDoorTab = new Set();
   for (const [dag, opbouw] of [['schoon', schoon], ['vol', () => { schoon(); vol(); }]]) {
     for (const [versie, bouw] of [['klassiek', bouwAppHomeBlocks], ['2.0', bouwAppHome2Blocks]]) {
       opbouw();
       const stand = await appStand('UA');
       const blocks = bouw('UA');
-      const lijst = overig(stand, blocks);
-      console.log(`${versie}, ${dag}: ${(stand.commandos || []).length} commando's, ${blocks.length} blokken, ${lijst.length} zonder scherm`);
+      const zonderDef = overig(stand, blocks);
+      const knoppen = new Set(tabKnoppen(stand, blocks));
+      const lijst = zonderDef.filter((sl) => !(sl.startsWith('knop:') && knoppen.has(sl.slice(5))));
+      zonderDef.filter((sl) => !lijst.includes(sl)).forEach((sl) => gedektDoorTab.add(sl));
+      console.log(`${versie}, ${dag}: ${(stand.commandos || []).length} commando's, ${blocks.length} blokken, ${zonderDef.length} zonder definitie, ${zonderDef.length - lijst.length} daarvan stuurt een tab zelf (R26), ${lijst.length} zonder scherm`);
       h.ok((stand.commandos || []).length > 0 && blocks.length > 3, `${versie}, ${dag}: stand en Home gebouwd`);
       lijst.forEach((s) => alle.add(s));
     }
@@ -281,6 +307,8 @@ harnas(async (h) => {
     if (slecht) fouten++;
   }
 
+  console.log(`R26: ${gedektDoorTab.size} knoppen zonder definitie die een tab zelf stuurt:`);
+  for (const s of [...gedektDoorTab].sort()) console.log(`  ${s}`);
   const lijst = [...alle].sort();
   for (const s of lijst) console.log(`  ${s}`);
   if (lijst.length) faal(`zonder eigen scherm: ${lijst.length} sleutels (zie boven)`);

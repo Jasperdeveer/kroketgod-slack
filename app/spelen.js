@@ -84,7 +84,8 @@
       if (tekst) return String(tekst);
       if (a) return 'klaar';
     }
-    const inHome = homeKnoppen(homeBlocks).map((k) => `knop:${k.action_id}`);
+    // naslag_<optie> (Home 2.0) is pure navigatie naar een venster en zegt niets over de toestand: geen "klaar".
+    const inHome = homeKnoppen(homeBlocks).filter((k) => !String(k.action_id).startsWith('naslag_')).map((k) => `knop:${k.action_id}`);
     for (const s of sleutels) {
       if (s.endsWith('*') ? inHome.some((k) => k.startsWith(s.slice(0, -1))) : inHome.includes(s)) return 'klaar';
     }
@@ -195,7 +196,7 @@
     // Naslag: de opties van home_menu_spel als rijen (de menu's van Het Rijk en Ik laten hun eigen tab zien).
     const naslag = Acties.menuOpties(home, MENU_SPEL);
     if (naslag.length) {
-      html += '<section class="sp-sectie sp-naslag" aria-label="Naslag"><h2 class="tl-kop">Naslag</h2><ul class="rj-acties kaart">'
+      html += '<section class="sp-sectie sp-naslag" aria-label="Naslag"><h2 class="tl-kop">Naslag</h2><ul class="rj-acties kaart" aria-label="Spellen">'
         + naslag.map((n) => {
           const { teken, rest: titel } = splitTeken(n.tekst);
           return `<li><button type="button" class="rj-actie" data-sp-nmenu="${esc(MENU_SPEL)}" data-sp-nkeuze="${esc(n.value)}">`

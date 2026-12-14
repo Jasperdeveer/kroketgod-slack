@@ -103,7 +103,7 @@
     for (const [menu, standaard] of [[MENU_STATUS, '📖'], [MENU_COMMANDOS, '⌨️']]) {
       for (const o of Acties.menuOpties(home, menu)) {
         const { teken, rest } = splitTeken(o.tekst);
-        eigen.push(rijHtml(`data-ik-menu="${esc(menu)}" data-ik-keuze="${esc(o.value)}"`, teken || standaard, rest || o.tekst));
+        eigen.push(rijHtml(`data-ik-menu="${esc(menu)}" data-ik-keuze="${esc(o.value)}"`, teken || standaard, rest || o.tekst, menu === MENU_STATUS ? 'Mijn status' : ''));
       }
     }
     const defs = acties.filter((d) => d && d.tab === 'ik' && d.sectie !== 'beheer' && d.sectie !== 'naslag' && zichtbaar(d, stand));

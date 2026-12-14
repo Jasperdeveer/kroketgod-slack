@@ -64,7 +64,7 @@
     const rest = leden.slice(3);
     if (!rest.length) return '';
     const ik = wieIk(stand);
-    return '<section class="rj-sectie" aria-label="De rest van de ranglijst"><ol class="rj-lijst kaart" start="4">'
+    return '<section class="rj-sectie" aria-label="De rest van de ranglijst"><ol class="rj-lijst kaart" start="4" aria-label="Ranglijst: lid en punten">'
       + rest.map((lid, i) => {
         const zelf = ik != null && lid.id === ik;
         const naam = String(lid.naam || '');

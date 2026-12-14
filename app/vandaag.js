@@ -189,12 +189,13 @@
     // Wat op u wacht: elke regel met een deadline, met de knoppen van de bot.
     const deadlines = lijst(beurt.deadlines).filter((x) => typeof x === 'object');
     if (deadlines.length) {
-      html += sectie('vd-wacht', 'Wacht op u', deadlines.map((d) => {
+      // role=group met een naam: de container "UW BEURT: deadlines" van Home 2.0 heet zo in Slack.
+      html += sectie('vd-wacht', 'Wacht op u', '<div role="group" aria-label="Deadlines">' + deadlines.map((d) => {
         const knoppen = lijst(d.knoppen).filter((k) => typeof k === 'object' && k.action_id);
         return `<article class="vd-wacht-kaart kaart"><p class="vd-wacht-tekst">${opm(d.tekst)}</p>`
           + (knoppen.length ? `<div class="vd-knoppen">${knoppen.map((k) => `<button type="button" class="knop vd-knop"${knopAttrs(k)}>${esc(k.tekst || k.action_id)}</button>`).join('')}</div>` : '')
           + '</article>';
-      }).join(''));
+      }).join('') + '</div>');
     }
 
     // 3. De eindbaas: alleen als er een weekvijand is.

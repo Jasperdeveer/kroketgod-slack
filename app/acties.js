@@ -464,7 +464,7 @@
 
     // zegen: index.js:7686, "zegen <naam>": +1 punt van de Profeet van de Week (of van iedereen op een zegendag; de bot toetst).
     {
-      id: 'zegen', titel: 'De profetenzegen', icoon: '🕊️', tab: 'rijk', knop: 'Zegenen', zichtbaar: (s) => !!s.rollen.profeet,
+      id: 'zegen', titel: 'De profetenzegen', icoon: '🕊️', tab: 'rijk', knop: 'Zegenen', zichtbaar: (s) => !!s.rollen.profeet || !!(s.mag && s.mag.dagZegen),
       sleutels: ['cmd:zegen'],
       velden: [{ naam: 'lid', soort: 'lid', label: 'Wie zegent u?', weergave: 'kaarten' }],
       naar(w, ctx) {

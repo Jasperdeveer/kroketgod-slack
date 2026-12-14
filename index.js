@@ -20776,6 +20776,10 @@ function appStand(userId) {
       profeet: profeet.userId === userId && profeet.weekStart === getMondayOfWeek(), // zoals `zegen`
       zwarteKorst: draagtZwarteKorst(userId), // zoals `bede`
     },
+    // Zoals `dagZegen` in de zegen-handler: een zegendag is actief en dit lid heeft nog niet gezegend.
+    mag: {
+      dagZegen: speelt && (() => { const z = regie.effectActief(regieStaat(), 'zegendag', Date.now()); return !!z && !(z.data?.gezegend || []).includes(userId); })(),
+    },
     commandos: [...perWoord.values()],
   });
 }

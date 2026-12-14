@@ -122,6 +122,15 @@ harnas(async (h) => {
   const ue = appStand('UE');
   h.ok(ue.rollen.opperkroket === true && ue.rollen.beheerder === false && !ue.commandos.some((c) => beheer.includes(c.gebruik)),
     'UE heeft de rang Opperkroket (decreet), maar is geen beheerder en ziet geen beheerregel');
+  // R27: op een zegendag mag ieder lid één keer zegenen (mag.dagZegen), zoals de zegen-handler toetst.
+  h.ok(appStand('UA').mag.dagZegen === false, 'zonder zegendag is mag.dagZegen onwaar');
+  const zegendag = (gezegend) => h.schrijf('regie.json', { schatkist: 0, zaak: null, log: [], verrassing: null,
+    effecten: [{ id: 'zegendag', soort: 'zegendag', tot: Date.now() + 3_600_000, data: { gezegend } }] });
+  zegendag([]);
+  h.ok(appStand('UA').mag.dagZegen === true && appStand('UA').rollen.profeet === false, 'op een zegendag mag UA zegenen, zonder profeet te zijn');
+  zegendag(['UA']);
+  h.ok(appStand('UA').mag.dagZegen === false && appStand('UB').mag.dagZegen === true, 'wie al gezegend heeft mag niet meer, een ander wel');
+  h.schrijf('regie.json', { schatkist: 0, zaak: null, effecten: [], log: [], verrassing: null });
   h.schrijf('verbanning.json', { UF: { tot: new Date(Date.now() + 3_600_000).toISOString() } });
   const uf = appStand('UF');
   h.ok(uf.beurt.acties.length === 0 && uf.beurt.opdrachten.length === 0 && uf.vijand.knoppen.length === 0,
