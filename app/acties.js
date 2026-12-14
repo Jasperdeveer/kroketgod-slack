@@ -13,6 +13,11 @@
 //   commando dat een LLM-aanroep of iets anders kost, zie actiescherm.js vraagtMeteen). Optioneel in een veld: label (de kop en
 // de toegankelijke naam, anders de titel), optioneel: true (mag leeg), en per soort: lid weergave: 'kaarten' en metZelf;
 // getal min, max, waarde, uitleg; keuze opties; tekst hint en max. verzendVorm maakt van de uitkomst het verzoek.
+// De Tempel 3 (F5, het actievel): zin(waarden, ctx) → de tekst op de grote knop zodra alles is ingevuld ("Daag Bravo uit",
+// "Offer · 3 pt"; gooit of leeg: knopTekst). In een veld: tegenstander: true (lid: zonder geheugen staat het lid direct
+// boven u in de ranglijst voorgekozen) en inzet: true (getal: de voorinvulling is hoogstens min(10, de helft van uw
+// punten), zoals de bot toestaat; bij 0 punten niets). Een veld met waarde houdt die bewuste standaard, ook met geheugen
+// (actiescherm.js standaardVoor). Geen van deze velden verandert wat naar() maakt.
 // Draait in de browser (window.Acties) en in Node (module.exports).
 'use strict';
 
@@ -37,6 +42,7 @@
         { naam: 'leden', soort: 'leden', label: 'Wie eert u?' },
         { naam: 'reden', soort: 'tekst', label: 'Waarom?', hint: 'Wat deed die volgeling? Hoe concreter, hoe zwaarder de Raad weegt.', max: 300 },
       ],
+      zin: (w, ctx) => `Eer ${lijstVan(w.leden).map((id) => ctx.naam(id)).join(' en ')}`,
       naar(w, ctx) {
         const leden = lijstVan(w.leden);
         if (!leden.length) throw new Error('leden');
@@ -104,6 +110,7 @@
       id: 'gunnen', titel: 'Een gunst', icoon: '🎁', tab: 'vandaag', knop: 'Gunnen', ook: [{ tab: 'spelen', sectie: 'handel' }],
       sleutels: ['cmd:gun', 'knop:open_gunst'],
       velden: [{ naam: 'lid', soort: 'lid', label: 'Aan wie?', weergave: 'kaarten' }],
+      zin: (w, ctx) => `Gun ${ctx.naam(w.lid)} een kroketpunt · 1 pt`, // het punt komt uit eigen beurs (voerGunst)
       naar(w, ctx) {
         if (!w.lid) throw new Error('lid');
         return { commando: `gun ${ctx.naam(w.lid)}` };
@@ -167,7 +174,8 @@
     {
       id: 'duel', titel: 'Heilig frituurduel', icoon: '⚔️', tab: 'spelen', sectie: 'strijd', knop: 'Uitdagen',
       sleutels: ['cmd:duel', 'knop:open_duel'],
-      velden: [{ naam: 'tegen', soort: 'lid', label: 'Uw tegenstander', weergave: 'kaarten' }],
+      velden: [{ naam: 'tegen', soort: 'lid', label: 'Uw tegenstander', weergave: 'kaarten', tegenstander: true }],
+      zin: (w, ctx) => `Daag ${ctx.naam(w.tegen)} uit`,
       naar(w, ctx) {
         if (!w.tegen) throw new Error('tegen');
         return { commando: `duel ${ctx.naam(w.tegen)}` };
@@ -178,7 +186,8 @@
     {
       id: 'roof', titel: 'De Grote Kroketroof', icoon: '🥷', tab: 'spelen', sectie: 'strijd', knop: 'Beroven',
       sleutels: ['cmd:roof', 'knop:open_roof'],
-      velden: [{ naam: 'doelwit', soort: 'lid', label: 'Wie berooft u?', weergave: 'kaarten' }],
+      velden: [{ naam: 'doelwit', soort: 'lid', label: 'Wie berooft u?', weergave: 'kaarten', tegenstander: true }],
+      zin: (w, ctx) => `Beroof ${ctx.naam(w.doelwit)}`,
       naar(w, ctx) {
         if (!w.doelwit) throw new Error('doelwit');
         return { commando: `roof ${ctx.naam(w.doelwit)}` };
@@ -191,6 +200,7 @@
       sleutels: ['cmd:troon'],
       velden: [{ naam: 'soort', soort: 'keuze', label: 'Wat doet u?', waarde: 'aanschouwen', opties: [
         { waarde: 'aanschouwen', tekst: '👁️ De troon aanschouwen' }, { waarde: 'uitdagen', tekst: '⚔️ De kroon grijpen (3 punten inzet)' }] }],
+      zin: (w) => (w.soort === 'uitdagen' ? 'Grijp de kroon · 3 pt' : 'Aanschouw de troon'),
       naar(w) {
         if (w.soort === 'aanschouwen') return { commando: 'troon' };
         if (w.soort === 'uitdagen') return { commando: 'troon uitdagen' };
@@ -224,6 +234,7 @@
         { naam: 'lid', soort: 'lid', label: 'Wie krijgt de gele kaart?', weergave: 'kaarten' },
         { naam: 'reden', soort: 'tekst', label: 'Waarom?', hint: 'De Raad stemt daarna vijf minuten met emoji\'s.', max: 300 },
       ],
+      zin: (w, ctx) => `Toon ${ctx.naam(w.lid)} de gele kaart`,
       naar(w, ctx) {
         if (!w.lid) throw new Error('lid');
         if (!heeft(w.reden)) throw new Error('reden');
@@ -241,6 +252,7 @@
       vooraf: (ctx) => (ctx && ctx.knop && ctx.knop.action_id === 'bamischijf_offer' ? { soort: 'offer' } : {}),
       velden: [{ naam: 'soort', soort: 'keuze', label: 'Hoe valt u aan?', waarde: 'gewoon', opties: [
         { waarde: 'gewoon', tekst: '🗡️ Een gewone aanval' }, { waarde: 'offer', tekst: '🕯️ Met een offer (1 punt)' }] }],
+      zin: (w) => (w.soort === 'offer' ? 'Val aan met een offer · 1 pt' : 'Val aan'),
       naar(w) {
         if (w.soort === 'gewoon') return { commando: 'aanval' };
         if (w.soort === 'offer') return { commando: 'aanval offer' };
@@ -278,7 +290,8 @@
     {
       id: 'offer', titel: 'Het Grote Vetbad', icoon: '🎲', tab: 'spelen', sectie: 'geluk', knop: 'Offeren',
       sleutels: ['cmd:offer', 'knop:open_offer'],
-      velden: [{ naam: 'aantal', soort: 'getal', label: 'Hoeveel kroketpunten offert u?' }],
+      velden: [{ naam: 'aantal', soort: 'getal', label: 'Hoeveel kroketpunten offert u?', inzet: true }],
+      zin: (w) => `Offer · ${getalTekst(w.aantal, 'aantal')} pt`,
       naar: (w) => ({ commando: `offer ${getalTekst(w.aantal, 'aantal')}` }),
     },
 
@@ -288,6 +301,7 @@
       sleutels: ['cmd:gok', 'knop:open_gok'],
       velden: [{ naam: 'keuze', soort: 'keuze', label: 'Hoe wordt het oordeel?', opties: [
         { waarde: 'krokant', tekst: '🥖 Krokant' }, { waarde: 'slap', tekst: '💀 Slap korstje' }] }],
+      zin: (w) => (w.keuze === 'slap' ? 'Gok op een slap korstje' : 'Gok op krokant'),
       naar(w) {
         if (!['krokant', 'slap'].includes(w.keuze)) throw new Error('keuze');
         return { commando: `gok ${w.keuze}` };
@@ -326,6 +340,7 @@
       id: 'bied', titel: 'Bieden op de veiling', icoon: '🔨', tab: 'spelen', sectie: 'handel', knop: 'Bieden',
       sleutels: ['cmd:bied'],
       velden: [{ naam: 'bod', soort: 'getal', label: 'Uw bod in kroketpunten' }],
+      zin: (w) => `Bied · ${getalTekst(w.bod, 'bod')} pt`,
       naar: (w) => ({ commando: `bied ${getalTekst(w.bod, 'bod')}` }),
     },
 
@@ -415,6 +430,7 @@
         { naam: 'anoniem', soort: 'keuze', label: 'Anoniem (kost 1 kroketpunt)', waarde: 'nee', opties: [
           { waarde: 'nee', tekst: 'Nee, met mijn naam' }, { waarde: 'ja', tekst: 'Ja, anoniem' }] },
       ],
+      zin: (w, ctx) => (w.anoniem === 'ja' ? `Fluister anoniem naar ${ctx.naam(w.lid)} · 1 pt` : `Fluister naar ${ctx.naam(w.lid)}`),
       naar(w) {
         const lid = String(w.lid == null ? '' : w.lid);
         if (!/^[UW][A-Z0-9]+$/.test(lid)) throw new Error('lid');

@@ -48,7 +48,8 @@
         : Invoer.ledenRaster(leden, { naam, meer: veld.soort === 'leden', gekozen, label });
     } else if (veld.soort === 'getal') {
       const grenzen = Invoer.grenzenUit({ min: veld.min, max: veld.max });
-      const waarde = Invoer.stap([v, veld.waarde, grenzen.min].find((x) => x != null), 0, grenzen);
+      // vooraf '' is bewust leeg (standaardVoor: een inzet bij 0 punten): een streepje, en de knop blijft uit.
+      const waarde = v === '' ? null : Invoer.stap([v, veld.waarde, grenzen.min].find((x) => x != null), 0, grenzen);
       invoer = Invoer.getalKiezer({ naam, label, waarde, min: grenzen.min, max: grenzen.max, uitleg: veld.uitleg });
     } else if (veld.soort === 'keuze') {
       invoer = Invoer.keuzeKnoppen(veld.opties, { naam, gekozen: [v, veld.waarde].find((x) => x != null) ?? '', label }); // waarde: de vooraf gekozen optie
@@ -139,7 +140,118 @@
     return { ...eigen, ...(vooraf || {}) };
   }
 
-  const api = { ledenVoor, veldHtml, uitkomstVan, maakCtx, verstuur, vraagtMeteen, voorafVan, NIET_NU };
+  // ── De slimme standaard (Tempel 3, F5): wat al gekozen staat als het vel opengaat ──
+  // Het geheugen staat per toestel in localStorage kg_laatste: { [def.id]: { lid?, leden?, aantal?, keuze? } }, alleen
+  // geschreven na een geslaagde tik (stuur, r.ok) en gewist bij uitloggen (VAN_HET_LID in app.js). Zonder geheugen: de
+  // tegenstander is het lid direct boven u in de ranglijst (anders direct onder u), een getal de waarde of het minimum
+  // van het veld. Een voorinvulling, geen afdwinging: wat de bot weigert, weigert de bot (Review Focus 4).
+  const PLAFOND_INZET = 10; // het Vetbad: hoogstens 10 per offer, en hoogstens de helft van uw bezit (index.js voerOffer)
+  const MAX_LAATSTE = 40;
+  const LAATSTE = 'kg_laatste';
+
+  // Het lid direct boven u in de ranglijst (stand.leden staat op punten, hoogste eerst), anders direct onder u; null als
+  // u er niet in staat of alleen bent.
+  function rivaalVan(stand) {
+    const leden = ((stand && stand.leden) || []).filter((l) => l && l.id);
+    const ik = stand && stand.ik && stand.ik.id;
+    const i = leden.findIndex((l) => l.id === ik);
+    if (i < 0) return null;
+    const r = leden[i - 1] || leden[i + 1];
+    return r ? String(r.id) : null;
+  }
+
+  // standaardVoor(def, stand, laatste) → { naam: waarde } voor openDef (de vooraf van de definitie en van de aanroeper
+  // winnen). Per soort veld telt het eerste veld van die soort. Een veld met een eigen waarde (troon: aanschouwen, aanval:
+  // gewoon, fluister: met naam) houdt die bewuste standaard: wat extra kost, kiest u zelf. Leden alleen als ze nog in
+  // stand.leden staan (en niet uzelf, tenzij metZelf). Een inzet (veld.inzet) hoogstens min(10, helft van uw punten) en
+  // minstens het minimum van het veld; bij 0 punten '' (bewust leeg: geen voorinvulling).
+  function standaardVoor(def, stand, laatste) {
+    const uit = {};
+    const g = laatste && typeof laatste === 'object' ? laatste : {};
+    const gezien = new Set();
+    for (const veld of (def && Array.isArray(def.velden) ? def.velden : [])) {
+      if (!veld || gezien.has(veld.soort)) continue;
+      gezien.add(veld.soort);
+      if (veld.waarde != null) continue;
+      const mag = () => new Set(ledenVoor(veld, stand).map((l) => String(l.id)));
+      if (veld.soort === 'lid') {
+        const m = mag();
+        if (g.lid != null && m.has(String(g.lid))) uit[veld.naam] = String(g.lid);
+        else if (veld.tegenstander) {
+          const r = rivaalVan(stand);
+          if (r && m.has(r)) uit[veld.naam] = r;
+        }
+      } else if (veld.soort === 'leden') {
+        const m = mag();
+        const ids = [...new Set((Array.isArray(g.leden) ? g.leden : []).map(String))].filter((id) => m.has(id));
+        if (ids.length) uit[veld.naam] = ids;
+      } else if (veld.soort === 'getal') {
+        const grenzen = Invoer.grenzenUit({ min: veld.min, max: veld.max });
+        let n = typeof g.aantal === 'number' && Number.isFinite(g.aantal) ? g.aantal : grenzen.min;
+        if (veld.inzet) {
+          const p = Number(stand && stand.ik && stand.ik.punten);
+          if (stand && stand.ik && Number.isFinite(p)) {
+            if (p <= 0) { uit[veld.naam] = ''; continue; }
+            n = Math.min(n, Math.max(grenzen.min, Math.min(PLAFOND_INZET, Math.floor(p / 2))));
+          }
+        }
+        uit[veld.naam] = Invoer.stap(n, 0, grenzen);
+      } else if (veld.soort === 'keuze') {
+        const opties = (veld.opties || []).map((o) => String(o && typeof o === 'object' ? o.waarde : o));
+        if (g.keuze != null && opties.includes(String(g.keuze))) uit[veld.naam] = String(g.keuze);
+      }
+    }
+    return uit;
+  }
+
+  // Wat er na een geslaagde tik onthouden wordt: per soort het eerste veld, nooit tekst. null als er niets is.
+  function laatsteUit(def, waarden) {
+    const uit = {};
+    const w = waarden || {};
+    for (const veld of (def && Array.isArray(def.velden) ? def.velden : [])) {
+      const v = w[veld.naam];
+      if (veld.soort === 'lid' && !('lid' in uit) && v != null && v !== '') uit.lid = String(v);
+      else if (veld.soort === 'leden' && !('leden' in uit) && Array.isArray(v) && v.length) uit.leden = v.map(String);
+      else if (veld.soort === 'getal' && !('aantal' in uit) && typeof v === 'number' && Number.isFinite(v)) uit.aantal = v;
+      else if (veld.soort === 'keuze' && !('keuze' in uit) && v != null && v !== '') uit.keuze = String(v);
+    }
+    return Object.keys(uit).length ? uit : null;
+  }
+
+  // kg_laatste lezen (tekst of object); wat geen object per definitie is, telt niet.
+  function leesLaatste(ruw) {
+    let o = ruw;
+    if (typeof ruw === 'string') { try { o = JSON.parse(ruw); } catch (e) { o = null; } }
+    if (!o || typeof o !== 'object' || Array.isArray(o)) return {};
+    return Object.fromEntries(Object.entries(o).filter(([, v]) => v && typeof v === 'object' && !Array.isArray(v)));
+  }
+
+  // kg_laatste na een geslaagde tik: de nieuwste achteraan, hoogstens MAX_LAATSTE definities.
+  function metLaatste(ruw, id, laatste) {
+    const o = leesLaatste(ruw);
+    if (!id || !laatste) return o;
+    delete o[id];
+    o[id] = laatste;
+    const sleutels = Object.keys(o);
+    for (const k of sleutels.slice(0, Math.max(0, sleutels.length - MAX_LAATSTE))) delete o[k];
+    return o;
+  }
+
+  // De tekst op de grote knop als alles is ingevuld: def.zin (wat er gebeurt, "Daag Bravo uit"), anders knopTekst.
+  function knopZin(def, waarden, ctx, homeBlokken) {
+    if (def && typeof def.zin === 'function') {
+      try {
+        const z = String(def.zin(waarden || {}, ctx) || '').trim();
+        if (z) return z;
+      } catch (e) { /* dan de gewone knoptekst */ }
+    }
+    return Acties.knopTekst(def, ctx, homeBlokken);
+  }
+
+  const api = {
+    ledenVoor, veldHtml, uitkomstVan, maakCtx, verstuur, vraagtMeteen, voorafVan, NIET_NU,
+    rivaalVan, standaardVoor, laatsteUit, leesLaatste, metLaatste, knopZin, LAATSTE,
+  };
   if (typeof document === 'undefined') return api;
 
   // ── DOM ──
