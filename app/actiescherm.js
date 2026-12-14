@@ -2,6 +2,12 @@
 // invoer (invoer.js, geen keuzelijst) en één grote knop. Bij tikken maakt naar() (acties.js) van de invoer een commando
 // (/kroketgod …) of de bestaande Home-actie, precies zoals Slack hem stuurt (verzendVorm); daarna de uitslag (uitslag.js).
 // Een { toon }-uitkomst zet het antwoord van de bot hier onder de knop, in plaats van de uitslag.
+// De Tempel 3 (F5): het scherm is een klein vel van onderen (Tempel.toonVel, .vel--actie), geen geduwd scherm meer: er
+// is dus ook niets om na de uitslag weg te halen (de tabbalk hing daar ooit op). Bij openen staat de slimme standaard al
+// klaar (standaardVoor: kg_laatste, anders de rivaal; de knop zegt dan wat er gebeurt, knopZin). Een spel (Uitslag.isSpel)
+// krijgt na de tik een korte onthulling in hetzelfde vel (verzoek en spanning tegelijk, minstens ONTHUL_MIN ms) en dan
+// de uitslag; al het andere een rustige bevestiging. kg_laatste alleen na een geslaagde tik; de uitkomst gaat naar
+// Uitkomst.bewaar (de regel onder de tegel op Vandaag en Spelen).
 // De toestemming voor een Home-actie blijft bij de server (schermen.magActie): eerst een verse Home (Tempel.zorgVoorHome).
 // Staat de knop er niet in, lukte die Home niet, of zegt de server 403 'niet getoond' of 410 (verlopen), dan één keer een
 // nieuwe Home en één keer opnieuw; daarna de toast NIET_NU. Nooit een lus (Review Focus 2). Een andere 403 (poort dicht,
@@ -9,7 +15,7 @@
 // in de uitslag: de app weigert nooit zelf (Review Focus 4).
 // Het pure deel (ledenVoor, veldHtml, uitkomstVan, maakCtx, verstuur) draait ook in Node (lib/appacties.test.js).
 // Beveiliging: de HTML komt uit invoer.js of gaat door esc(); tekst van de bot door Opmaak.opmaak of de bloklaag.
-// Laadt na opmaak.js, invoer.js en acties.js; Tempel, Navigatie, Uitslag en Tempellaag pas bij gebruik.
+// Laadt na opmaak.js, invoer.js en acties.js; Tempel, Navigatie, Uitslag, Uitkomst en Tempellaag pas bij gebruik.
 (function (root, fabriek) {
   'use strict';
   const node = typeof module === 'object' && module.exports;
@@ -312,7 +318,10 @@
   // zeggen dat juist deze klap de weekvijand velde. Bij een aanval wordt die stand eerst ververst (wie de app uren open
   // liet staan, heeft een oude: de vijand kan intussen al gevallen of ontsnapt zijn). Loopt er al een lading, dan deelt
   // hij die (die begon ook vóór de klap); er komt er geen achteraan (eindreview I2).
-  async function stuur(uit, { vorigePunten, vanaf, terugNaar, antwoord }) {
+  // Tempel 3 (F5), optioneel: vel (het actievel: de uitslag komt daarin), onthul ({ el, wacht }: de onthulling en de
+  // belofte van haar minimale duur; de uitslag wacht daarop), titel (de kop van een bevestiging), onthouden ({ def,
+  // waarden }: naar kg_laatste, alleen als de server hem aannam) en sleutel (waaronder de uitkomst bewaard wordt).
+  async function stuur(uit, { vorigePunten, vanaf, terugNaar, antwoord, vel = null, onthul = null, titel = '', onthouden = null, sleutel = null }) {
     const t = T();
     const aanval = window.Uitslag.isAanval(uit);
     if (aanval) await Promise.resolve(t.laadStand({ achteraan: false })).catch(() => null);
@@ -321,19 +330,95 @@
     if (u.fout) { t.toast(u.fout === 'niet_in_home' ? NIET_NU : t.fout('hapert')); return false; }
     const { r, vorm } = u;
     if (!r.ok) { if (r.status !== 401) t.toast(r.fout); return false; }
+    if (onthouden) onthoud(onthouden.def, onthouden.waarden);
     const effecten = (r.data && r.data.effecten) || [];
-    if (vorm.toon && antwoord) toonAntwoord(antwoord, effecten);
-    else window.Uitslag.open({ effecten, vorigePunten, terugNaar, vanaf, aanval, vorigeStand });
+    if (vorm.toon && antwoord) { toonAntwoord(antwoord, effecten); return true; }
+    if (onthul) await onthul.wacht;
+    const spel = window.Uitslag.isSpel(uit);
+    window.Uitslag.open({
+      effecten, vorigePunten, terugNaar, vanaf, aanval, vorigeStand,
+      vel, rustig: !spel, titel, onthulling: onthul ? onthul.el : null, opToon: bewaarder(sleutel, spel, vorigeStand),
+    });
     return true;
+  }
+
+  // kg_laatste: na een geslaagde tik, per definitie (leden, aantal, keuze; nooit tekst).
+  function onthoud(def, waarden) {
+    const l = def && def.id ? laatsteUit(def, waarden) : null;
+    if (!l) return;
+    try { localStorage.setItem(LAATSTE, JSON.stringify(metLaatste(localStorage.getItem(LAATSTE), def.id, l))); } catch (e) { /* vol of privé: dan niet */ }
+  }
+  function laatsteVoor(id) {
+    try { return leesLaatste(localStorage.getItem(LAATSTE))[id] || null; } catch (e) { return null; }
+  }
+
+  // De uitkomst voor de tegel (uitkomst.js): de toon van de uitslag, met de tegel van Vandaag van vlak vóór de tik.
+  function bewaarder(sleutel, spel, vorigeStand) {
+    const U = window.Uitkomst;
+    if (!sleutel || !U) return null;
+    const acties = vorigeStand && vorigeStand.beurt && vorigeStand.beurt.acties;
+    const tegel = U.tegelVoor(sleutel, acties, (id) => U.sleutelVoorKnop(id, Acties));
+    return (tn) => U.bewaar(sleutel, { ...U.uitkomstVan({ spel, ...(tn || {}) }), tijd: Date.now(), ...(tegel ? { tegel } : {}) });
+  }
+
+  // ── De onthulling (F5): verzoek en spanning tegelijk ──
+  // Minstens ONTHUL_MIN ms, en ONTHUL_KALM met minder beweging (of als de browser het niet zegt): dan beweegt er niets en
+  // is het alleen een korte pauze. De zin past bij het spel; de uitslag zelf zegt daarna wat er gebeurde.
+  const ONTHUL_MIN = 900;
+  const ONTHUL_KALM = 150;
+  const ONTHUL_ZIN = {
+    duel: 'De zwaarden kruisen…',
+    roof: 'U sluipt naar de schatkist…',
+    offer: 'Het vet borrelt in het Vetbad…',
+    gok: 'De kroket valt…',
+    aanval: 'U stormt op de weekvijand af…',
+    troon: 'De troon kraakt…',
+  };
+  const ONTHUL_ICOON = { duel: '⚔️', roof: '🗝️', offer: '🫕', gok: '🎲', aanval: '🗡️', troon: '👑' };
+  function onthulDuur() {
+    const kalm = typeof matchMedia !== 'function' || matchMedia('(prefers-reduced-motion: reduce)').matches;
+    return kalm ? ONTHUL_KALM : ONTHUL_MIN;
+  }
+  function maakOnthulling(id, icoon) {
+    const o = maak('div', 'onthulling');
+    o.setAttribute('role', 'status');
+    const i = maak('span', 'onthulling-icoon', ONTHUL_ICOON[id] || icoon || '🎲');
+    i.setAttribute('aria-hidden', 'true');
+    o.append(i, maak('p', 'onthulling-zin', ONTHUL_ZIN[id] || 'De Kroket God weegt uw lot…'));
+    return o;
+  }
+  const wacht = (ms) => new Promise((ok) => { setTimeout(ok, ms); });
+
+  // Het actievel: Tempel.toonVel met bijDicht (Uitslag hoort zo dat het dicht ging, op welke manier ook: Sluiten, vegen,
+  // de laag, Klaar). Eén vel; de uitslag komt erin, er gaat er geen tweede overheen.
+  function maakActievel(t, inhoud, label) {
+    const wachtend = [];
+    let dicht = false;
+    const v = t.toonVel({ titel: '', inhoud, opDicht: () => { dicht = true; for (const f of wachtend.splice(0)) f(); } });
+    v.el.classList.add('vel--actie');
+    if (label) v.el.setAttribute('aria-label', label);
+    return {
+      el: v.el, inhoud: v.inhoud, sluit: v.sluit,
+      get dicht() { return dicht; },
+      bijDicht: (f) => { if (dicht) f(); else wachtend.push(f); },
+    };
+  }
+
+  // Een veld met focus in het vel (het toetsenbord) gaat eerst uit focus: zo hoort de rest van de app (focusout) dat het
+  // toetsenbord weggaat, ook als het veld daarna verdwijnt.
+  function uitFocus(el) {
+    const a = typeof document !== 'undefined' ? document.activeElement : null;
+    if (a && a !== document.body && el && typeof el.contains === 'function' && el.contains(a) && typeof a.blur === 'function') a.blur();
   }
 
   const puntenNu = () => { const s = T().stand; return s && s.ik ? s.ik.punten : undefined; };
 
-  // Actiescherm.open(id, { vooraf, knop }) (openDef(def, …) met een losse definitie) → het geduwde scherm, of null als er geen definitie met die id is.
+  // Actiescherm.open(id, { vooraf, knop }) (openDef(def, …) met een losse definitie) → het vel (element), of null als er geen definitie met die id is.
   //   vooraf: { naam: waarde } die al gekozen is, bijv. { tegen: 'UB' } vanaf de kaart van dat lid.
   //   knop: { action_id, value? } van de Home-knop waarmee het scherm opengaat (Vandaag); naar() leest hem als
   //   ctx.knop, bv. de lid-id uit claim_vergeven_UB bij een voorvoegsel (knop:claim_*). Zonder knop is ctx.knop null.
-  // De grote knop staat uit zolang een verplicht veld leeg is, naar() gooit, of er een verzoek loopt.
+  // De grote knop staat uit zolang een verplicht veld leeg is, naar() gooit, of er een verzoek loopt. Wat al gekozen
+  // staat: de slimme standaard (standaardVoor), en daaroverheen def.vooraf en de vooraf van de aanroeper.
   function open(id, opties = {}) {
     const def = Acties.ACTIES.find((d) => d.id === id);
     if (!def) { T().toast(T().fout('hapert')); return null; }
@@ -344,7 +429,8 @@
   function openDef(def, { vooraf: meegegeven = {}, knop: vanKnop = null } = {}) {
     const t = T();
     const velden = Array.isArray(def.velden) ? def.velden : [];
-    const vooraf = voorafVan(def, maakCtx({ namen: t.ctx && t.ctx.namen, stand: t.stand, knop: vanKnop }), meegegeven);
+    const laatste = def.id ? laatsteVoor(def.id) : null;
+    let vooraf = {};
 
     const wortel = maak('div', 'inhoud actiescherm');
     const kop = maak('div', 'as-kop');
@@ -365,12 +451,21 @@
     let bezig = false;
     let getekend = false;
     const ctx = () => maakCtx({ namen: t.ctx && t.ctx.namen, stand: t.stand, knop: vanKnop });
-    const nu = () => uitkomstVan(def, Invoer.leesWaarden(veldenEl), ctx());
-    const werkBij = () => { knop.textContent = Acties.knopTekst(def, ctx(), t.homeBlokken); knop.disabled = bezig || !getekend || !nu().uit; };
+    const nu = () => {
+      const waarden = Invoer.leesWaarden(veldenEl);
+      return { waarden, ...uitkomstVan(def, waarden, ctx()) };
+    };
+    // Is alles ingevuld, dan zegt de knop wat er gebeurt ("Daag Bravo uit"); anders de gewone knoptekst.
+    const werkBij = () => {
+      const u = getekend ? nu() : null;
+      knop.textContent = u && u.uit ? knopZin(def, u.waarden, ctx(), t.homeBlokken) : Acties.knopTekst(def, ctx(), t.homeBlokken);
+      knop.disabled = bezig || !getekend || !(u && u.uit);
+    };
     veldenEl.addEventListener('invoer', werkBij);
     veldenEl.addEventListener('input', werkBij);
 
     function tekenVelden() {
+      vooraf = { ...standaardVoor(def, t.stand, laatste), ...voorafVan(def, ctx(), meegegeven) };
       veldenEl.innerHTML = velden.map((v) => veldHtml(v, { stand: t.stand, titel: def.titel, vooraf })).join('');
       for (const vak of veldenEl.querySelectorAll('textarea[data-naam]')) {
         const w = vooraf[vak.dataset.naam];
@@ -378,25 +473,42 @@
       }
       getekend = true;
       werkBij();
+      // Het gekozen lid in beeld (de kaarten kunnen breder zijn dan het vel): zichtbaar en met één tik te wijzigen.
+      const aan = veldenEl.querySelector('[data-lid][aria-pressed="true"]');
+      if (aan && typeof aan.scrollIntoView === 'function') aan.scrollIntoView({ block: 'nearest', inline: 'center' });
     }
 
-    const scherm = N().duw({ titel: def.titel || '', inhoud: wortel });
-    // "Terug naar Spelen" in de uitslag: het vel dicht, en dit scherm ook, als het nog bovenop ligt.
-    const terugNaar = { label: tabNaam(), op: () => { if (scherm.isConnected && N().bovenste() === scherm) N().terug(); } };
+    const vel = maakActievel(t, wortel, def.titel || '');
+    // "Terug naar Spelen" in de uitslag: alleen het vel gaat dicht, er is geen scherm om weg te halen.
+    const terugNaar = { label: tabNaam() };
 
     async function druk() {
       const vanaf = Date.now();
-      if (bezig) return;
+      if (bezig || vel.dicht) return;
       const u = nu();
       if (!u.uit) { werkBij(); return; }
       bezig = true;
       werkBij();
+      uitFocus(vel.el);
+      // Een spel: het formulier wijkt voor de onthulling, het verzoek loopt intussen al.
+      const spel = window.Uitslag.isSpel(u.uit) && !Acties.verzendVorm(u.uit, null).toon;
+      let onthul = null;
+      if (spel) {
+        onthul = { el: maakOnthulling(def.id, def.icoon), wacht: wacht(onthulDuur()) };
+        wortel.hidden = true;
+        vel.inhoud.append(onthul.el);
+      }
+      let ok = false;
       try {
-        await stuur(u.uit, { vorigePunten: puntenNu(), vanaf, terugNaar, antwoord });
+        ok = await stuur(u.uit, {
+          vorigePunten: puntenNu(), vanaf, terugNaar, antwoord, vel, onthul,
+          titel: def.titel || '', onthouden: { def, waarden: u.waarden }, sleutel: def.id || null,
+        });
       } catch (err) {
         console.error(err);
         t.toast(t.fout('hapert'));
       } finally {
+        if (!ok && onthul) { onthul.el.remove(); wortel.hidden = false; }
         bezig = false;
         werkBij();
       }
@@ -405,33 +517,48 @@
 
     // Zonder stand nog geen leden: eerst de stand, dan de velden (anders een leeg raster).
     if (!t.stand && velden.some((v) => v.soort === 'lid' || v.soort === 'leden')) {
-      Promise.resolve(t.laadStand()).catch(() => null).then(() => { if (scherm.isConnected) tekenVelden(); });
+      Promise.resolve(t.laadStand()).catch(() => null).then(() => { if (!vel.dicht) tekenVelden(); });
     } else tekenVelden();
 
     // Een scherm zonder invoer dat alleen toont (ranglijst, kerfstok …): meteen vragen, behalve als dat iets kost (vraagtMeteen).
     if (vraagtMeteen(def, ctx())) druk();
-    return scherm;
+    return vel.el;
   }
 
   // Een Home-knop zonder eigen definitie (vanuit de tabs): dezelfde weg, zonder velden. Twee tikken op dezelfde knop
   // terwijl de eerste loopt, worden er één. → Promise<boolean>: nam de server hem aan?
+  // titel: de kop van de bevestiging (de tekst van de tegel). Een spel (de klap op de weekvijand) krijgt meteen een vel
+  // met de onthulling; mislukt de tik, dan gaat dat weer dicht.
   const lopend = new Set();
-  async function stuurHomeActie(actionId, { value, vorigePunten, terugNaar } = {}) {
+  async function stuurHomeActie(actionId, { value, vorigePunten, terugNaar, titel = '' } = {}) {
     const sleutel = `${actionId}\0${value == null ? '' : value}`;
     if (lopend.has(sleutel)) return false;
     lopend.add(sleutel);
     const vanaf = Date.now();
+    const uit = { actie: value == null ? { action_id: actionId } : { action_id: actionId, value } };
+    const U = window.Uitkomst;
+    let vel = null;
+    let onthul = null;
+    if (window.Uitslag.isSpel(uit)) {
+      const id = U ? U.sleutelVoorKnop(actionId, Acties) : '';
+      onthul = { el: maakOnthulling(id), wacht: wacht(onthulDuur()) };
+      vel = maakActievel(T(), onthul.el, titel || 'De uitslag');
+    }
+    let ok = false;
     try {
-      return await stuur({ actie: value == null ? { action_id: actionId } : { action_id: actionId, value } }, {
+      ok = await stuur(uit, {
         vorigePunten: vorigePunten !== undefined ? vorigePunten : puntenNu(),
         vanaf,
         terugNaar: terugNaar !== undefined ? terugNaar : tabNaam(),
+        vel, onthul, titel, sleutel: U ? U.sleutelVoorKnop(actionId, Acties) : null,
       });
+      return ok;
     } catch (err) {
       console.error(err);
       T().toast(T().fout('hapert'));
       return false;
     } finally {
+      if (!ok && vel) vel.sluit();
       lopend.delete(sleutel);
     }
   }
