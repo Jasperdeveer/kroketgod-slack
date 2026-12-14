@@ -65,6 +65,15 @@
 
 * { box-sizing: border-box; }
 html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
+/* Als app op een iPhone (iOS 26 en nieuwer) stopt de weblaag de hoogte van de statusbalk boven de onderrand. Die strook
+   tekent iOS zelf, in de achtergrondkleur van de body: die blijft dus --bg (geen zwart, ook niet in .schil body). De
+   thuisbalk valt in die strook, dus binnen de weblaag hoeft er geen ruimte voor: 100lvh - 100dvh is de strook (0 zodra
+   Apple het oplost). -webkit-touch-callout kent alleen iOS. WebKit-bug 301994. */
+@media (display-mode: standalone) {
+  @supports (-webkit-touch-callout: none) {
+    :root { --onder: max(0px, env(safe-area-inset-bottom, 0px) - (100lvh - 100dvh)); }
+  }
+}
 body {
   margin: 0;
   background: var(--bg);
@@ -84,7 +93,6 @@ svg { fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round
 .schil body {
   position: fixed;
   inset: 0;
-  background: #000;
   -webkit-user-select: none;
   user-select: none;
 }
