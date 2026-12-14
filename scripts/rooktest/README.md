@@ -36,6 +36,7 @@ In stand `slack` is `client` een nep-`WebClient` met de bot-token: elke `client.
 
 De nep-App bewaart de middleware van `app.use()` (de spiegel, de tikken en Bolts echte `ignoreSelf`), maar alleen `viaBolt` draait hem; `gebeurtenis`, `klik` en de andere helpers roepen de handlers rechtstreeks aan.
 - `viaBolt(event)` (alleen stand `slack`): een gebeurtenis zoals Bolt hem aflevert. Eerst de middleware in volgorde, met `context` `{ botId: 'BBOT', botUserId: 'UBOT' }`; roept elke laag `next()` aan, dan de handlers van `app.event(event.type)`. Geeft de gebeurtenis zoals de handlers hem kregen (de spiegel haalt bijvoorbeeld de markering van een ledenbericht uit de app weg), of `null` als de middleware hem tegenhield.
+- `route(methode, pad, { headers, body })` (alleen stand `slack`): draait een `customRoute` van `index.js` (het dashboard op poort 3001) zonder poort, met een nep-`req`/`res`. Geeft `{ status, data }`, bijvoorbeeld `await h.route('GET', '/api/fluisteringen')` → `{ status: 401, … }` en met `{ headers: { authorization: 'Bearer nep' } }` de gegevens (het harnas zet `DASHBOARD_TOKEN=nep`). Voorbeeld: `fluister.js`.
 - `schakel.slack = (ns, fn, args) => antwoord`: een eigen antwoord voor een aanroep die anders het standaardantwoord krijgt, bijvoorbeeld een geldige `ts` voor `chat.postMessage` of `conversations.members` zonder een gekickt lid. Geef niets terug voor het standaardantwoord; een belofte mag ook (een trage Slack).
 
 Voorbeeld: `spiegel-keten.js` (met de app-server erbij: `env: { APP_BASIS_URL, SLACK_CLIENT_ID, SLACK_CLIENT_SECRET }`).

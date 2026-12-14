@@ -535,6 +535,7 @@ spelers:`<div class="kpis" id="kp-spelers"></div>
 </div>
 ${panel('Scorebeheer','±1 kroketpunt per lid','<p class="hint">Corrigeer kroketpunten handmatig, bv. na een fout van de bot. Stil (geen Slack-bericht), wel in het audit-log.</p><div class="list" id="r-score"></div>')}
 ${panel('Verbanningen','opheffen of 4 uur verlengen','<p class="hint">"vrij" heft de ban direct op, "+4u" verlengt hem met 4 uur.</p><div id="r-bans"></div>','h-bans')}
+${panel('Fluisteringen','wie wie iets toefluisterde, zonder tekst','<p class="hint">De laatste 50 fluisteringen (<code>/kroketgod fluister</code> en de knop Fluister in de app): wanneer, van wie, aan wie en hoe lang. Bij een anonieme fluistering zie je hier, anders dan in Slack en de app, wél wie hem stuurde. De tekst zelf wordt nergens bewaard.</p><div id="r-fluister"><div class="muted">Laden…</div></div>','h-fluister')}
 ${panel('iPhone-app','sleutels, uitnodigingen en koppelingen','<p class="hint">Uitnodigen maakt een link die 7 dagen geldig is en één keer werkt. Het lid maakt daarmee een sleutel met Face ID of vingerafdruk en logt daarna zonder Slack in. Sleutels intrekken stopt ook al zijn sessies. Ontkoppelen wist de Slack-koppeling en alle sessies van het lid en trekt zijn Slack-token in.</p><div id="app_link"></div><div id="r-app"></div>','h-app')}
 ${panel('Tribunaal','klok, gele kaart, amnestie, herstel',`<p class="hint">Een lid dat 7 dagen volledig stil is (geen bericht, geen daad) en geen afwezigheid meldde kan worden voorgedragen. Klok laten lopen verstuurt de por op dag 5, opent de stemming na de genadetermijn en sluit een verlopen stemming. Elk teken van leven van de beschuldigde blaast de zaak af. Herstel zet het laatst gearchiveerde lid terug met roem en relikwieën.</p>
   <div class="row"><button class="btn" data-actie="activiteitBackfill">👁️ Activiteitsklok herbouwen</button><button class="btn" data-actie="tribunaalKlok">⚖️ Tribunaalklok laten lopen</button><button class="btn" data-actie="gelekaartSluiten">🟨 Gele-kaart-stemming sluiten</button><button class="btn gold" data-actie="groteAmnestie">⚜️ Grote Amnestie afkondigen</button><button class="btn" data-actie="archiefHerstelLaatste">🕊️ Laatste vonnis herstellen</button></div>`)}
@@ -1076,7 +1077,7 @@ function tick(){
     .then(r=>{if(r.status===401){showLogin();zetStatus('toegangscode vereist');return null}return r.json()})
     .then(d=>{if(!d)return;if(d.error)throw new Error(d.error);
       if(!ingesteld){const f=formulieren(d);for(const id in f){const e=document.getElementById(id);if(e)e.innerHTML=f[id]}ingesteld=true}
-      render(d);verversStand();verversKluis()})
+      render(d);verversStand();verversKluis();verversFluister()})
     .catch(e=>{console.error(e);zetStatus('offline')})
     .then(()=>setTimeout(()=>document.body.classList.remove('refreshing'),300));
 }
@@ -1195,6 +1196,12 @@ function kluisPaneel(k){
     +`<div class="h4">Gegoten, nog niet in de kluis${tip('De emoji van de Emojigieterij. Opnemen zet de GIF onder zijn naam in de kluis; zonder Slack kent emoji.list hem dan meteen.')}</div>`
     +(kd.length?`<div class="egrid kluis">${kd.map(e=>tegel(e,`<button class="btn sm gold" data-do="kluisOpnemen" data-naam="${esc(e.naam)}">Opnemen</button>`)).join('')}</div>`:'<div class="muted">geen</div>');
 }
+// Fluisteringen (lib/fluister.js): alleen metadata. De eigenaar ziet ook wie anoniem fluisterde.
+function fluisterPaneel(f){const it=(f&&f.items)||[];
+  return`<div class="list">${it.map(x=>`<div class="li"><div class="grow"><b>${esc(x.van)}</b> → <b>${esc(x.aan)}</b> <small>${datum(x.tijd)} · ${fmtN(x.lengte)} tekens</small></div>${x.anoniem?'<b>🕶️ anoniem</b>':'<small>met naam</small>'}</div>`).join('')||'<div class="muted">nog geen fluisteringen</div>'}</div>`}
+function verversFluister(){return haalJson('/api/fluisteringen').then(function(f){if(!f)return;
+  zetAlsAnders($('#r-fluister'),fluisterPaneel(f));
+  const it=f.items||[],a=it.filter(x=>x.anoniem).length,h=$('#h-fluister');if(h)h.textContent=fmtN(it.length)+' recent'+(a?' · '+fmtN(a)+' anoniem':'')})}
 function verversKluis(){return haalJson('/api/emojikluis').then(function(k){if(!k)return;
   zetAlsAnders($('#r-kluis'),kluisPaneel(k));
   const h=$('#h-kluis');if(h)h.textContent=fmtN((k.emoji||[]).length)+' emoji'+((k.kandidaten||[]).length?' · '+fmtN(k.kandidaten.length)+' op te nemen':'')})}

@@ -229,6 +229,19 @@ const { magAanmelden } = require('./lib/toegang.js');
 const loadDaglimieten = () => readJSON('daglimieten.json', {});
 const saveDaglimieten = (d) => writeJSON('daglimieten.json', d);
 registreerFeature({ naam: 'daglimieten', state: ['daglimieten.json'] });
+// Fluisteren via de Kroket God (De Tempel 3 §F2): het pure deel. De tak in voerKroketCommandoUit, voerFluisterUit
+// en de dashboardroute /api/fluisteringen staan hieronder.
+const fluister = require('./lib/fluister.js');
+const loadFluisteringen = () => readJSON(fluister.BESTAND, { items: [] });
+const saveFluisteringen = (d) => writeJSON(fluister.BESTAND, d);
+registreerFeature({
+  naam: 'fluisteren',
+  state: [fluister.BESTAND],
+  help: [
+    { gebruik: '/kroketgod fluister [naam] [tekst]', verwacht: `de Kroket God fluistert uw woorden letterlijk door, alleen voor die volgeling (hoogstens ${fluister.MAX_TEKENS} tekens, ${fluister.PER_DAG}×/dag)` },
+    { gebruik: '/kroketgod fluister anoniem [naam] [tekst]', verwacht: `hetzelfde, zonder uw naam (${fluister.KOSTEN_ANONIEM} kroketpunt, 1×/dag)` },
+  ],
+});
 registreerFeature({ naam: 'puntenhistorie', state: ['puntenhistorie.json'] });
 const puntenhistorie = require('./lib/puntenhistorie.js');
 registreerFeature({ naam: 'beeldbudget', state: ['beeldbudget.json'] });
@@ -670,6 +683,8 @@ const app = maakApp({
     dashboardJsonRoute('POST', '/api/stand/vastleggen', (b) => overstap.legVast(b)),
     // De kaart Emojikluis (spec §4). Body: { naam, data (base64), type } of { naam } (een gegoten emoji opnemen).
     dashboardJsonRoute('GET', '/api/emojikluis', () => [200, emojiKluisOverzicht()]),
+    // Het paneel Fluisteringen (spelers): de laatste 50, met wie anoniem fluisterde. Alleen metadata, nooit tekst.
+    dashboardJsonRoute('GET', '/api/fluisteringen', () => [200, { items: fluister.overzicht(loadFluisteringen().items, loadMembers()) }]),
     dashboardJsonRoute('POST', '/api/emojikluis', (b) => voegEmojiToe(b), { max: 256 * 1024 }), // base64 van 128 KB, plus de rest
     dashboardJsonRoute('POST', '/api/emojikluis/opnemen', (b) => neemEmojiOp(b)),
     {
@@ -6653,6 +6668,52 @@ function buildIntakeModal(triggerId) {
   };
 }
 
+// ── Fluisteren via de Kroket God (De Tempel 3 §F2, lib/fluister.js) ─────────────
+// `/kroketgod fluister [anoniem] @lid tekst`: de tekst gaat woordelijk (ontsmet) naar één lid, als ephemeral in het
+// kanaal. Rechtstreeks client.chat.postEphemeral via de limiter, zoals rkFluister: niet via postEphemeral(), want
+// schoonOutput vervangt voornamen en haalt tokens weg. Geen LLM, geen logGebeurtenis (archief, kroniek, /api/stats),
+// geen auditlog: alleen metadata in fluisteringen.json, voor het dashboard van de eigenaar.
+// De kopie in het postvak van wie de app heeft, maakt de spiegel (lib/spiegel.js; in stand app de eigen client); op
+// die kopie stuurt koppelPersoonlijk (lib/apppush.js) de push: 'persoonlijk', met de neutrale tekst, naar het
+// postvak. Een eigen stuurPush erbij zou een tweede melding geven (twee van de drie per dag) met dezelfde neutrale
+// tekst, want 'persoonlijk' negeert de tekst. Een eigen pushsoort (F3) komt op de plek die hieronder "Push" heet.
+
+async function voerFluisterUit({ command, respond, client, kanaal }) {
+  const zeg = (text) => respond({ text, response_type: 'ephemeral' });
+  const van = command.user_id;
+  const members = loadMembers();
+  const p = fluister.leesFluister(command.text, { leden: members, afzender: van, botId: BOT_USER_ID });
+  const naamVan = (id) => members[id]?.bijnaam || 'een volgeling';
+  if (!p.ok) {
+    await zeg(fluister.weigering(p.reden, { naam: p.aan ? naamVan(p.aan) : undefined, lengte: p.lengte }));
+    return;
+  }
+  const dag = dagSleutel();
+  const limieten = loadDaglimieten();
+  const nee = fluister.limietWeigering(limieten, van, dag, p.anoniem);
+  if (nee) { await zeg(fluister.weigering(nee)); return; }
+  if (p.anoniem && (loadScores()[van] || 0) < fluister.KOSTEN_ANONIEM) { await zeg(fluister.weigering('saldo')); return; }
+  // Eerst de plek en het punt, zonder await sinds de toetsen: twee tikken tegelijk komen samen niet over de grens.
+  // Mislukt de bezorging, dan gaat beide terug.
+  saveDaglimieten(fluister.boekFluistering(limieten, van, dag, p.anoniem));
+  if (p.anoniem) pasScoreAan(van, -fluister.KOSTEN_ANONIEM);
+  const tekst = fluister.zinVoorOntvanger({ anoniem: p.anoniem, van: naamVan(van), tekst: p.tekst });
+  try {
+    await slackLimiter.schedule(() => client.chat.postEphemeral({ channel: kanaal, user: p.aan, text: tekst }));
+  } catch (err) {
+    // Geen namen in de log: bij anoniem zou de afzender er anders in staan.
+    console.warn('⚠️ Een fluistering kon niet bezorgd worden:', err?.data?.error || err?.message || err);
+    saveDaglimieten(fluister.boekFluisteringTerug(loadDaglimieten(), van, dag, p.anoniem));
+    if (p.anoniem) pasScoreAan(van, fluister.KOSTEN_ANONIEM);
+    await zeg(fluister.weigering('mislukt', { naam: naamVan(p.aan), anoniem: p.anoniem }));
+    return;
+  }
+  const nu = Date.now();
+  saveFluisteringen({ items: fluister.bewaar(loadFluisteringen().items, fluister.nieuw({ van, aan: p.aan, anoniem: p.anoniem, tekst: p.tekst, nu }), nu) });
+  // Push: volgt vanzelf op de postvakkopie (zie boven). F3: een eigen pushsoort hier, en dan de postvakpush overslaan.
+  await zeg(fluister.bevestiging({ naam: naamVan(p.aan), anoniem: p.anoniem, heeftApp: appSessies.heeftApp(p.aan) }));
+}
+
 // ── Slash command ──────────────────────────────────────────────────────────────
 
 app.command('/kroketgod', async ({ command, ack, respond, client }) => {
@@ -6746,8 +6807,13 @@ async function voerKroketCommandoUit({ command, respond, client }) {
     const commandoWoord = input.toLowerCase().split(/\s+/)[0] || '(leeg)';
     if (['(leeg)', 'help'].includes(commandoWoord) || bekendeCommandoWoorden(command.user_id).has(commandoWoord)) bumpStatHistorieCommando(commandoWoord);
 
+    // Fluisteren (lib/fluister.js) is geen prompt: de tekst gaat woordelijk naar één lid en nooit naar de LLM. De
+    // injectietoets hieronder zou hem weigeren én de eerste 100 tekens als belediging loggen (weekgebeurtenissen,
+    // archief): daarom overslaan. De tak zelf staat na de DM-, kanaal-, weekend- en verbanningstoets.
+    const isFluister = /^fluister(?:\s|$)/i.test(String(command.text || '').trim());
+
     // Prompt-injectie detectie — vrije tekst in slash commands gaat ook de LLM-prompt in
-    if (input && isPromptInjectie(input)) {
+    if (input && !isFluister && isPromptInjectie(input)) {
       console.warn(`🚨 Prompt-injectie via slash command: "${input.substring(0, 80)}"`);
       logGebeurtenis('belediging', command.user_id, `prompt-injectie poging via slash command`, input.substring(0, 100));
       await respond({ text: schoonOutput(willekeurigeInjectieAfwijzing()), response_type: 'ephemeral' });
@@ -6983,6 +7049,14 @@ async function voerKroketCommandoUit({ command, respond, client }) {
       return;
     }
 
+    // ── Fluisteren via de Kroket God: vóór de ontvangstbevestiging hieronder (die zou de tekst herhalen) en met de
+    //    ruwe command.text (vervangNamen in `input` verbouwt hem). Bezorgd in het hoofdkanaal, ook vanuit de Home of
+    //    de app; vanuit een testkanaal blijft het daar.
+    if (isFluister) {
+      await voerFluisterUit({ command, respond, client, kanaal: isTestKanaalCmd ? command.channel_id : KANAAL() });
+      return;
+    }
+
     // ── Gasten uitnodigen. Vóór de ontvangstbevestiging hieronder: een trigger_id is maar drie
     //    seconden geldig, en het venster moet open zijn voordat die verloopt.
     if (/^(invite|uitnodigen)( bekend| bestaand)?$/i.test(input)) {
@@ -7091,7 +7165,7 @@ async function voerKroketCommandoUit({ command, respond, client }) {
 
     // ── Ephemeral bevestiging: alleen voor commando's die even duren (niet voor directe data-opvragen)
     const STILLE_COMMANDO_S = ['ranglijst', 'dossier', 'status', 'help', 'prompts', 'kroketprompts',
-      'vetgeschrift', 'kerfstok', 'wrok', 'kerven',
+      'vetgeschrift', 'kerfstok', 'wrok', 'kerven', 'fluister',
       'bladzijde', 'bladzijden', 'bladzijdes'];
     const isStilCommando = STILLE_COMMANDO_S.some(c => eersteWoord === c);
     if (input && !isDM && !isStilCommando) {

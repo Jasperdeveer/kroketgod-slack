@@ -119,8 +119,9 @@ module.exports = async function harnas(test, { opstartMs = 2500, stand = 'slack'
   // De globale middleware van index.js (app.use), in volgorde. Alleen viaBolt (hieronder) draait hem; de andere helpers
   // roepen de handlers rechtstreeks aan, zoals altijd.
   const middleware = [];
+  const routes = []; // de customRoutes van new App (het dashboard, /health): alleen in stand 'slack', zie route()
   class App {
-    constructor() { this.client = nepClient; }
+    constructor(opties = {}) { this.client = nepClient; routes.push(...(opties.customRoutes || [])); }
     action(id, fn) { handlers.action.push([id, fn]); }
     command(naam, fn) { handlers.command[naam] = fn; }
     event(naam, fn) { (handlers.event[naam] ||= []).push(fn); }
@@ -229,6 +230,24 @@ module.exports = async function harnas(test, { opstartMs = 2500, stand = 'slack'
     return door ? args.event : null;
   }
 
+  // Stand 'slack': een customRoute van index.js (dashboard) zonder poort. Geeft { status, data } (data: de JSON, anders de
+  // tekst). Headers in kleine letters, zoals Node ze geeft; body (een object) gaat als JSON mee.
+  async function route(methode, pad, { headers = {}, body } = {}) {
+    const r = routes.find((x) => x.path === pad && [].concat(x.method).includes(methode));
+    if (!r) throw new Error(`geen route ${methode} ${pad}`);
+    const { Readable } = require('stream');
+    const req = Object.assign(Readable.from(body === undefined ? [] : [Buffer.from(JSON.stringify(body))]), {
+      method: methode, url: pad, headers: Object.fromEntries(Object.entries(headers).map(([k, v]) => [k.toLowerCase(), v])),
+    });
+    let status = 200;
+    let uit = '';
+    const res = { writeHead(st) { status = st; return this; }, setHeader() {}, end(d) { if (d != null) uit += d; } };
+    await r.handler(req, res);
+    let data = uit;
+    try { data = JSON.parse(uit); } catch (_) { /* geen JSON */ }
+    return { status, data };
+  }
+
   // ── Alleen in stand 'app' ──
   // Een lid plaatst een bericht in de app: het komt in de opslag (bron 'app') en de bot krijgt `message`, plus
   // `app_mention` als de bot genoemd wordt, tegelijk, zoals Slack ze stuurt. Wacht tot de handlers klaar zijn; geeft de ts.
@@ -258,7 +277,7 @@ module.exports = async function harnas(test, { opstartMs = 2500, stand = 'slack'
 
   try {
     await test({ klik, verstuur, commando, antwoorden, lees, schrijf, posts, updates, ephemeral, views, reactiesGezet, uploads, ok, wacht, client, index, state, uitmap, r2, handlers, schakel, gebeurtenis,
-      viaBolt, stand, opslag, botUserId, lidZegt, botBerichten });
+      viaBolt, stand, opslag, botUserId, lidZegt, botBerichten, route });
   } catch (err) { console.error('FOUT', err); process.exit(1); }
   if (open) return; // het proces blijft draaien (appmodus-proef); stoppen met Ctrl-C of kill
   if (controles === 0) { console.error('✖ De test deed geen enkele controle (h.ok).'); process.exitCode = 1; }
