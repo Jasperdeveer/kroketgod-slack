@@ -177,6 +177,7 @@ const { loadInstellingen, instelling, saveInstellingen, dashboardPatchFout } = r
 const { maakRegister } = require('./lib/appregister.js');
 const { startAppServer, USER_SCOPE: APP_USER_SCOPE, leesBody: leesBegrensd, maakEmojiKaart } = require('./lib/appserver.js');
 const { bouwStand } = require('./lib/appstand.js');
+const { bouwOpenstaand, volgendMoment, plusDagen, MOMENT: OPEN_MOMENT } = require('./lib/appopenstaand.js');
 const { vangtOp } = require('./lib/appclient.js');
 const { maakSchermen } = require('./lib/appschermen.js');
 const appPostvak = require('./lib/apppostvak.js');
@@ -20490,7 +20491,8 @@ function opdrachtRegelsCompact(userId) {
 function claimItem(c, members, nu) {
   const urenOver = Math.max(1, Math.round((CLAIM_GELDIG_MS - (nu - c.ts)) / 3_600_000));
   const knop = (tekst, action_id, extra = {}) => ({ type: 'button', text: { type: 'plain_text', text: tekst, emoji: true }, action_id, ...extra });
-  return { tekst: `📖 *${members[c.dader]?.bijnaam || 'een volgeling'}* deed u iets aan (${CLAIM_AANLEIDING[c.soort] || c.soort}). Nog ${urenOver} uur om te kiezen.`, knoppen: [
+  const kort = `*${members[c.dader]?.bijnaam || 'een volgeling'}* deed u iets aan (${CLAIM_AANLEIDING[c.soort] || c.soort}). Nog ${urenOver} uur om te kiezen.`;
+  return { tekst: `📖 ${kort}`, sleutel: `claim:${c.dader}:${c.ts}`, soort: 'deadline', titel: 'Vergeven of vergelden', kort, tot: c.ts + CLAIM_GELDIG_MS, knoppen: [
     knop('🕊️ Vergeven', `claim_vergeven_${c.dader}`, { style: 'primary' }),
     knop('⚔️ Vergelden', `claim_vergelden_${c.dader}`),
     knop('🤷 Laten liggen', `claim_laten_${c.dader}`),
@@ -20500,6 +20502,9 @@ function claimItem(c, members, nu) {
 // UW BEURT in delen: de opdrachtregels, de infoblokregels, de actieknoppen (met een statusregel per
 // action_id, voor de kaarten van Home 2.0) en de acties met een deadline als { tekst, knoppen, accessory }.
 // De klassieke Home (uwBeurtBlokken) en Home 2.0 tonen dezelfde delen, dus nooit een verschillende regel.
+// Elke deadline draagt ook zijn delen voor Wat openstaat in De Tempel (lib/appopenstaand.js): een stabiele `sleutel`,
+// `soort`, `titel` (platte tekst), `kort` (de zin na de titel) en `tot` (ms, het echte einde). De tekst van de Home is
+// letterlijk wat hij was: het teken en de titel, dan `kort`.
 function uwBeurtDelen(userId, nu = Date.now()) {
   const members = loadMembers();
   const eigenScore = loadScores()[userId] || 0;
@@ -20572,13 +20577,17 @@ function uwBeurtDelen(userId, nu = Date.now()) {
   const s = regieStaat();
   const v = s.verrassing;
   if (v?.id === 'hete_kroket' && v.data?.houder === userId && nu < v.data.deadline) {
-    items.push({ tekst: `🔥 *Hete Kroket:* u houdt hem vast. Geef hem door vóór ${hhmmAms(v.data.deadline)}, anders ontploft hij.`, accessory: true,
+    const kort = `u houdt hem vast. Geef hem door vóór ${hhmmAms(v.data.deadline)}, anders ontploft hij.`;
+    items.push({ tekst: `🔥 *Hete Kroket:* ${kort}`, accessory: true,
+      sleutel: `hete-kroket:${v.data.deadline}`, soort: 'deadline', titel: 'Hete Kroket', kort, tot: v.data.deadline,
       knoppen: [knop('Geef door', 'regie_hete_kroket', { style: 'danger', value: 'hete' })] });
   }
   if (s.zaak && nu < s.zaak.sluitTs && s.zaak.doel !== userId) {
     const eigen = s.zaak.stemmen?.[userId];
-    items.push({ tekst: `⚖️ *Licht tribunaal* over ${naam(s.zaak.doel)} (${s.zaak.grond === 'ketterij' ? 'ketterij' : 'twee gele kaarten in dertig dagen'}), stem vóór ${hhmmAms(s.zaak.sluitTs)}.` +
-      `${eigen ? ` U stemde *${eigen === 'vrij' ? 'vrijspraak' : eigen}*, wijzigen kan.` : ''}`, knoppen: [
+    const kort = `over ${naam(s.zaak.doel)} (${s.zaak.grond === 'ketterij' ? 'ketterij' : 'twee gele kaarten in dertig dagen'}), stem vóór ${hhmmAms(s.zaak.sluitTs)}.` +
+      `${eigen ? ` U stemde *${eigen === 'vrij' ? 'vrijspraak' : eigen}*, wijzigen kan.` : ''}`;
+    items.push({ tekst: `⚖️ *Licht tribunaal* ${kort}`,
+      sleutel: `licht-tribunaal:${s.zaak.id}`, soort: 'stemming', titel: 'Licht tribunaal', kort, tot: s.zaak.sluitTs, knoppen: [
       knop('Boete', 'regie_zaak_boete', { value: s.zaak.id, style: 'danger' }),
       knop('Schandtitel', 'regie_zaak_titel', { value: s.zaak.id }),
       knop('Vrijspraak', 'regie_zaak_vrij', { value: s.zaak.id, style: 'primary' }),
@@ -20587,41 +20596,59 @@ function uwBeurtDelen(userId, nu = Date.now()) {
   const tribunaal = readJSON('tribunaal.json', null);
   if (tribunaal && tribunaal.fase === 'stemming' && tribunaal.doelwitId !== userId) {
     const eigenStem = tribunaal.stemmen?.[userId];
-    items.push({ tekst: `⚖️ *Tribunaal der Vergetelheid:* beschuldigde ${naam(tribunaal.doelwitId)}. ` +
-      `${eigenStem ? `U stemde *${eigenStem}* (wijzigbaar, en geheim).` : 'U heeft nog niet gestemd.'}`, knoppen: [
+    const kort = `beschuldigde ${naam(tribunaal.doelwitId)}. ` +
+      `${eigenStem ? `U stemde *${eigenStem}* (wijzigbaar, en geheim).` : 'U heeft nog niet gestemd.'}`;
+    items.push({ tekst: `⚖️ *Tribunaal der Vergetelheid:* ${kort}`,
+      sleutel: `tribunaal:${tribunaal.gestart ?? tribunaal.doelwitId}`, soort: 'stemming', titel: 'Tribunaal der Vergetelheid', kort, tot: tribunaal.sluitTs, knoppen: [
       knop('⚖️ Vóór verwijdering', 'tribunaal_voor', { style: 'danger' }),
       knop('🛡️ Tegen', 'tribunaal_tegen', { style: 'primary' }),
     ] });
   }
   if (tribunaal && tribunaal.fase !== 'afgerond' && tribunaal.doelwitId === userId) {
-    items.push({ tekst: `⚖️ *Er loopt een tribunaal tegen u.* ${tribunaal.dossier?.dagenStil ?? 'Veel'} dagen stilte. Eén bericht in het kanaal blaast het onmiddellijk af, ook nu nog.`, knoppen: [] });
+    const kort = `${tribunaal.dossier?.dagenStil ?? 'Veel'} dagen stilte. Eén bericht in het kanaal blaast het onmiddellijk af, ook nu nog.`;
+    // Tot de stemming opent (waarschuwing) of tot hij sluit: zolang kan één bericht het nog afblazen.
+    items.push({ tekst: `⚖️ *Er loopt een tribunaal tegen u.* ${kort}`, knoppen: [],
+      sleutel: `tribunaal-tegen-u:${tribunaal.gestart ?? tribunaal.fase}`, soort: 'deadline', titel: 'Er loopt een tribunaal tegen u', kort,
+      tot: tribunaal.fase === 'stemming' ? tribunaal.sluitTs : tribunaal.stemmingTs });
   }
   const poll = loadGeleKaartPoll();
   if (poll?.actief && poll.doelwitId !== userId) {
     // De stemming loopt met emoji-reacties op het bericht in het kanaal: er zijn geen knoppen.
-    items.push({ tekst: `🟨 *Gele-kaartstemming* over ${naam(poll.doelwitId)}, ${totTijd(poll.sluitTs)}. Stem met een reactie op het bericht in het kanaal.`, knoppen: [] });
+    const kort = `over ${naam(poll.doelwitId)}, ${totTijd(poll.sluitTs)}. Stem met een reactie op het bericht in het kanaal.`;
+    items.push({ tekst: `🟨 *Gele-kaartstemming* ${kort}`, knoppen: [],
+      sleutel: `gele-kaart:${poll.gestart ?? poll.sluitTs}`, soort: 'stemming', titel: 'Gele-kaartstemming', kort, tot: poll.sluitTs });
   }
   for (const c of openClaimsVan(loadClaims(), userId, nu)) items.push(claimItem(c, members, nu));
   const vertrekkers = gastenVandaag().filter((g) => g.afscheid).slice(0, 4);
   if (vertrekkers.length) {
-    items.push({ tekst: `🚪 *Een gast neemt afscheid:* ${vertrekkers.map((g) => ontsnapMrkdwn(g.naam)).join(' · ')}. Houd hem een werkdag langer vast.`,
+    const kort = `${vertrekkers.map((g) => ontsnapMrkdwn(g.naam)).join(' · ')}. Houd hem een werkdag langer vast.`;
+    const vertrek = vertrekkers.map((g) => g.vertrekOp).filter(Number.isFinite);
+    items.push({ tekst: `🚪 *Een gast neemt afscheid:* ${kort}`,
+      sleutel: `gast-afscheid:${dagSleutel(new Date(nu))}`, soort: 'deadline', titel: 'Een gast neemt afscheid', kort, tot: vertrek.length ? Math.min(...vertrek) : null,
       knoppen: vertrekkers.map((g, i) => knop(`🔒 Houd ${g.naam} vast (${GAST_KOSTEN_VASTHOUDEN} pt)`, `gast_vasthouden_${i}`, { value: g.id })) });
   }
   const veilingNu = readJSON('veiling.json', {});
   if (veilingNu.status === 'open' && veilingNu.weekStart === week && (!veilingNu.sluitTs || nu < veilingNu.sluitTs)) {
     const hoogste = [...(veilingNu.biedingen || [])].sort((a, b) => b.bod - a.bod)[0];
-    items.push({ tekst: `🔨 *Grote Veiling:* *${veilingNu.artefact?.naam || 'artefact'}* — ` +
-      (hoogste ? `hoogste bod *${hoogste.bod}* door ${naam(hoogste.userId)}${hoogste.userId === userId ? ' (u!)' : ''}` : 'nog geen biedingen'),
-    knoppen: [knop('💰 Bied +1', 'veiling_bied_1', { style: 'primary' }), knop('💎 Bied +3', 'veiling_bied_3')] });
+    const kort = `*${veilingNu.artefact?.naam || 'artefact'}* — ` +
+      (hoogste ? `hoogste bod *${hoogste.bod}* door ${naam(hoogste.userId)}${hoogste.userId === userId ? ' (u!)' : ''}` : 'nog geen biedingen');
+    items.push({ tekst: `🔨 *Grote Veiling:* ${kort}`,
+      // Geen sluitTs (een oude veiling): de hamer van de cron, vrijdag 14:45.
+      sleutel: `veiling:${veilingNu.weekStart}`, soort: 'deadline', titel: 'Grote Veiling', kort, tot: veilingNu.sluitTs || volgendMoment(OPEN_MOMENT.veiling, nu),
+      knoppen: [knop('💰 Bied +1', 'veiling_bied_1', { style: 'primary' }), knop('💎 Bied +3', 'veiling_bied_3')] });
   }
   const uitdaging = s.effecten.find((e) => e.soort === 'uitdaging' && e.tot > nu && !e.data?.gebruikt && e.data?.koploper === userId);
   if (uitdaging) {
-    items.push({ tekst: `🔱 *Uitdaging:* daag ${naam(uitdaging.data.hekkensluiter)} uit voor een duel, ${totTijd(uitdaging.tot)}.`, accessory: true,
+    const kort = `daag ${naam(uitdaging.data.hekkensluiter)} uit voor een duel, ${totTijd(uitdaging.tot)}.`;
+    items.push({ tekst: `🔱 *Uitdaging:* ${kort}`, accessory: true,
+      sleutel: `uitdaging:${uitdaging.id}`, soort: 'deadline', titel: 'Uitdaging', kort, tot: uitdaging.tot,
       knoppen: [knop('Daag de hekkensluiter uit', 'regie_uitdaging', { style: 'primary', value: uitdaging.id })] });
   }
   const gunst = s.effecten.find((e) => e.soort === 'gunst' && e.tot > nu && !e.data?.gebruikt && e.data?.doel === userId);
   if (gunst) {
-    items.push({ tekst: `🔱 *Een gunst van de Kroket God:* eis hem op ${totTijd(gunst.tot)}.`, accessory: true,
+    const kort = `eis hem op ${totTijd(gunst.tot)}.`;
+    items.push({ tekst: `🔱 *Een gunst van de Kroket God:* ${kort}`, accessory: true,
+      sleutel: `gunst:${gunst.id}`, soort: 'deadline', titel: 'Een gunst van de Kroket God', kort, tot: gunst.tot,
       knoppen: [knop('Eis de gunst op', 'regie_gunst', { style: 'primary', value: gunst.id })] });
   }
   return { opdrachten: opdrachtRegelsCompact(userId), info, acties, status, deadlines: items };
@@ -20688,12 +20715,13 @@ function weekvijandBlokken(userId, verbannen) {
 // regel als in de Home. Geheime rollen (de Verborgen Hand, de verrader) staan er nooit in, ook niet voor het lid zelf:
 // hun kaarten komen alleen uit de eigen Home. Een veld dat nergens uit volgt, blijft weg.
 function appStand(userId) {
+  const nu = Date.now();
   const members = loadMembers();
   const verbannen = isVerbannen(userId);
   // Zoals de Home: een verbannen lid (Home 2.0) en een niet-lid (de klassieke Home) hebben geen beurt.
   const speelt = !!members[userId] && !verbannen;
   const knop = (k) => ({ action_id: k.action_id, tekst: k.text?.text ?? '', ...(k.value !== undefined && { value: k.value }) });
-  const d = speelt ? uwBeurtDelen(userId) : { info: [], acties: [], status: {}, deadlines: [] };
+  const d = speelt ? uwBeurtDelen(userId, nu) : { info: [], acties: [], status: {}, deadlines: [] };
   const overzicht = speelt ? opdrachtOverzicht(userId) : { dag: [], week: [] };
   // De noot zoals opdrachtRegelsCompact hem achter de regel zet.
   const opdracht = ({ o, klaar, nu }) => ({ tekst: opdrachtTekst(o), nu, doel: o.doel, beloning: o.beloning, klaar,
@@ -20706,9 +20734,34 @@ function appStand(userId) {
   // De weekvijand: de getallen die weekvijandDelen als tekst toont, uit dezelfde bron en met dezelfde regels.
   const w = weekvijandDelen(userId, verbannen);
   const raid = readJSON('bamischijf.json', {});
-  const vandaagKey = new Intl.DateTimeFormat('nl-NL', { timeZone: 'Europe/Amsterdam' }).format(new Date());
+  const vandaagKey = new Intl.DateTimeFormat('nl-NL', { timeZone: 'Europe/Amsterdam' }).format(new Date(nu));
   const strijder = raid.strijders?.[userId];
   const gave = gaveVan(raid.vijand?.key);
+  const vijandNaam = raid.vijand?.naam || 'De Bamischijf der Duisternis';
+  const aanvallenOver = Math.max(0, aanvalsLimiet(raid, vandaagKey) - aanvallenGedaan(strijder, vandaagKey));
+
+  // Hoe u ervoor staat (Tempel 3, F4): de dagstand van gisteren (puntenhistorie, 23:55) voor de beweging. Op maandag
+  // begon de week op nul: dan geen beweging, net als zonder dagstand.
+  const vandaagDag = dagSleutel(new Date(nu));
+  const gisteren = amsDelen(nu).weekdag === 1 ? null : readJSON('puntenhistorie.json', {}).dagen?.[plusDagen(vandaagDag, -1)] || null;
+
+  // Wat openstaat (Tempel 3, F4): de ruwe feiten voor lib/appopenstaand.js. Alleen wat dit lid zelf aangaat en openbaar
+  // is: nooit de Verborgen Hand, de verrader of zijn sabotage, de vloek of een verrassing (zie de kop van die module).
+  // Een actie alleen als de Home de knop nu echt toont (de app stuurt hem als Home-actie).
+  const rk = rkStaat();
+  const gok = loadGokpauze()[userId];
+  const lot = loterijStand(loadLoterij(), userId, vandaagDag);
+  const openstaand = bouwOpenstaand({
+    speelt,
+    deadlines: d.deadlines.map((x) => ({ sleutel: x.sleutel, soort: x.soort, titel: x.titel, kort: x.kort, tot: x.tot, knoppen: x.knoppen.map(knop) })),
+    vijand: speelt && w ? { naam: vijandNaam, hp: Math.max(0, raid.hp), maxHp: raid.maxHp, aanvallenOver, deadlineTs: raid.deadlineTs,
+      laatsteBeurt: raid.laatsteBeurt, aanvalKnop: w.knoppen.some((k) => k.action_id === 'bamischijf_aanval') } : null,
+    loterij: speelt ? { mijnLoten: lot.mijnLoten, pot: lot.pot,
+      kanKopen: !lot.vandaagGekocht && !opGokpauze(userId) && (loadScores()[userId] || 0) >= LOT_PRIJS && d.acties.some((k) => k.action_id === 'open_casino') } : null,
+    zakgeld: speelt && !isAfwezig(userId) ? { bedrag: ZAKGELD } : null,
+    stembord: speelt && rkLoopt(rk) && rk.ronde.stembord ? { maandag: rk.ronde.maandag, gestemd: !!rk.ronde.stemmen?.[userId] } : null,
+    gokpauze: speelt && gok?.gemeld && opRustdag(gok, vandaagDag) ? { tot: rustEinde(gok) } : null,
+  }, nu);
 
   // VANDAAG: de regels uit vandaagBlokken, los, zonder de kop (die laat Home 2.0 ook weg) en zonder het citaatteken.
   const vandaag = vandaagBlokken(userId)
@@ -20752,17 +20805,19 @@ function appStand(userId) {
     beurt: {
       acties: d.acties.map((k) => ({ ...knop(k), status: d.status[k.action_id] ?? '' })),
       status: d.info,
-      deadlines: d.deadlines.map((x) => ({ tekst: x.tekst, knoppen: x.knoppen.map(knop) })),
+      deadlines: d.deadlines.map((x) => ({ tekst: x.tekst, knoppen: x.knoppen.map(knop), sleutel: x.sleutel })),
     },
+    gisteren,
+    openstaand,
     vijand: w ? {
-      naam: raid.vijand?.naam || 'De Bamischijf der Duisternis',
+      naam: vijandNaam,
       emoji: raid.vijand?.emoji || '🐉',
       beeld: homeBeelden().weekvijand || null,
       hp: Math.max(0, raid.hp),
       maxHp: raid.maxHp,
       schade: strijder?.schade || 0,
       strijders: Object.keys(raid.strijders || {}).length,
-      aanvallenOver: Math.max(0, aanvalsLimiet(raid, vandaagKey) - aanvallenGedaan(strijder, vandaagKey)),
+      aanvallenOver,
       knoppen: w.knoppen.map(knop),
       regels: w.extra,
       razend: isRazend(raid, gave), // dezelfde toets als de statsregel van weekvijandDelen
