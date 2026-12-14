@@ -1,0 +1,215 @@
+// De Tempel 2.0, De uitslag (spec §10): na elke actie komt het antwoord van de bot groot in beeld, in een vel.
+// - de melding-effecten staan in een kaart "De Kroket God";
+// - wat de bot tijdens de actie in het kanaal zette (het duel komt alleen daar), komt uit de live stroom van Het
+//   Kanaal binnen: kanaal.js stuurt 'tempel:kanaal-berichten' met wat het net samenvoegde. Geen eigen fetch;
+// - de toon (feest, somber, neutraal) volgt uit de punten vóór en na, nooit uit de tekst;
+// - open- en push-effecten gaan gewoon naar Tempel.pasToe (het venster van de bot opent zoals altijd).
+// Het pure deel (toon, kanaalVanActie, uitslagKaarten, splits) draait ook in Node (lib/appuitslag.test.js).
+// Tijden: een Slack-ts is "seconden.microseconden"; vanaf en tot zijn milliseconden (Date.now()).
+(function (root, fabriek) {
+  'use strict';
+  const api = fabriek(root);
+  if (typeof module === 'object' && module.exports) module.exports = api;
+  else root.Uitslag = api;
+}(typeof self !== 'undefined' ? self : this, function (root) {
+  'use strict';
+
+  const TS = /^\d{10}\.\d{6}$/;
+  const LUISTER_MS = 6000;
+  const getal = (n) => typeof n === 'number' && Number.isFinite(n);
+
+  // Punten vóór en na. Is er één onbekend: neutraal, zonder verschil.
+  function toon(vorige, nieuwe) {
+    if (!getal(vorige) || !getal(nieuwe)) return { soort: 'neutraal', verschil: 0 };
+    const verschil = nieuwe - vorige;
+    return { soort: verschil > 0 ? 'feest' : verschil < 0 ? 'somber' : 'neutraal', verschil };
+  }
+
+  // Berichten van de bot (m.bot, gezet door kanaal.js) met een ts in [vanaf, tot] (ms), op tijd gesorteerd.
+  // Tombstones en weggehaalde berichten (weg) tellen niet. tot mag ontbreken.
+  function kanaalVanActie(berichten, { vanaf, tot } = {}) {
+    if (!Array.isArray(berichten)) return [];
+    return berichten
+      .filter((m) => {
+        if (!m || m.bot !== true || m.weg === true || m.subtype === 'tombstone' || !TS.test(String(m.ts))) return false;
+        const ms = Number(m.ts) * 1000;
+        return (!getal(vanaf) || ms >= vanaf) && (!getal(tot) || ms <= tot);
+      })
+      .sort((a, b) => Number(a.ts) - Number(b.ts));
+  }
+
+  // De melding-effecten als kaarten voor "De Kroket God".
+  function uitslagKaarten(effecten) {
+    const uit = [];
+    for (const e of Array.isArray(effecten) ? effecten : []) {
+      if (!e || e.soort !== 'melding') continue;
+      const blocks = Array.isArray(e.blocks) && e.blocks.length ? e.blocks : null;
+      if (!e.text && !blocks) continue;
+      uit.push({ text: e.text || '', blocks });
+    }
+    return uit;
+  }
+
+  // Wat de uitslag toont en wat naar Tempel.pasToe gaat (alles behalve de meldingen). Alleen open/push: geen uitslag.
+  // Helemaal geen effecten: wel, want de bot kan alleen in het kanaal gepost hebben.
+  function splits(effecten) {
+    const lijst = Array.isArray(effecten) ? effecten.filter(Boolean) : [];
+    const kaarten = uitslagKaarten(lijst);
+    const overig = lijst.filter((e) => e.soort !== 'melding');
+    const alleenVenster = lijst.length > 0 && lijst.every((e) => e.soort === 'open' || e.soort === 'push');
+    return { kaarten, overig, tonen: !alleenVenster };
+  }
+
+  const api = { toon, kanaalVanActie, uitslagKaarten, splits, LUISTER_MS };
+  if (typeof document === 'undefined') return api;
+
+  // ── DOM ──
+  const T = () => window.Tempel;
+  function maak(tag, klasse, tekst) {
+    const el = document.createElement(tag);
+    if (klasse) el.className = klasse;
+    if (tekst != null) el.textContent = tekst;
+    return el;
+  }
+
+  function punten(n) {
+    const abs = Math.abs(n);
+    return `${n > 0 ? '+' : '−'}${abs} ${abs === 1 ? 'kroketpunt' : 'kroketpunten'}`;
+  }
+
+  function kaartVan(k, c) {
+    const kaart = maak('section', 'uitslag-kaart kaart');
+    kaart.append(maak('b', 'uitslag-van', 'De Kroket God'));
+    const tekst = maak('div', 'uitslag-tekst kg-tekst');
+    // Beide uitvoeren zijn veilig: opmaak.js en de bloklaag escapen alles voordat er opmaak bij komt.
+    if (k.blocks) tekst.innerHTML = window.Tempellaag.tempelNaarHtml(k.blocks, { ...c, schermId: '', home: false });
+    else tekst.innerHTML = window.Opmaak.opmaak(k.text, { ...c, sier: true });
+    kaart.append(tekst);
+    return kaart;
+  }
+
+  function berichtVan(m, c) {
+    const kaart = maak('section', 'uitslag-kaart uitslag-kaart--kanaal kaart');
+    kaart.append(maak('b', 'uitslag-van', 'In het kanaal'));
+    const tekst = maak('div', 'uitslag-tekst kg-tekst');
+    const blocks = (Array.isArray(m.blocks) ? m.blocks : []).filter((b) => b && b.type !== 'rich_text');
+    if (m.text && !blocks.length) tekst.innerHTML = window.Opmaak.opmaak(m.text, { ...c, sier: true });
+    if (blocks.length) {
+      tekst.dataset.bron = 'bericht'; // de knoppen gaan via de actieroute, zoals in Het Kanaal
+      tekst.dataset.ts = m.ts;
+      tekst.innerHTML = window.Tempellaag.tempelNaarHtml(blocks, { ...c, schermId: '', home: false });
+    }
+    kaart.append(tekst);
+    return kaart;
+  }
+
+  function confetti(houder) {
+    houder.textContent = '';
+    for (let i = 0; i < 28; i += 1) {
+      const stuk = maak('i', `confetti-${i % 4}`);
+      stuk.style.left = `${Math.round(Math.random() * 96)}%`;
+      stuk.style.top = `${Math.round(Math.random() * 18)}%`;
+      stuk.style.setProperty('--draai', `${Math.round(Math.random() * 360)}deg`);
+      stuk.style.animationDelay = `${(Math.random() * 0.9).toFixed(2)}s`;
+      stuk.style.animationDuration = `${(2.2 + Math.random() * 1.4).toFixed(2)}s`;
+      houder.append(stuk);
+    }
+  }
+
+  // De toon in de DOM: klasse, kop, puntenregel en confetti.
+  function zetToon(d, t) {
+    d.wortel.classList.remove('uitslag--feest', 'uitslag--somber', 'uitslag--neutraal');
+    d.wortel.classList.add(`uitslag--${t.soort}`);
+    d.kop.textContent = t.soort === 'feest' ? 'Gewonnen!' : t.soort === 'somber' ? 'Verloren' : 'De uitslag';
+    d.winst.hidden = t.soort === 'neutraal';
+    d.winst.textContent = t.soort === 'neutraal' ? '' : punten(t.verschil);
+    if (t.soort === 'feest') confetti(d.confetti); else d.confetti.textContent = '';
+  }
+
+  // Uitslag.open({ effecten, vorigePunten, terugNaar, vanaf? })
+  //   effecten: de effecten die de server na de actie gaf.
+  //   vorigePunten: Tempel.stand.ik.punten vóór de actie (onbekend: neutraal).
+  //   terugNaar: 'Spelen' of { label: 'Spelen', op?: () => void }; de knop sluit en roept op() aan.
+  //   vanaf: ms waarop de actie werd verstuurd (standaard: nu min 5 s); bot-berichten in het kanaal vanaf dan
+  //          tot LUISTER_MS na het openen komen erbij.
+  // Geeft { el, sluit } terug, of null als er geen uitslag is (alleen open/push-effecten).
+  function open({ effecten, vorigePunten, terugNaar, vanaf } = {}) {
+    const s = splits(effecten);
+    const t = T();
+    if (!s.tonen) { t.pasToe(s.overig); return null; }
+
+    const start = Date.now();
+    const van = getal(vanaf) ? vanaf : start - 5000;
+    const label = typeof terugNaar === 'string' ? terugNaar : terugNaar && terugNaar.label;
+    const op = terugNaar && typeof terugNaar === 'object' ? terugNaar.op : null;
+
+    const wortel = maak('div', 'uitslag uitslag--neutraal');
+    wortel.setAttribute('aria-live', 'polite');
+    const d = {
+      wortel,
+      confetti: maak('div', 'uitslag-confetti'),
+      kop: maak('h3', 'uitslag-kop'),
+      winst: maak('p', 'uitslag-winst'),
+      kaarten: maak('div', 'uitslag-kaarten'),
+      kanaal: maak('div', 'uitslag-kanaal'),
+    };
+    d.confetti.setAttribute('aria-hidden', 'true');
+    d.kop.tabIndex = -1;
+    const terug = maak('button', 'knop knop--hoofd knop--breed uitslag-terug', label ? `Terug naar ${label}` : 'Terug');
+    terug.type = 'button';
+    wortel.append(d.confetti, d.kop, d.winst, d.kaarten, d.kanaal, terug);
+    const vel = t.toonVel({ titel: 'De uitslag', inhoud: wortel });
+    vel.el.classList.add('vel--uitslag');
+    zetToon(d, { soort: 'neutraal', verschil: 0 });
+
+    const c = t.ctx;
+    for (const k of s.kaarten) d.kaarten.append(kaartVan(k, c));
+
+    // De bot kan ook alleen in het kanaal gepost hebben: dan staat er na 6 seconden nog niets en zeggen we dat.
+    let aantalKanaal = 0;
+    const leeg = maak('p', 'uitslag-leeg', 'De Kroket God wacht op het kanaal…');
+    const werkLeegBij = (klaar) => {
+      const niets = !s.kaarten.length && !aantalKanaal;
+      if (niets && !klaar) { if (!leeg.isConnected) d.kanaal.before(leeg); } else leeg.remove();
+      if (niets && klaar) { leeg.textContent = 'De Kroket God heeft hier niets over te zeggen.'; d.kaarten.append(leeg); }
+    };
+    werkLeegBij(false);
+
+    const gezien = new Map(); // ts → bericht; een bewerking vervangt, zo staat het laatste woord er
+    const opBerichten = (ev) => {
+      for (const m of (ev.detail && ev.detail.berichten) || []) if (m && TS.test(String(m.ts))) gezien.set(m.ts, m);
+      const lijst = kanaalVanActie([...gezien.values()], { vanaf: van, tot: start + LUISTER_MS });
+      d.kanaal.textContent = '';
+      for (const m of lijst) d.kanaal.append(berichtVan(m, t.ctx));
+      aantalKanaal = lijst.length;
+      werkLeegBij(false);
+    };
+    document.addEventListener('tempel:kanaal-berichten', opBerichten);
+    const stop = setTimeout(() => {
+      document.removeEventListener('tempel:kanaal-berichten', opBerichten);
+      werkLeegBij(true);
+    }, LUISTER_MS);
+
+    const sluit = () => {
+      clearTimeout(stop);
+      document.removeEventListener('tempel:kanaal-berichten', opBerichten);
+      vel.sluit();
+    };
+    terug.addEventListener('click', () => { sluit(); if (typeof op === 'function') op(); });
+
+    // Eerst het vel, dan pas een venster van de bot erbovenop.
+    if (s.overig.length) t.pasToe(s.overig);
+
+    // De toon: de punten na de actie tegen die van ervoor.
+    Promise.resolve(t.laadStand()).catch(() => null).then(() => {
+      if (!vel.el.isConnected) return;
+      const na = t.stand && t.stand.ik && t.stand.ik.punten;
+      zetToon(d, toon(vorigePunten, na));
+    });
+
+    d.kop.focus({ preventScroll: true }); // schermlezers lezen de kop voor, de rest volgt via aria-live
+    return { el: vel.el, sluit };
+  }
+
+  return { ...api, open };
+}));

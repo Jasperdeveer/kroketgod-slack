@@ -498,6 +498,9 @@
     }
     ordenen(dom.lijst);
     if (draadOpen()) ordenen(draad.lijst, { streep: false });
+    // De uitslag (uitslag.js) leest hieruit wat de bot tijdens een actie in het kanaal zette; geen eigen fetch.
+    const samen = lijst.filter((m) => m && TS.test(m.ts) && m.weg !== true && !weg(m)).map((m) => ({ ...m, bot: isBot(m) }));
+    if (samen.length) document.dispatchEvent(new CustomEvent('tempel:kanaal-berichten', { detail: { berichten: samen } }));
     werkKopBij();
     teller();
     if (onder) naarOnder(); // meteen: een zachte scroll is nog bezig als de volgende lading komt

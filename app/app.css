@@ -1347,3 +1347,40 @@ span.reactie { cursor: default; }
   .inv-lid .inv-av, .inv-lidkaart, .inv-rond { transition: box-shadow .15s, background .15s; }
   .inv-kaarten { scroll-behavior: smooth; }
 }
+
+/* ── De uitslag (uitslag.js): het antwoord na een actie, groot in een vel ── */
+.vel--uitslag { min-height: 78vh; }
+.vel--uitslag .vel-inhoud { display: flex; flex: 1; flex-direction: column; }
+.uitslag { position: relative; display: flex; flex: 1; flex-direction: column; align-items: center; gap: 4px; padding: 28px 0 0; text-align: center; border-radius: 16px; }
+.uitslag > * { position: relative; width: 100%; }
+.uitslag--feest { background: radial-gradient(80% 45% at 50% 18%, rgba(245, 204, 112, .3), transparent 70%); }
+.uitslag--somber { background: radial-gradient(80% 45% at 50% 18%, rgba(239, 91, 67, .22), transparent 70%); }
+.uitslag-confetti { position: absolute !important; inset: 0; width: auto !important; overflow: hidden; pointer-events: none; }
+.uitslag-confetti i { position: absolute; width: 7px; height: 12px; border-radius: 2px; background: var(--goud-licht); opacity: .85; transform: rotate(var(--draai, 20deg)); }
+.uitslag-confetti .confetti-1 { background: var(--rood); }
+.uitslag-confetti .confetti-2 { background: var(--groen); }
+.uitslag-confetti .confetti-3 { background: var(--goud); }
+.uitslag-kop { margin: 0; font: 400 40px/1.1 var(--sier); color: var(--titel); text-shadow: 0 0 26px rgba(245, 204, 112, .5); }
+.uitslag-kop:focus { outline: none; }
+.uitslag--somber .uitslag-kop { color: var(--rood); text-shadow: 0 0 26px rgba(239, 91, 67, .4); }
+.uitslag--neutraal .uitslag-kop { font-size: 30px; }
+.uitslag-winst { margin: 0; font: 400 26px/1.2 var(--sier); }
+.uitslag--feest .uitslag-winst { color: var(--groen); text-shadow: 0 0 16px rgba(143, 209, 138, .45); }
+.uitslag--somber .uitslag-winst { color: var(--rood); }
+.uitslag-kaarten, .uitslag-kanaal { display: flex; flex-direction: column; gap: 10px; margin-top: 14px; }
+.uitslag-kanaal:empty { margin-top: 0; }
+.uitslag-kaart { padding: 12px 14px; text-align: left; font-size: 15px; color: var(--tekst); }
+.uitslag-van { display: block; margin-bottom: 4px; color: var(--goud); font-size: 11px; letter-spacing: 1px; text-transform: uppercase; }
+.uitslag-leeg { margin: 0; color: var(--dim); font-size: 14px; }
+.uitslag--somber .uitslag-kaart { border-color: rgba(239, 91, 67, .45); }
+.uitslag-terug { margin-top: 18px; min-height: 48px; }
+@media (prefers-reduced-motion: no-preference) {
+  .uitslag--feest .uitslag-confetti i { animation: confetti-val 3s ease-in both; }
+  .uitslag-kop, .uitslag-winst { animation: uitslag-in .45s var(--stuiter) both; }
+  @keyframes confetti-val {
+    from { transform: translateY(-30px) rotate(var(--draai, 20deg)); opacity: 0; }
+    15% { opacity: .9; }
+    to { transform: translateY(60vh) rotate(calc(var(--draai, 20deg) + 540deg)); opacity: 0; }
+  }
+  @keyframes uitslag-in { from { transform: scale(.7); opacity: 0; } to { transform: none; opacity: 1; } }
+}
