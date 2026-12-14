@@ -64,16 +64,19 @@ harnas(async (h) => {
   };
 
   // Welke knoppen de tabs zelf als tikbaar element tekenen, voor deze stand en Home: de aanroepen van de teken()-functies van de tabs
-  // in de browser. Spelen telt zonder zijn Overig-rij (data-sp-overig), want die is het vangnet dat deze test bewaakt.
+  // in de browser. Spelen telt zonder zijn Overig-rij (data-sp-overig), want die is het vangnet dat deze test bewaakt. Spelen en
+  // Het Rijk tellen met het scherm achter hun ingang Naslag (De Tempel 3, F6: naslagHtml, één tik verder in dezelfde tab).
   const tabKnoppen = (stand, blocks) => {
     const Vandaag = require('../../app/vandaag.js');
     const ctx = { namen: Object.fromEntries(Object.entries(h.lees('members.json')).map(([id, m]) => [id, m.bijnaam])), schermId: 'home', home: true };
     const blok = (bl) => (bl.length ? tempelNaarHtml(bl, ctx) : '');
     const d = Vandaag.homeDelen(blocks, stand);
-    const spelen = require('../../app/spelen.js').spelenHtml(stand, blocks, { alles: true }).replace(/<button[^>]*data-sp-overig[^>]*>/g, '<button>');
+    const Spelen = require('../../app/spelen.js');
+    const Rijk = require('../../app/rijk.js');
+    const spelen = Spelen.spelenHtml(stand, blocks, { alles: true }).replace(/<button[^>]*data-sp-overig[^>]*>/g, '<button>');
     const html = [
       Vandaag.vandaagHtml(stand, { ctx, wieExtra: d.wieExtra, voet: d.voet, meldingHtml: blok(d.melding), ookVandaagHtml: blok(d.ook) }),
-      spelen, require('../../app/rijk.js').rijkHtml(stand, blocks), require('../../app/ik-tab.js').ikHtml(stand, blocks),
+      spelen, Spelen.naslagHtml(stand, blocks), Rijk.rijkHtml(stand, blocks), Rijk.naslagHtml(stand, blocks), require('../../app/ik-tab.js').ikHtml(stand, blocks),
     ].join('');
     return [...new Set([...bedieningVanTabs(html), ...bedieningVanHtml(html)])].filter((k) => k.startsWith('knop:')).map((k) => k.split(':')[1]);
   };

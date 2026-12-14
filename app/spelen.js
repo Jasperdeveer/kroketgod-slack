@@ -1,17 +1,25 @@
 // De Tempel 2.0, Spelen (spec §5): de tab met de spellen. Bovenaan één uitgelichte kaart (op vrijdagmiddag de veiling,
-// anders het casino, anders het eerste gevecht), daaronder rasters met kaarten per sectie (Strijd, Geluk, Handel) in de
-// volgorde van ACTIES, en de rij Overig: elke functie van de bot zonder eigen scherm (het vangnet dat app en Slack gelijk
-// houdt, acties.js overig()). Elke kaart toont de statusregel van de bot, anders "klaar" of "—".
-// Daartussen "Naslag": de opties van de keuzelijst home_menu_spel als rijen (zoals in rijk.js); een tik opent het venster van de
-// bot in één tik (Actiescherm.stuurHomeKeuze). Een kaart met een definitie opent het actiescherm. Een Overig-kaart: een commando krijgt een scherm met één tekstvak
-// (gebruik en verwacht als hint) dat als /kroketgod <naam> <tekst> gaat (Actiescherm.openDef); een Home-knop gaat zoals
-// Slack hem stuurt (stuurHomeActie); een keuzelijst toont het blok uit de Home via de bloklaag.
+// anders het casino, anders het eerste gevecht), daaronder de groepskaarten en de rij Overig: elke functie van de bot
+// zonder eigen scherm (het vangnet dat app en Slack gelijk houdt, acties.js overig()).
+// De Tempel 3 (F6, "te veel spellen"): in plaats van een raster per sectie vijf groepskaarten (GROEPEN: Strijd, Geluk,
+// Handel, Samen, Oordeel). Een groepskaart heeft een titel, één regel stand (de eerste statusregel van de bot in de
+// groep, anders de vaste regel van de groep) en de spellen als modusknoppen (chips); een chip opent het actievel van
+// precies zijn definitie (Actiescherm.open, F5). De zelden gespeelde spellen (zondebok, alliantie, tribunaal) staan in
+// hun groep achter "meer" (een knop met aria-expanded): ze staan wel in de HTML, alleen verborgen tot de tik. Alleen
+// presentatie: de definities en hun naar() (acties.js) blijven gelijk, dus ook elk commando, elke Home-knop en elke
+// telActie-sleutel. Een spel-definitie die in geen groep staat, valt bij de groep van haar sectie (nooit weg).
+// Naslag: de opties van de keuzelijst home_menu_spel staan niet meer als rijen in de tab maar achter één ingang
+// "Naslag", die een scherm duwt (Tempel.duw) met die rijen; een tik op een rij opent het venster van de bot in één tik
+// (Actiescherm.stuurHomeKeuze). Een Overig-kaart: een commando krijgt een scherm met één tekstvak (gebruik en verwacht
+// als hint) dat als /kroketgod <naam> <tekst> gaat (Actiescherm.openDef); een Home-knop gaat zoals Slack hem stuurt
+// (stuurHomeActie); een keuzelijst toont het blok uit de Home via de bloklaag.
 // Geheime rollen (spec §2 punt 5, §9): de knoppen van de Verborgen Hand (verborgenhand_open) en de verrader (rk_sabotage_*)
 // staan alleen in "Ook vandaag" van de eigen Home. Spelen laat alles wat Ook vandaag toont uit Overig (getoondDoorVandaag),
 // altijd, ook als een aanroeper een eigen getoond meegeeft: Spelen is de tab die leden aan elkaar laten zien.
-// De Tempel 3 (F5): onder een kaart staat de uitkomst van vandaag (uitkomst.js regelHtml, per definitie; een Overig-kaart
-// per sleutel); een kaart met een uitkomst die niet meer in de beurt staat ("—"), heet "gedaan".
-// Het pure deel (uitgelicht, statusVan, overigKaart, spelenHtml) draait ook in Node (lib/appspelen.test.js).
+// De Tempel 3 (F5): op een chip staat de uitkomst van vandaag (uitkomst.js regelHtml, per definitie; een Overig-kaart
+// per sleutel); een chip met een uitkomst die niet meer in de beurt staat ("—"), heet "gedaan".
+// Het pure deel (uitgelicht, statusVan, overigKaart, groepenVan, spelenHtml, naslagHtml) draait ook in Node
+// (lib/appspelen.test.js, lib/appspelgroepen.test.js).
 // Beveiliging: alle tekst en elk attribuut door esc(); geen style= in de HTML.
 // Laadt na opmaak.js, acties.js, uitkomst.js en vandaag.js; Tempel, Tempellaag, Actiescherm en Navigatie pas bij gebruik.
 (function (root, fabriek) {
@@ -26,7 +34,35 @@
 
   const { esc } = Opmaak;
 
-  const SECTIES = [['strijd', 'Strijd'], ['geluk', 'Geluk'], ['handel', 'Handel']];
+  // De vijf groepen (F6, de brief: .superpowers/tempel-3/briefs/f6-spellen.md). spellen: de id's van de definities in
+  // volgorde; meer: wat achter "meer" staat (bijna nooit gespeeld, lees .superpowers/tempel-3/onderzoek/gebruik.md);
+  // alleenMetKnop: een chip die er alleen staat als de bot zijn knop toont (statusVan geeft geen "—"); regel: de stand als
+  // geen spel van de groep een statusregel heeft, in de stem van de Kroket God. klacht is een definitie van Het Rijk (tab
+  // rijk), maar start dezelfde stemming als de gele kaart: hij staat bij Oordeel en daarom niet meer in Het Rijk (rijk.js).
+  const GROEPEN = [
+    { id: 'strijd', titel: 'Strijd', icoon: '⚔️', regel: 'Daag uit, beroof, grijp de kroon.', spellen: ['duel', 'roof', 'troon'] },
+    { id: 'geluk', titel: 'Geluk', icoon: '🍀', regel: 'Het vet beslist, de Kroket God kijkt toe.', spellen: ['casino', 'offer', 'gok'] },
+    { id: 'handel', titel: 'Handel', icoon: '🪙', regel: 'Alles in het Rijk heeft zijn prijs.',
+      spellen: ['winkel', 'bied', 'veiling_bod', 'gunnen', 'invite', 'gasten', 'paneer'], alleenMetKnop: ['veiling_bod'] },
+    { id: 'samen', titel: 'Samen', icoon: '🛡️', regel: 'Schouder aan schouder tegen het gefrituurde kwaad.', spellen: ['aanval', 'bingo', 'alliantie'], meer: ['alliantie'] },
+    { id: 'oordeel', titel: 'Oordeel', icoon: '⚖️', regel: 'De Raad weegt, de Kroket God oordeelt.',
+      spellen: ['gelekaart', 'klacht', 'tribunaal', 'zondebok'], meer: ['tribunaal', 'zondebok'] },
+  ];
+  // De naam op een chip: kort, want de kaart noemt de groep al. Het actievel toont de volle titel van de definitie.
+  const KORT = {
+    duel: 'Duel', roof: 'Roof', troon: 'Troon', casino: 'Casino', offer: 'Vetbad', gok: 'Kroketgok', winkel: 'Winkel',
+    bied: 'Veiling', veiling_bod: 'Snel bieden', gunnen: 'Gunnen', invite: 'Uitnodigen', gasten: 'Gasten', paneer: 'Paneren',
+    aanval: 'Weekvijand', bingo: 'Bingo', alliantie: 'Verbond', gelekaart: 'Gele kaart', klacht: 'Klacht', tribunaal: 'Tribunaal',
+    zondebok: 'Zondebok',
+  };
+  const chipNaam = (d) => (d && Object.hasOwn(KORT, d.id) ? KORT[d.id] : String((d && (d.titel || d.id)) || ''));
+  // Daden waarvan de afzender verborgen blijft (index.js): Spelen is de tab die leden aan elkaar laten zien, dus daar geen
+  // uitkomstregel en geen "gedaan" voor deze definities (ook niet als uitgelichte kaart of achter meer). Uitkomst.js bewaart
+  // ze wel op het eigen toestel; alleen Spelen toont ze niet.
+  // klacht: "Een anonieme klacht" (de bot noemt de aanklager niet). gelekaart: een anonieme voordracht (startGeleKaartPoll
+  // noemt de aanklager nergens in het kanaal). tribunaal: de voordracht noemt nooit wie hem aandroeg (startTribunaal).
+  // zondebok: de Kroket God wijst aan "uit eigen goddelijke wil", wie het vroeg blijft geheim.
+  const ANONIEM = new Set(['klacht', 'gelekaart', 'tribunaal', 'zondebok']);
   const MENU_SPEL = 'home_menu_spel'; // 🎮 Spellen (index.js MENU_VENSTERS)
   const OVERIG_ZICHTBAAR = 12;
   const lijst = (l) => (Array.isArray(l) ? l.filter((x) => x != null) : []);
@@ -120,6 +156,32 @@
     return eerste ? eerste.id : '';
   }
 
+  // ── De groepen (F6) ──
+  // Een zichtbaar() dat gooit (bijv. stand.rollen ontbreekt) verbergt de chip (zoals in rijk.js).
+  const magZien = (d, stand) => { if (typeof d.zichtbaar !== 'function') return true; try { return !!d.zichtbaar(stand); } catch (e) { return false; } };
+  // Is dit een spel van deze tab (zoals de oude rasters ze toonden)? De naslag (sectie naslag) is geen spel.
+  const isSpel = (d) => !!d && ((d.tab === 'spelen' && d.sectie !== 'naslag') || lijst(d.ook).some((x) => x && x.tab === 'spelen' && x.sectie !== 'naslag'));
+  const sectieVan = (d) => (d.tab === 'spelen' ? d.sectie : (lijst(d.ook).find((x) => x && x.tab === 'spelen') || {}).sectie);
+
+  // groepenVan(stand, homeBlokken, acties) → [{ groep, chips: [{ def, status, meer }] }] in de volgorde van GROEPEN, alleen
+  // groepen met minstens één chip. Een spel-definitie die in geen groep staat, komt achteraan in de groep van haar sectie
+  // (een onbekende sectie: de laatste groep), zodat een nieuw spel nooit verdwijnt.
+  function groepenVan(stand, homeBlokken = [], acties = Acties.ACTIES) {
+    const perId = new Map(acties.filter(Boolean).map((d) => [d.id, d]));
+    const genoemd = new Set(GROEPEN.flatMap((g) => g.spellen));
+    const los = acties.filter((d) => isSpel(d) && !genoemd.has(d.id));
+    return GROEPEN.map((g, i) => {
+      const extra = los.filter((d) => (GROEPEN.some((x) => x.id === sectieVan(d)) ? sectieVan(d) === g.id : i === GROEPEN.length - 1));
+      const defs = [...g.spellen.map((id) => perId.get(id)).filter(Boolean), ...extra];
+      const chips = defs.filter((d) => magZien(d, stand)).map((d) => ({ def: d, status: statusVan(d, stand, homeBlokken), meer: lijst(g.meer).includes(d.id) }))
+        .filter((c) => !(lijst(g.alleenMetKnop).includes(c.def.id) && c.status === '—'));
+      return { groep: g, chips };
+    }).filter((x) => x.chips.length);
+  }
+
+  // De stand van een groep: de chip met de eerste statusregel van de bot (geen "klaar" en geen "—"), ook achter meer.
+  const standVan = (chips) => chips.find((c) => c.status !== 'klaar' && c.status !== '—') || null;
+
   // ── Overig: een sleutel (cmd:, knop:, menu:) wordt een kaart ──
   // → { sleutel, soort, titel, icoon, ... }: cmd met def (een definitie voor Actiescherm.openDef), knop met actie
   // { action_id, value? }, menu met blok (het blok uit de Home met die optie).
@@ -164,28 +226,92 @@
 
   // ── HTML ──
   // De status met de uitkomst van vandaag (u, of undefined): staat de kaart niet meer in de beurt ("—") maar is er een
-  // uitkomst, dan "gedaan"; de uitkomst zelf als regel eronder (Uitkomst.regelHtml, dezelfde als op Vandaag).
+  // uitkomst, dan "gedaan"; de uitkomst zelf als regel eronder (Uitkomst.regelHtml, dezelfde als op Vandaag). "klaar"
+  // (de knop staat er, zonder tekst van de bot) heet in beeld "open": "klaar" las als "al gedaan" naast een uitkomst.
   const statusHtml = (status, u) => {
     const s = u && status === '—' ? 'gedaan' : status;
-    return `<span class="sp-status${s === 'klaar' ? ' sp-status--klaar' : ''}">${esc(s)}</span>${u ? Uitkomst.regelHtml(u) : ''}`;
+    return `<span class="sp-status${s === 'klaar' ? ' sp-status--klaar' : ''}">${esc(s === 'klaar' ? 'open' : s)}</span>${u ? Uitkomst.regelHtml(u) : ''}`;
   };
-  const kaartHtml = (d, stand, home, extra = '', sectie = d.sectie, u) => `<button type="button" class="sp-kaart sp-kaart--${esc(sectie || 'overig')}${extra}" data-sp-open="${esc(d.id)}">`
-    + `<span class="sp-icoon" aria-hidden="true">${esc(d.icoon || '🎲')}</span>`
-    + `<span class="sp-titel">${esc(d.titel || d.id)}</span>`
-    + `${statusHtml(statusVan(d, stand, home), u)}</button>`;
+  // Een chip (F6): icoon en korte naam, dan de status en de uitkomst zoals op de oude kaart (statusHtml). sp-chip--kop: de
+  // kop van de groep toont de statusregel van deze chip al (niet twee keer in beeld); sp-chip--stil: geen stand, dus geen
+  // pil in beeld: zonder uitkomst geen streepje, met een uitkomst alleen de uitkomstregel (niet "gedaan" én "Gedaan").
+  // In de HTML staat de status altijd (de app.css verbergt hem; de uitkomstregel van F5 blijft gelijk).
+  function chipHtml(c, isKop, u) {
+    const extra = c.status === '—' ? ' sp-chip--stil' : isKop ? ' sp-chip--kop' : '';
+    return `<li><button type="button" class="sp-chip${extra}" data-sp-open="${esc(c.def.id)}">`
+      + `<span class="sp-chip-kop"><span class="sp-icoon" aria-hidden="true">${esc(c.def.icoon || '🎲')}</span>`
+      + `<span class="sp-titel">${esc(chipNaam(c.def))}</span></span>`
+      + `${statusHtml(c.status, u)}</button></li>`;
+  }
 
-  // spelenHtml(stand, homeBlokken, { nu, acties, getoond, alles, overigLeeg, uitkomsten }). getoond: nog meer sleutels die elders al
-  // staan; wat Vandaag toont (getoondDoorVandaag, met Ook vandaag) blijft altijd uit Overig. alles: alle Overig-kaarten,
-  // anders de eerste twaalf. overigLeeg: het grapje als Overig leeg is (grapjes.js, 'overig-leeg'); zonder grapje dan geen Overig.
-  // uitkomsten: { [def.id of Overig-sleutel]: uitkomst } van vandaag (Uitkomst.alle()).
+  // Een groepskaart: titel, één regel stand, de chips, en (als de groep ze heeft) "meer" met de zeldzame chips. open: staat
+  // meer open? De zeldzame chips staan altijd in de HTML, dicht met hidden.
+  function groepHtml({ groep: g, chips }, uitkomstVan, open) {
+    const kop = standVan(chips);
+    const gewoon = chips.filter((c) => !c.meer);
+    const zelden = chips.filter((c) => c.meer);
+    const lijstHtml = (cs) => cs.map((c) => chipHtml(c, c === kop, uitkomstVan(c.def.id))).join('');
+    const id = `sp-meer-${g.id}`;
+    return `<section class="sp-groep sp-groep--${esc(g.id)} kaart" aria-labelledby="sp-groep-${esc(g.id)}" data-sp-groep="${esc(g.id)}">`
+      + `<div class="sp-groep-kop"><span class="sp-groep-icoon" aria-hidden="true">${esc(g.icoon)}</span>`
+      + `<div class="sp-groep-tx"><h2 class="sp-groep-titel" id="sp-groep-${esc(g.id)}">${esc(g.titel)}</h2>`
+      + `<p class="sp-groep-stand">${esc(kop ? kop.status : g.regel)}</p></div></div>`
+      + (gewoon.length ? `<ul class="sp-chips sp-rij tl-raster">${lijstHtml(gewoon)}</ul>` : '')
+      + (zelden.length
+        ? `<button type="button" class="sp-meer" data-sp-meer="${esc(g.id)}" aria-expanded="${open ? 'true' : 'false'}" aria-controls="${esc(id)}">`
+          + `<span class="sp-meer-tekst">${open ? 'Minder' : `Meer · ${zelden.length}`}</span><span class="sp-meer-pijl" aria-hidden="true">⌄</span></button>`
+          + `<ul class="sp-chips sp-chips--meer tl-raster" id="${esc(id)}"${open ? '' : ' hidden'}>${lijstHtml(zelden)}</ul>`
+        : '')
+      + '</section>';
+  }
+
+  // De ingang van een naslag (Spelen en Het Rijk): één rij die een scherm met de lijst duwt. namen: wat erin staat; de
+  // ondertitel noemt er hoogstens drie.
+  function naslagIngangHtml(attrs, namen, klasse) {
+    const n = namen.length;
+    const sub = `${n} ${n === 1 ? 'venster' : 'vensters'}: ${namen.slice(0, 3).join(', ')}${n > 3 ? ' …' : ''}`;
+    return `<li><button type="button" class="rj-actie ${klasse}" ${attrs}>`
+      + '<span class="rj-actie-icoon" aria-hidden="true">📚</span>'
+      + `<span class="rj-actie-tx"><span class="rj-actie-titel">Naslag</span><small>${esc(sub)}</small></span>`
+      + '<span class="rj-pijl" aria-hidden="true">›</span></button></li>';
+  }
+
+  // De opties van home_menu_spel als { value, teken, titel } (de menu's van Het Rijk en Ik laten hun eigen tab zien).
+  const naslagOpties = (home) => Acties.menuOpties(home, MENU_SPEL).map((n) => {
+    const { teken, rest } = splitTeken(n.tekst);
+    return { value: n.value, teken: teken || '📜', titel: rest || n.tekst };
+  });
+
+  // naslagHtml(stand, homeBlokken): de inhoud van het scherm achter Naslag: de opties van home_menu_spel als rijen met menu
+  // en keuze in twee attributen. Zonder opties: ''.
+  function naslagHtml(stand, homeBlokken) {
+    const opties = naslagOpties(Array.isArray(homeBlokken) ? homeBlokken : []);
+    if (!opties.length) return '';
+    return '<section class="sp-sectie sp-naslag" aria-label="Naslag van de spellen"><ul class="rj-acties kaart">'
+      + opties.map((n) => `<li><button type="button" class="rj-actie" data-sp-nmenu="${esc(MENU_SPEL)}" data-sp-nkeuze="${esc(n.value)}">`
+        + `<span class="rj-actie-icoon" aria-hidden="true">${esc(n.teken)}</span>`
+        + `<span class="rj-actie-tx"><span class="rj-actie-titel">${esc(n.titel)}</span></span>`
+        + '<span class="rj-pijl" aria-hidden="true">›</span></button></li>').join('')
+      + '</ul></section>';
+  }
+
+  // spelenHtml(stand, homeBlokken, { nu, acties, getoond, alles, meer, overigLeeg, uitkomsten }). getoond: nog meer sleutels die
+  // elders al staan; wat Vandaag toont (getoondDoorVandaag, met Ook vandaag) blijft altijd uit Overig. alles: alle Overig-kaarten
+  // (anders de eerste twaalf; "meer" blijft zoals het staat). meer: de id's van de groepen waarvan "meer" open staat (dicht
+  // staan de chips er ook, met hidden). overigLeeg: het grapje als Overig leeg is (grapjes.js, 'overig-leeg'); zonder grapje
+  // dan geen Overig. uitkomsten: { [def.id of Overig-sleutel]: uitkomst } van vandaag (Uitkomst.alle()).
   function spelenHtml(stand, homeBlokken, opties = {}) {
     if (!stand || typeof stand !== 'object') return '';
     const o = opties || {};
     const uitkomsten = o.uitkomsten && typeof o.uitkomsten === 'object' ? o.uitkomsten : {};
-    const uitkomstVan = (k) => (Object.hasOwn(uitkomsten, k) ? uitkomsten[k] : undefined);
     const acties = o.acties || Acties.ACTIES;
+    // Geen spoor van een anonieme daad (ANONIEM): niet op de chip, niet uitgelicht, en ook niet als Overig-kaart van een
+    // van hun sleutels.
+    const anoniem = new Set([...ANONIEM, ...acties.filter((d) => d && ANONIEM.has(d.id)).flatMap((d) => lijst(d.sleutels))]);
+    const uitkomstVan = (k) => (!anoniem.has(k) && Object.hasOwn(uitkomsten, k) ? uitkomsten[k] : undefined);
     const home = Array.isArray(homeBlokken) ? homeBlokken : [];
     const nu = o.nu == null ? Date.now() : o.nu;
+    const meerOpen = new Set(lijst(o.meer).map(String));
     let html = '';
 
     const uit = uitgelicht(stand, nu, { homeBlocks: home, acties });
@@ -200,26 +326,12 @@
         + `${statusHtml(statusVan(ud, stand, home), uitkomstVan(ud.id))}</button></section>`;
     }
 
-    for (const [sleutel, titel] of SECTIES) {
-      // Een definitie hoort bij haar eigen sectie, of via ook: [{ tab: 'spelen', sectie }] bij een andere tab (gunnen).
-      const rij = acties.filter((d) => d && (typeof d.zichtbaar !== 'function' || d.zichtbaar(stand))
-        && ((d.tab === 'spelen' && d.sectie === sleutel) || lijst(d.ook).some((x) => x && x.tab === 'spelen' && x.sectie === sleutel)));
-      if (!rij.length) continue;
-      html += `<section class="sp-sectie" aria-label="${esc(titel)}"><h2 class="tl-kop">${esc(titel)}</h2>`
-        + `<ul class="sp-rij tl-raster" data-sp-sectie="${esc(sleutel)}">${rij.map((d) => `<li>${kaartHtml(d, stand, home, '', sleutel, uitkomstVan(d.id))}</li>`).join('')}</ul></section>`;
-    }
+    for (const g of groepenVan(stand, home, acties)) html += groepHtml(g, uitkomstVan, meerOpen.has(g.groep.id));
 
-    // Naslag: de opties van home_menu_spel als rijen (de menu's van Het Rijk en Ik laten hun eigen tab zien).
-    const naslag = Acties.menuOpties(home, MENU_SPEL);
+    // Naslag: één ingang; het scherm erachter heeft de opties van home_menu_spel als rijen (naslagHtml).
+    const naslag = naslagOpties(home);
     if (naslag.length) {
-      html += '<section class="sp-sectie sp-naslag" aria-label="Naslag"><h2 class="tl-kop">Naslag</h2><ul class="rj-acties kaart">'
-        + naslag.map((n) => {
-          const { teken, rest: titel } = splitTeken(n.tekst);
-          return `<li><button type="button" class="rj-actie" data-sp-nmenu="${esc(MENU_SPEL)}" data-sp-nkeuze="${esc(n.value)}">`
-            + `<span class="rj-actie-icoon" aria-hidden="true">${esc(teken || '📜')}</span>`
-            + `<span class="rj-actie-tx"><span class="rj-actie-titel">${esc(titel || n.tekst)}</span></span>`
-            + '<span class="rj-pijl" aria-hidden="true">›</span></button></li>';
-        }).join('') + '</ul></section>';
+      html += `<section class="sp-sectie sp-naslag-wrap" aria-label="Naslag"><ul class="rj-acties kaart">${naslagIngangHtml('data-sp-naslag="1"', naslag.map((n) => n.titel), 'sp-naslag-ingang')}</ul></section>`;
     }
 
     const alGetoond = [...lijst(o.getoond), ...getoondDoorVandaag(stand, home), ...naslag.flatMap((n) => [`menu:${n.value}`, `knop:naslag_${n.value}`])];
@@ -244,18 +356,43 @@
     return html;
   }
 
-  const api = { SECTIES, uitgelicht, statusVan, overigKaart, getoondDoorVandaag, spelenHtml, statusHtml };
+  const api = { GROEPEN, ANONIEM, chipNaam, uitgelicht, statusVan, overigKaart, getoondDoorVandaag, groepenVan, spelenHtml, naslagHtml, statusHtml };
   if (typeof document === 'undefined') return api;
 
   // ── In de browser: tekenen bij een nieuwe stand of Home, en de tikken ──
   const $ = (id) => document.getElementById(id);
   let vorige = '';
   let alles = false;
+  const meer = new Set(); // de groepen waarvan "meer" open staat (tot uitloggen)
   let overigGrap = ''; // één keer gekozen, zodat een verversing hetzelfde tekent (en dus niets opnieuw doet)
   // kaart-veer (app.css): de tegels veren binnen tot de beweging één keer begon. De tab tekent meestal nog verborgen
   // (display: none houdt een animatie tegen): dan speelt hij bij het eerste bezoek. Daarna gaat de klasse eraf, anders
   // speelt hij bij elk tabbezoek en elke verversing opnieuw.
   let veerGespeeld = false;
+  // Het geduwde scherm Naslag (de inhoud), zolang het er is: een nieuwe Home tekent mee. Verdwijnt het menu uit de Home,
+  // dan houdt het scherm zijn oude lijst (zoals de menuschermen van app.js).
+  let naslagScherm = null;
+  let naslagVorige = '';
+
+  // De focus na hertekenen: dezelfde knop. Een definitie staat soms twee keer (uitgelicht en als chip): de klasse kiest.
+  function focusKiezer(f) {
+    const d = f.dataset;
+    const q = (x) => CSS.escape(x);
+    if (d.spOpen) return `${f.classList && f.classList.contains('sp-chip') ? '.sp-chip' : '.sp-uitgelicht'}[data-sp-open="${q(d.spOpen)}"]`;
+    if (d.spMeer) return `[data-sp-meer="${q(d.spMeer)}"]`;
+    if (d.spNaslag) return '[data-sp-naslag]';
+    if (d.spOverig) return `[data-sp-overig="${q(d.spOverig)}"]`;
+    if (d.spAlles) return '[data-sp-alles]';
+    return null;
+  }
+
+  function tekenNaslag(T) {
+    if (!naslagScherm || !naslagScherm.isConnected) { naslagScherm = null; return; }
+    const html = naslagHtml(T.stand, T.homeBlokken);
+    if (!html || html === naslagVorige) return;
+    naslagScherm.innerHTML = html;
+    naslagVorige = html;
+  }
 
   function teken() {
     const el = $('spelen');
@@ -264,17 +401,15 @@
     // Nog geen stand: het grapje dat wacht, of na een mislukte lading de uitleg (grapjes.js, wachtSoort).
     if (window.Grapjes && window.Grapjes.toonWacht(el, window.Grapjes.wachtSoort(T))) return;
     if (!T.stand) return;
+    tekenNaslag(T);
     if (!overigGrap && window.Grapjes) overigGrap = window.Grapjes.kies('overig-leeg');
     const uitkomsten = window.Uitkomst && window.Uitkomst.alle ? window.Uitkomst.alle() : {};
-    const html = spelenHtml(T.stand, T.homeBlokken, { nu: Date.now(), alles, overigLeeg: overigGrap, uitkomsten });
+    const html = spelenHtml(T.stand, T.homeBlokken, { nu: Date.now(), alles, meer: [...meer], overigLeeg: overigGrap, uitkomsten });
     if (html === vorige) return;
     const rol = el.closest('.rol');
     const boven = rol ? rol.scrollTop : 0;
     const f = document.activeElement && el.contains(document.activeElement) ? document.activeElement : null;
-    const focus = !f ? null
-      : f.dataset.spOpen ? `[data-sp-open="${CSS.escape(f.dataset.spOpen)}"]`
-      : f.dataset.spOverig ? `[data-sp-overig="${CSS.escape(f.dataset.spOverig)}"]`
-      : f.dataset.spNkeuze != null ? `[data-sp-nmenu="${CSS.escape(f.dataset.spNmenu || '')}"][data-sp-nkeuze="${CSS.escape(f.dataset.spNkeuze)}"]` : null;
+    const focus = f && f.dataset ? focusKiezer(f) : null;
     el.innerHTML = html;
     vorige = html;
     if (!veerGespeeld) el.querySelectorAll('.sp-rij').forEach((r) => r.classList.add('veer-in'));
@@ -291,6 +426,17 @@
     const rij = ev.target.closest('#spelen .sp-rij.veer-in');
     if (rij && rij.lastElementChild === ev.target) rij.classList.remove('veer-in');
   });
+
+  // Naslag: een scherm van rechts (Tempel.duw) met de rijen van home_menu_spel; terug met de terugknop of terugvegen.
+  function openNaslag() {
+    const T = window.Tempel;
+    const inhoud = document.createElement('div');
+    inhoud.className = 'inhoud spelen sp-naslag-scherm';
+    naslagVorige = naslagHtml(T.stand, T.homeBlokken);
+    inhoud.innerHTML = naslagVorige;
+    T.duw({ titel: 'Naslag', inhoud });
+    naslagScherm = inhoud;
+  }
 
   function tikOverig(sleutel) {
     const T = window.Tempel;
@@ -315,14 +461,20 @@
   }
 
   document.addEventListener('click', (ev) => {
-    const t = ev.target.closest('#spelen [data-sp-open], #spelen [data-sp-overig], #spelen [data-sp-alles], #spelen [data-sp-nkeuze]');
+    const t = ev.target.closest('#spelen [data-sp-open], #spelen [data-sp-overig], #spelen [data-sp-alles], #spelen [data-sp-meer], '
+      + '#spelen [data-sp-naslag], .sp-naslag-scherm [data-sp-nkeuze]');
     if (!t || t.disabled) return;
-    if (t.dataset.spOpen) window.Actiescherm.open(t.dataset.spOpen, {});
-    else if (t.dataset.spNkeuze) {
+    const d = t.dataset;
+    if (d.spOpen) window.Actiescherm.open(d.spOpen, {});
+    else if (d.spMeer) {
+      if (meer.has(d.spMeer)) meer.delete(d.spMeer);
+      else meer.add(d.spMeer);
+      teken();
+    } else if (d.spNaslag) openNaslag();
+    else if (d.spNkeuze) {
       const ik = window.Tempel.stand && window.Tempel.stand.ik;
-      window.Actiescherm.stuurHomeKeuze(t.dataset.spNmenu, t.dataset.spNkeuze, { vorigePunten: ik ? ik.punten : undefined, terugNaar: 'Spelen' });
-    }
-    else if (t.dataset.spOverig) tikOverig(t.dataset.spOverig);
+      window.Actiescherm.stuurHomeKeuze(d.spNmenu, d.spNkeuze, { vorigePunten: ik ? ik.punten : undefined, terugNaar: 'Spelen' });
+    } else if (d.spOverig) tikOverig(d.spOverig);
     else { alles = !alles; teken(); }
   });
 
@@ -334,8 +486,11 @@
   document.addEventListener('tempel:uit', () => {
     vorige = '';
     alles = false;
+    meer.clear();
     overigGrap = '';
     veerGespeeld = false;
+    naslagScherm = null;
+    naslagVorige = '';
     if ($('spelen')) $('spelen').innerHTML = '';
     teken(); // het wachten, voor wie straks weer inlogt
   });

@@ -43,6 +43,8 @@
   --soort-geluk: #8fd18a; /* groen */
   --soort-handel: #e8b75a; /* goud */
   --soort-rijk: #b794e6; /* paars */
+  --soort-samen: #7ab8e6; /* blauw: de groep Samen op Spelen (F6) */
+  --soort-oordeel: #e889a8; /* roze: de groep Oordeel op Spelen (F6) */
   --balk: rgba(13, 9, 5, .82);
   --statusband: transparent;
   /* het oude perkament heet nu kaart; de namen blijven, zodat oude markup meegaat */
@@ -1753,9 +1755,43 @@ button.vd-open:disabled { opacity: .55; }
 .sp-status { margin-top: auto; padding: 2px 8px; border-radius: 999px; background: var(--goud-zacht); color: var(--dim); font-size: 12.5px; }
 .sp-status--klaar { background: color-mix(in srgb, var(--groen) 16%, transparent); color: var(--groen); }
 .sp-leeg { margin: 0; color: var(--dim); font: 400 17px/1.35 var(--sier); }
+/* De groepskaarten (F6): titel, één regel stand, de spellen als chips (modusknoppen) en bij Samen en Oordeel "meer". */
+.sp-groep--strijd { --soort: var(--soort-strijd); }
+.sp-groep--geluk { --soort: var(--soort-geluk); }
+.sp-groep--handel { --soort: var(--soort-handel); }
+.sp-groep--samen { --soort: var(--soort-samen); }
+.sp-groep--oordeel { --soort: var(--soort-oordeel); }
+.sp-groep { padding: 14px 14px 12px; border-top: 3px solid var(--soort, var(--goud)); }
+.sp-groep-kop { display: flex; align-items: center; gap: 12px; margin-bottom: 12px; }
+.sp-groep-icoon { font-size: 30px; line-height: 1; flex: none; }
+.sp-groep-tx { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.sp-groep-titel { margin: 0; color: var(--titel); font: 400 22px/1.1 var(--sier); }
+.sp-groep-stand { margin: 0; color: var(--soort, var(--dim)); font-size: 13.5px; font-weight: 600; overflow-wrap: anywhere; }
+.sp-chips { gap: 8px; }
+.sp-chips--meer { margin-top: 8px; }
+.sp-chip {
+  display: flex; flex-direction: column; align-items: flex-start; justify-content: center; gap: 4px; width: 100%; min-height: 48px;
+  padding: 8px 12px; border: 1px solid color-mix(in srgb, var(--soort, var(--goud)) 38%, transparent); border-radius: 14px;
+  background: color-mix(in srgb, var(--soort, var(--goud)) 9%, var(--vlak)); color: var(--tekst); font: inherit; text-align: left; cursor: pointer;
+  transition: transform .14s var(--veer), opacity .14s;
+}
+.sp-chip-kop { display: flex; align-items: center; gap: 8px; min-width: 0; max-width: 100%; }
+.sp-chip .sp-icoon { font-size: 20px; flex: none; }
+.sp-chip .sp-status { margin-top: 0; font-size: 12px; }
+.sp-chip .uk-regel { margin-top: 0; }
+.sp-chip--stil .sp-status, .sp-chip--kop .sp-status { display: none; }
+.sp-chip:active { transform: scale(.97); opacity: .88; }
+.sp-chip:focus-visible { outline: 2px solid var(--goud-licht); outline-offset: 2px; }
+.sp-meer {
+  display: flex; align-items: center; justify-content: center; gap: 6px; width: 100%; min-height: 44px; margin-top: 8px; padding: 6px 12px;
+  border: 1px dashed var(--kaart-rand); border-radius: 14px; background: none; color: var(--dim); font: inherit; font-size: 14px; font-weight: 600; cursor: pointer;
+}
+.sp-meer:focus-visible { outline: 2px solid var(--goud-licht); outline-offset: 2px; }
+.sp-meer-pijl { font-size: 16px; line-height: 1; transition: transform .2s var(--veer); }
+.sp-meer[aria-expanded="true"] .sp-meer-pijl { transform: rotate(180deg); }
 @media (prefers-reduced-motion: reduce) {
-  .sp-kaart, .sp-uitgelicht { transition: none; }
-  .sp-kaart:active, .sp-uitgelicht:active { transform: none; }
+  .sp-kaart, .sp-uitgelicht, .sp-chip, .sp-meer-pijl { transition: none; }
+  .sp-kaart:active, .sp-uitgelicht:active, .sp-chip:active { transform: none; }
 }
 
 /* ── Het Rijk (app/rijk.js): podium, ranglijst, seizoenskaart en naslag ── */
