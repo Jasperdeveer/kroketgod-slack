@@ -62,7 +62,8 @@
       + '<svg class="ik-ring" width="110" height="110" viewBox="0 0 36 36" aria-hidden="true" focusable="false">'
       + '<defs><linearGradient id="ik-goudring" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#f6d27a"/><stop offset="1" stop-color="#c98a2c"/></linearGradient></defs>'
       + '<circle class="ik-ring-spoor" cx="18" cy="18" r="16.5" fill="none" stroke-width="1.6"/>'
-      + `<circle class="ik-ring-boog" cx="18" cy="18" r="16.5" fill="none" stroke="url(#ik-goudring)" stroke-width="1.6" stroke-linecap="round" stroke-dasharray="${lengte} ${Math.round(OMTREK * 10) / 10}"/>`
+      // Bij 0 roem geen boog: een boog van lengte 0 met ronde uiteinden tekent een stip.
+      + (lengte > 0 ? `<circle class="ik-ring-boog" cx="18" cy="18" r="16.5" fill="none" stroke="url(#ik-goudring)" stroke-width="1.6" stroke-linecap="round" stroke-dasharray="${lengte} ${Math.round(OMTREK * 10) / 10}"/>` : '')
       + `</svg><span class="ik-av" aria-hidden="true">${esc(initialen(naam))}</span></div>`
       + `<h2 class="ik-naam">${esc(naam)}</h2>`
       + `<p class="ik-rang">${rang ? `${esc(rang)} · ` : ''}${esc(stap)}</p></section>`;
@@ -142,6 +143,15 @@
     return null;
   }
 
+  // De ring loopt alleen vol bij de eerste tekening van een waarde, of als die verandert; niet bij elke verversing. De
+  // klasse gaat erop tot de animatie klaar is: een verborgen tab (display: none) speelt pas als hij in beeld komt, en
+  // daarna gaat de klasse eraf, anders speelt hij bij elk tabbezoek opnieuw. Wat al begon te spelen, telt als gezien.
+  let ringGezien = null;
+  function ringIn(el) {
+    const boog = el.querySelector('.ik-ring-boog');
+    if (boog && boog.getAttribute('stroke-dasharray') !== ringGezien) boog.classList.add('ik-ring-boog--in');
+  }
+
   function teken() {
     const el = $('ik');
     const T = window.Tempel;
@@ -156,6 +166,7 @@
     const focus = f ? focusKiezer(f) : null;
     el.innerHTML = html;
     vorige = html;
+    ringIn(el);
     el.querySelectorAll('.ik-titels').forEach((c, i) => { if (opzij[i]) c.scrollLeft = opzij[i]; });
     if (rol && rol.scrollTop !== boven) rol.scrollTop = boven;
     if (focus) { const n = el.querySelector(focus); if (n) n.focus({ preventScroll: true }); }
@@ -167,6 +178,12 @@
     if (t.dataset.ikOpen) { window.Actiescherm.open(t.dataset.ikOpen, {}); return; }
     const ik = window.Tempel.stand && window.Tempel.stand.ik;
     window.Actiescherm.stuurHomeKeuze(t.dataset.ikMenu, t.dataset.ikKeuze, { vorigePunten: ik ? ik.punten : undefined, terugNaar: 'Ik' });
+  });
+  document.addEventListener('animationstart', (ev) => {
+    if (ev.animationName === 'ik-ring-in' && ev.target.closest && ev.target.closest('#ik')) ringGezien = ev.target.getAttribute('stroke-dasharray');
+  });
+  document.addEventListener('animationend', (ev) => {
+    if (ev.animationName === 'ik-ring-in' && ev.target.classList) ev.target.classList.remove('ik-ring-boog--in');
   });
   const opRij = (ev) => !!(ev.target && ev.target.closest && ev.target.closest('#ik .ik-titels'));
   document.addEventListener('touchstart', (ev) => { if (opRij(ev)) vinger = true; }, { passive: true });
@@ -186,6 +203,7 @@
     vorige = '';
     vinger = false;
     later = false;
+    ringGezien = null;
     if ($('ik')) $('ik').innerHTML = '';
   });
 

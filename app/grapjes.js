@@ -1,6 +1,7 @@
 // De grapjes van De Tempel, in de stem van de Kroket God: tekst van de app zelf (laden, verversen, de voet van het
-// Heiligdom, en wie op zijn eigen paneerbal tikt). Nooit in de tekst van de bot. Puur; werkt in de browser
-// (window.Grapjes) en in Node (de tests).
+// Heiligdom, en wie op zijn eigen paneerbal tikt; sinds 2.0 ook de stand laden, een lege Overig, een uitslag zonder
+// punten en een gevelde eindbaas). Nooit in de tekst van de bot. Puur; werkt in de browser (window.Grapjes) en in Node
+// (de tests).
 
 (function (root, fabriek) {
   'use strict';
@@ -11,10 +12,10 @@
   'use strict';
 
   const GRAPJES = Object.freeze({
-    // Het Heiligdom, zolang de Home nog onderweg is
+    // Vandaag (vroeger het Heiligdom), zolang de Home nog onderweg is
     laden: Object.freeze([
       'De frituur warmt op…',
-      'Het Heiligdom wordt gepaneerd…',
+      'Vandaag wordt gepaneerd…',
       'De Kroket God stijgt op uit het vet…',
       'Even de mandjes schudden…',
     ]),
@@ -43,6 +44,42 @@
       'Niet aanraken, hij is nog heet.',
       'Goudbruin. De Kroket God is tevreden.',
       'De binnenkant blijft een mysterie.',
+    ]),
+    // Spelen, Het Rijk en Ik, zolang de stand nog onderweg is (die tabs komen helemaal uit de stand)
+    'stand-laden': Object.freeze([
+      'De punten worden nageteld…',
+      'De Hoge Frituurraad slaat het register open…',
+      'De ranglijst ligt nog even in het vet…',
+      'De Kroket God telt op zijn vingers…',
+      'De kerfstok wordt erbij gehaald…',
+      'Uw stand wordt opgediend…',
+    ]),
+    // Spelen, als Overig leeg is: alles van de bot heeft een eigen scherm
+    'overig-leeg': Object.freeze([
+      'Geen restjes. Alles heeft een eigen plek gekregen.',
+      'Het restbakje is leeg. Er is niets blijven liggen.',
+      'Hier lag het restant. Het is opgegeten.',
+      'Niets overgebleven. De frituur werkt grondig.',
+      'De onderste la is leeg. Zelfs de bitterbal is op.',
+      'Alles is al gebakken. Er valt niets meer te scheppen.',
+    ]),
+    // De uitslag, als de punten gelijk bleven (en de eindbaas niet viel)
+    'uitslag-neutraal': Object.freeze([
+      'Geen punt erbij, geen punt eraf. Het vet blijft kalm.',
+      'De weegschaal van de Kroket God staat stil.',
+      'Uw stand is ongewijzigd. Lauw, maar niet koud.',
+      'Niets gewonnen, niets verloren. Een kroket zonder mosterd.',
+      'Onbeslist. Het vet borrelt nog even na.',
+      'De Kroket God knikt en zegt verder niets.',
+    ]),
+    // De uitslag van de klap waarna de weekvijand weg is
+    'eindbaas-geveld': Object.freeze([
+      'De weekvijand ligt in het vet en komt niet meer boven.',
+      'Gevallen. De Zegezaal krijgt er een snack bij.',
+      'Wat overblijft is paneermeel en een herinnering.',
+      'De mandjes mogen omhoog. Deze week is gewonnen.',
+      'Van eindbaas tot kruimels. Zo gaat dat hier.',
+      'De Illuminati heeft gesproken. De snack is niet meer.',
     ]),
   });
 

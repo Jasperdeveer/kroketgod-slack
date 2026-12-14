@@ -240,6 +240,7 @@
   let vorige = '';
   let vinger = false; // een vinger op de carrousel: dan niet onder hem weg tekenen
   let later = false;
+  let opkomstSinds = 0; // de eerste tekening: daar begint de binnenkomst (app.css, .opkomst en kaart-veer)
 
   function teken() {
     const el = $('vandaag');
@@ -257,6 +258,13 @@
     });
     if (html === vorige) return;
     const eerste = !vorige;
+    // Een tweede tekening terwijl de binnenkomst nog loopt (bij het inloggen eerst de stand, dan de Home): de nieuwe
+    // kaarten krijgen de verstreken tijd als negatieve vertraging (--al) en lopen verder waar de oude waren. Zo speelt
+    // niets twee keer.
+    if (eerste) {
+      opkomstSinds = Date.now();
+      el.style.removeProperty('--al');
+    } else if (el.classList.contains('opkomst')) el.style.setProperty('--al', `${opkomstSinds - Date.now()}ms`);
     // Waar u was: de scrollplek, de carrousel en de knop met de focus.
     const rol = el.closest('.rol');
     const boven = rol ? rol.scrollTop : 0;
@@ -271,7 +279,7 @@
     if ($('home')) $('home').hidden = true; // ruling R11: de oude weergave uit beeld, de Home zelf blijft laden
     if (eerste) {
       el.classList.add('opkomst');
-      setTimeout(() => el.classList.remove('opkomst'), 1400);
+      setTimeout(() => { el.classList.remove('opkomst'); el.style.removeProperty('--al'); }, 1400);
     }
   }
 
@@ -325,7 +333,11 @@
     vorige = '';
     vinger = false;
     later = false;
-    if ($('vandaag')) $('vandaag').innerHTML = '';
+    if ($('vandaag')) {
+      $('vandaag').innerHTML = '';
+      $('vandaag').classList.remove('opkomst');
+      $('vandaag').style.removeProperty('--al');
+    }
     if ($('home')) $('home').hidden = false;
   });
 

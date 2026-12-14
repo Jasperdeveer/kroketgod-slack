@@ -60,7 +60,21 @@
     return { kaarten, overig, tonen: !alleenVenster };
   }
 
-  const api = { toon, kanaalVanActie, uitslagKaarten, splits, LUISTER_MS };
+  // Het grapje onder de kop (grapjes.js), of '' als er geen hoort. voor: de stand van vóór de actie; na: de stand na het
+  // herladen (dezelfde als voor: hij laadde niet opnieuw, dan zeggen we niets).
+  //   'eindbaas-geveld': de weekvijand stond er vóór de actie met HP en is in de verse stand weg. De stand zegt niet of
+  //     hij verslagen werd of ontsnapte, maar ontsnappen doet hij vrijdag om 14:50, niet midden in een aanval.
+  //   'uitslag-neutraal': de punten van voor en na zijn allebei bekend en gelijk (feest en somber hebben hun eigen kop).
+  function grapSoort({ vorigePunten, voor, na } = {}) {
+    if (!na || typeof na !== 'object' || na === voor) return '';
+    const vijand = (s) => (s && typeof s === 'object' && s.vijand && typeof s.vijand === 'object' ? s.vijand : null);
+    const v = vijand(voor);
+    if (v && getal(v.hp) && v.hp > 0 && !vijand(na)) return 'eindbaas-geveld';
+    const nu = na.ik && na.ik.punten;
+    return getal(vorigePunten) && getal(nu) && nu === vorigePunten ? 'uitslag-neutraal' : '';
+  }
+
+  const api = { toon, kanaalVanActie, uitslagKaarten, splits, grapSoort, LUISTER_MS };
   if (typeof document === 'undefined') return api;
 
   // ── DOM ──
@@ -116,14 +130,25 @@
     }
   }
 
-  // De toon in de DOM: klasse, kop, puntenregel en confetti.
-  function zetToon(d, t) {
+  // De toon in de DOM: klasse, kop, puntenregel, grapje en confetti. De confetti tekent app.css alleen zonder
+  // prefers-reduced-motion (anders blijft er geen stil strooisel staan).
+  function zetToon(d, t, grap = '') {
     d.wortel.classList.remove('uitslag--feest', 'uitslag--somber', 'uitslag--neutraal');
     d.wortel.classList.add(`uitslag--${t.soort}`);
     d.kop.textContent = t.soort === 'feest' ? 'Gewonnen!' : t.soort === 'somber' ? 'Verloren' : 'De uitslag';
     d.winst.hidden = t.soort === 'neutraal';
     d.winst.textContent = t.soort === 'neutraal' ? '' : punten(t.verschil);
+    d.grap.hidden = !grap;
+    d.grap.textContent = grap;
     if (t.soort === 'feest') confetti(d.confetti); else d.confetti.textContent = '';
+  }
+
+  // Grapjes van de schil; laadde grapjes.js niet, dan geen grapje. Nooit twee keer hetzelfde na elkaar.
+  const vorigeGrap = {};
+  function grapje(soort) {
+    if (!soort || !root.Grapjes) return '';
+    vorigeGrap[soort] = root.Grapjes.kies(soort, vorigeGrap[soort]);
+    return vorigeGrap[soort];
   }
 
   // Uitslag.open({ effecten, vorigePunten, terugNaar, vanaf? })
@@ -150,6 +175,7 @@
       confetti: maak('div', 'uitslag-confetti'),
       kop: maak('h3', 'uitslag-kop'),
       winst: maak('p', 'uitslag-winst'),
+      grap: maak('p', 'uitslag-grap'),
       kaarten: maak('div', 'uitslag-kaarten'),
       kanaal: maak('div', 'uitslag-kanaal'),
     };
@@ -157,7 +183,7 @@
     d.kop.tabIndex = -1;
     const terug = maak('button', 'knop knop--hoofd knop--breed uitslag-terug', label ? `Terug naar ${label}` : 'Terug');
     terug.type = 'button';
-    wortel.append(d.confetti, d.kop, d.winst, d.kaarten, d.kanaal, terug);
+    wortel.append(d.confetti, d.kop, d.winst, d.grap, d.kaarten, d.kanaal, terug);
     const vel = t.toonVel({ titel: 'De uitslag', inhoud: wortel });
     vel.el.classList.add('vel--uitslag');
     zetToon(d, { soort: 'neutraal', verschil: 0 });
@@ -200,11 +226,13 @@
     // Eerst het vel, dan pas een venster van de bot erbovenop.
     if (s.overig.length) t.pasToe(s.overig);
 
-    // De toon: de punten na de actie tegen die van ervoor.
+    // De toon: de punten na de actie tegen die van ervoor; het grapje: ook de weekvijand van ervoor (de stand is nu nog
+    // die van vóór de actie: de verse komt pas na een netwerkronde binnen).
+    const voor = t.stand;
     Promise.resolve(t.laadStand()).catch(() => null).then(() => {
       if (!vel.el.isConnected) return;
-      const na = t.stand && t.stand.ik && t.stand.ik.punten;
-      zetToon(d, toon(vorigePunten, na));
+      const na = t.stand;
+      zetToon(d, toon(vorigePunten, na && na.ik && na.ik.punten), grapje(grapSoort({ vorigePunten, voor, na })));
     });
 
     d.kop.focus({ preventScroll: true }); // schermlezers lezen de kop voor, de rest volgt via aria-live

@@ -159,6 +159,18 @@
     return null;
   }
 
+  // Het podium rijst alleen bij de eerste tekening van een top drie, of als die verandert (wie waar staat); niet bij
+  // elke verversing. De klasse gaat erop tot de animatie klaar is: een verborgen tab (display: none) speelt pas als hij
+  // in beeld komt, en daarna gaat de klasse eraf, anders speelt hij bij elk tabbezoek opnieuw. Wat al begon te spelen,
+  // telt als gezien.
+  let podiumNu = null;
+  let podiumGezien = null;
+  function podiumOp(el, stand) {
+    podiumNu = podium(stand.leden).map((l) => l.id).join(' ');
+    const ol = el.querySelector('.rj-podium');
+    if (ol && podiumNu !== podiumGezien) ol.classList.add('rj-podium--op');
+  }
+
   function teken() {
     const el = $('rijk');
     const T = window.Tempel;
@@ -173,6 +185,7 @@
     const focus = f ? focusKiezer(f) : null;
     el.innerHTML = html;
     vorige = html;
+    podiumOp(el, T.stand);
     el.querySelectorAll('.sp-rij').forEach((c, i) => { if (opzij[i]) c.scrollLeft = opzij[i]; });
     if (rol && rol.scrollTop !== boven) rol.scrollTop = boven;
     if (focus) { const n = el.querySelector(focus); if (n) n.focus({ preventScroll: true }); }
@@ -190,6 +203,15 @@
     if (t.dataset.rjOpen) window.Actiescherm.open(t.dataset.rjOpen, {});
     else if (t.dataset.rjNkeuze) stuurKeuze(t.dataset.rjNmenu, t.dataset.rjNkeuze);
     else stuurKeuze(t.dataset.rjMenu, t.dataset.rjKeuze);
+  });
+  document.addEventListener('animationstart', (ev) => {
+    if (ev.animationName === 'podium-op' && ev.target.closest && ev.target.closest('#rijk')) podiumGezien = podiumNu;
+  });
+  // De eerste plek wacht het langst (app.css): als die klaar is, staan ze er alle drie.
+  document.addEventListener('animationend', (ev) => {
+    if (ev.animationName !== 'podium-op' || !ev.target.classList || !ev.target.classList.contains('rj-plek--1')) return;
+    const ol = ev.target.closest('.rj-podium');
+    if (ol) ol.classList.remove('rj-podium--op');
   });
   const opRij = (ev) => !!(ev.target && ev.target.closest && ev.target.closest('#rijk .sp-rij'));
   document.addEventListener('touchstart', (ev) => { if (opRij(ev)) vinger = true; }, { passive: true });
@@ -209,6 +231,8 @@
     vorige = '';
     vinger = false;
     later = false;
+    podiumNu = null;
+    podiumGezien = null;
     if ($('rijk')) $('rijk').innerHTML = '';
   });
 

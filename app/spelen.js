@@ -162,8 +162,9 @@
       + `<span class="sp-status${status === 'klaar' ? ' sp-status--klaar' : ''}">${esc(status)}</span></button>`;
   };
 
-  // spelenHtml(stand, homeBlokken, { nu, acties, getoond, alles }). getoond: sleutels die Vandaag al toont (standaard:
-  // zijn beurtkaarten). alles: alle Overig-kaarten, anders de eerste twaalf.
+  // spelenHtml(stand, homeBlokken, { nu, acties, getoond, alles, overigLeeg }). getoond: sleutels die Vandaag al toont
+  // (standaard: zijn beurtkaarten). alles: alle Overig-kaarten, anders de eerste twaalf. overigLeeg: het grapje als Overig
+  // leeg is (grapjes.js, 'overig-leeg'); zonder grapje dan geen Overig.
   function spelenHtml(stand, homeBlokken, opties = {}) {
     if (!stand || typeof stand !== 'object') return '';
     const o = opties || {};
@@ -220,6 +221,9 @@
             + `<span class="sp-titel">${esc(k.titel)}</span>`
             + `<span class="sp-status">${k.soort === 'cmd' ? 'commando' : k.soort === 'menu' ? 'keuze' : 'knop'}</span></button></li>`;
         }).join('')}</ul></section>`;
+    } else if (o.overigLeeg) {
+      html += '<section class="sp-sectie sp-overig sp-overig--leeg" aria-label="Overig"><h2 class="tl-kop">Overig</h2>'
+        + `<p class="sp-leeg">${esc(o.overigLeeg)}</p></section>`;
     }
     return html;
   }
@@ -233,13 +237,19 @@
   let vinger = false; // een vinger op een rij: dan niet onder hem weg tekenen
   let later = false;
   let alles = false;
+  let overigGrap = ''; // één keer gekozen, zodat een verversing hetzelfde tekent (en dus niets opnieuw doet)
+  // kaart-veer (app.css): de rijen veren binnen tot de beweging één keer begon. De tab tekent meestal nog verborgen
+  // (display: none houdt een animatie tegen): dan speelt hij bij het eerste bezoek. Daarna gaat de klasse eraf, anders
+  // speelt hij bij elk tabbezoek en elke verversing opnieuw.
+  let veerGespeeld = false;
 
   function teken() {
     const el = $('spelen');
     const T = window.Tempel;
     if (!el || !T || !T.stand) return;
     if (vinger) { later = true; return; }
-    const html = spelenHtml(T.stand, T.homeBlokken, { nu: Date.now(), alles });
+    if (!overigGrap && window.Grapjes) overigGrap = window.Grapjes.kies('overig-leeg');
+    const html = spelenHtml(T.stand, T.homeBlokken, { nu: Date.now(), alles, overigLeeg: overigGrap });
     if (html === vorige) return;
     const rol = el.closest('.rol');
     const boven = rol ? rol.scrollTop : 0;
@@ -251,10 +261,21 @@
       : f.dataset.spNkeuze != null ? `[data-sp-nmenu="${CSS.escape(f.dataset.spNmenu || '')}"][data-sp-nkeuze="${CSS.escape(f.dataset.spNkeuze)}"]` : null;
     el.innerHTML = html;
     vorige = html;
+    if (!veerGespeeld) el.querySelectorAll('.sp-rij').forEach((r) => r.classList.add('veer-in'));
     el.querySelectorAll('.sp-rij').forEach((c, i) => { if (opzij[i]) c.scrollLeft = opzij[i]; });
     if (rol && rol.scrollTop !== boven) rol.scrollTop = boven;
     if (focus) { const n = el.querySelector(focus); if (n) n.focus({ preventScroll: true }); }
   }
+
+  document.addEventListener('animationstart', (ev) => {
+    if (ev.animationName === 'kaart-veer' && ev.target.closest && ev.target.closest('#spelen')) veerGespeeld = true;
+  });
+  // De laatste kaart van een rij wacht het langst: als die staat, gaat de klasse van die rij eraf.
+  document.addEventListener('animationend', (ev) => {
+    if (ev.animationName !== 'kaart-veer' || !ev.target.closest) return;
+    const rij = ev.target.closest('#spelen .sp-rij.veer-in');
+    if (rij && rij.lastElementChild === ev.target) rij.classList.remove('veer-in');
+  });
 
   function tikOverig(sleutel) {
     const T = window.Tempel;
@@ -308,6 +329,8 @@
     vinger = false;
     later = false;
     alles = false;
+    overigGrap = '';
+    veerGespeeld = false;
     if ($('spelen')) $('spelen').innerHTML = '';
   });
 
