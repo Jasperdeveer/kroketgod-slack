@@ -82,12 +82,14 @@ harnas(async (h) => {
     const uitleg = (t) => t.replace(/\s+/g, ' ').slice(0, 70);
     const vraag = async (user, tekst) => {
       // Een antwoord is een respond, een kanaalpost of een efemeer bericht (raadpleeg antwoordt met een post).
-      const stand0 = h.antwoorden.length + h.posts.length + h.ephemeral.length;
+      // Een venster (casino, invite) opent met views.open: ook dat is een antwoord.
+      const stand0 = h.antwoorden.length + h.posts.length + h.ephemeral.length + h.views.length;
       const antwoord = await h.commando(user, tekst);
-      return { antwoord, respond: h.antwoorden.length + h.posts.length + h.ephemeral.length - stand0 };
+      return { antwoord, respond: h.antwoorden.length + h.posts.length + h.ephemeral.length + h.views.length - stand0 };
     };
     const valbak = (await vraag('UA', 'zzzonbekendwoord')).antwoord;
-    // [definitie, gebruiker, waarden, de tekst die een lid in Slack typt, mag de bot daarop nee zeggen]
+    // [definitie, gebruiker, waarden, de tekst die een lid in Slack typt, mag de bot daarop nee zeggen, bewijs]. Zonder netwerk is het
+    // verhaal van de Kroket God zelf de valbak-tekst (zondebok, een nieuw verbond); dan bewijst de opgeslagen uitkomst dat de bot het commando uitvoerde.
     const monsters = [
       ['eer', 'UA', { leden: ['UB', 'UC'], reden: 'kroketten gehaald voor het hele team' }, 'eer Mr. Kroketinho en Te Lang Gefrituurde Kroket voor kroketten gehaald voor het hele team', /kent geen volgeling/],
       ['eer', 'UD', { leden: ['UC'], reden: 'de frituur schoongemaakt na afloop' }, 'eer Te Lang Gefrituurde Kroket voor de frituur schoongemaakt na afloop', /kent geen volgeling/],
@@ -103,21 +105,73 @@ harnas(async (h) => {
       ['missie', 'UA', {}, 'missie'],
       ['bede', 'UA', { soort: 'punt' }, 'bede punt'],
       ['sus', 'UA', {}, 'sus'],
+      // Spelen (Taak 13)
+      ['duel', 'UA', { tegen: 'UB' }, 'duel Mr. Kroketinho', /kent geen volgeling/],
+      ['roof', 'UD', { doelwit: 'UC' }, 'roof Te Lang Gefrituurde Kroket', /kent geen volgeling/],
+      ['troon', 'UA', { soort: 'aanschouwen' }, 'troon'],
+      ['troon', 'UB', { soort: 'uitdagen' }, 'troon uitdagen'],
+      ['tribunaal', 'UA', { soort: 'overzicht' }, 'tribunaal'],
+      ['tribunaal', 'UA', { soort: 'voordragen', lid: 'UC' }, 'tribunaal Te Lang Gefrituurde Kroket', /kent geen volgeling/],
+      ['gelekaart', 'UD', { lid: 'UB', reden: 'te laat bij de frituur' }, 'gelekaart Mr. Kroketinho te laat bij de frituur', /geen volgeling/],
+      ['aanval', 'UA', { soort: 'gewoon' }, 'aanval'],
+      ['aanval', 'UB', { soort: 'offer' }, 'aanval offer'],
+      ['zondebok', 'UC', {}, 'zondebok', null, () => JSON.stringify(h.lees('daglimieten.json')).includes('zondebok')],
+      ['alliantie', 'UA', { soort: 'overzicht' }, 'alliantie overzicht'],
+      ['alliantie', 'UD', { soort: 'sluit', lid: 'UC' }, 'alliantie Te Lang Gefrituurde Kroket', /kent geen volgeling/, () => /UD/.test(JSON.stringify(h.lees('allianties.json')))],
+      ['alliantie', 'UE', { soort: 'verbreek' }, 'alliantie verbreek'],
+      ['offer', 'UA', { aantal: 1 }, 'offer 1'],
+      ['offer', 'UB', { aantal: 9999 }, 'offer 9999'],
+      ['gok', 'UA', { keuze: 'krokant' }, 'gok krokant'],
+      ['bingo', 'UA', { soort: 'tonen' }, 'bingo'],
+      ['bingo', 'UB', { soort: 'claimen', nummer: 1, bewijs: 'ik plaatste een foto' }, 'bingo 1 ik plaatste een foto'],
+      ['casino', 'UA', {}, 'casino'],
+      ['bied', 'UA', { bod: 3 }, 'bied 3'],
+      ['gasten', 'UA', {}, 'gasten'],
+      ['invite', 'UA', { soort: 'nieuw' }, 'invite'],
+      ['invite', 'UA', { soort: 'bekend' }, 'invite bekend'],
+      ['paneer', 'UA', { zin: 'dit gaat naar HR' }, 'paneer dit gaat naar HR'],
+      ['paneer', 'UB', {}, 'paneer'],
     ];
-    for (const [id, user, waarden, slack, nee] of monsters) {
+    for (const [id, user, waarden, slack, nee, bewijs] of monsters) {
       const d = ACTIES.find((x) => x.id === id);
       const uit = d ? d.naar(waarden, ctx) : null;
       const tekst = uit && (uit.commando != null ? uit.commando : uit.toon);
       tel(tekst === slack, `gelijk aan Slack: ${id} stuurt "${uitleg(String(tekst))}" en dat is wat een lid typt`);
       if (tekst !== slack) continue;
       const r = await vraag(user, tekst);
-      const doorLlm = r.antwoord === valbak && r.antwoord !== '';
+      const doorLlm = r.antwoord === valbak && r.antwoord !== '' && !(bewijs && bewijs());
       tel(r.respond > 0 && !/Onbekend commando/i.test(r.antwoord) && !doorLlm && !(nee && nee.test(r.antwoord)),
         `gelijk aan Slack: ${id} wordt herkend door de bot (${r.respond} uitvoer, geen onbekend commando, niet de LLM-valbak, naam gevonden)`);
     }
-    // Elk commando in de definities van Vandaag moet de bot kennen (de stand van UA somt ze op).
+    // De Home-acties van Spelen (veiling_bied_*, de opties van het menu Spellen): de uitkomst moet een knop of keuze zijn die in
+    // de echte Home staat, in de klassieke Home en in Home 2.0 (daar heeft elke optie een knop naslag_<optie>, geen keuzelijst).
+    {
+      const { verzendVorm } = require('../../app/acties.js');
+      vol();
+      const def = (id) => ACTIES.find((x) => x.id === id);
+      for (const [versie, bouw] of [['klassiek', bouwAppHomeBlocks], ['2.0', bouwAppHome2Blocks]]) {
+        const blocks = bouw('UA');
+        for (const knop of ['veiling_bied_1', 'veiling_bied_3']) {
+          const uit = def('veiling_bod').naar({}, maakCtx({ namen, knop: { action_id: knop } }));
+          const vorm = verzendVorm(uit, blocks);
+          tel(!vorm.fout && vorm.body.action.action_id === knop, `gelijk aan Slack: ${versie}: ${knop} gaat als dezelfde Home-knop (${vorm.fout || vorm.body.action.block_id})`);
+        }
+        for (const [id, optie] of [['casino_naslag', 'casino'], ['veiling', 'veiling'], ['kvdd', 'kvdd'], ['winkel', 'winkel']]) {
+          // Klassiek: de keuze uit home_menu_spel. Home 2.0: de knop naslag_<optie> waarmee Spelen het scherm opent.
+          const knop = versie === '2.0' ? { action_id: `naslag_${optie}` } : null;
+          const vorm = verzendVorm(def(id).naar({}, maakCtx({ namen, knop })), blocks);
+          const doel = versie === '2.0' ? vorm.body && vorm.body.action.action_id === `naslag_${optie}` : vorm.body && vorm.body.action.selected_option.value === optie;
+          tel(!vorm.fout && doel, `gelijk aan Slack: ${versie}: het menu Spellen opent ${optie} (${vorm.fout || (versie === '2.0' ? 'knop' : 'keuzelijst')})`);
+        }
+        if (versie === '2.0') {
+          const vorm = verzendVorm(def('winkel').naar({}, maakCtx({ namen })), blocks);
+          console.log(`  (Home 2.0 heeft geen keuzelijst home_menu_spel: een keuze zonder knop geeft ${vorm.fout || 'een verzoek'}; zo opent de app het menu dan niet)`);
+        }
+      }
+    }
+    // Elk commando in de definities van Vandaag en Spelen moet de bot kennen (de stand van UA somt ze op).
     const bekend = new Set(((await appStand('UA')).commandos || []).map((c) => c.woord));
-    for (const d of ACTIES.filter((x) => x.tab === 'vandaag')) {
+    for (const d of ACTIES.filter((x) => x.tab === 'vandaag' || x.tab === 'spelen')) {
       for (const sl of d.sleutels.filter((k) => k.startsWith('cmd:'))) tel(bekend.has(sl.slice(4)), `gelijk aan Slack: ${sl} staat in de commandolijst van de bot`);
     }
     console.log(`gelijk aan Slack: ${ok} ✔, ${slecht} ✖`);

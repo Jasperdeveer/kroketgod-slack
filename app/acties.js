@@ -1,5 +1,5 @@
 // De Tempel 2.0: het register van schermen (één definitie per commando of Home-knop) en het vangnet dat laat zien wat
-// nog geen eigen scherm heeft. De definities van Vandaag staan hieronder (Taak 12); Spelen, Het Rijk en Ik komen in Taak 13 en 14.
+// nog geen eigen scherm heeft. De definities van Vandaag (Taak 12) en Spelen (Taak 13) staan hieronder; Het Rijk en Ik komen in Taak 14.
 // Een definitie: { id, titel, icoon, tab, sectie, sleutels: ['cmd:duel', 'knop:open_duel', 'menu:casino'], velden: [...],
 //   naar(waarden, ctx) → { commando } | { actie: { action_id, value? } } | { toon }, zichtbaar?(stand) }.
 //   ctx (actiescherm.js, maakCtx): { naam(id) → de bijnaam, stand }. naar mag gooien (bijv. Error('reden')): de knop
@@ -133,6 +133,246 @@
       sleutels: ['cmd:sus', 'knop:sus_vete'],
       naar: () => ({ commando: 'sus' }),
     },
+  );
+
+  // ── Spelen (Taak 13). Elke grammatica is bevestigd in index.js (regelnummers bij het commando). ──
+  // Geen grens uit de bot wordt hier nagebouwd (Review Focus 4): een getal gaat letterlijk, de bot weigert zelf.
+  // `gun` staat al bij Vandaag (gunnen: cmd:gun en knop:open_gunst); een tweede definitie met die sleutel mag niet.
+  const getalTekst = (n, veld) => {
+    if (typeof n !== 'number' || !Number.isFinite(n)) throw new Error(veld);
+    return String(n);
+  };
+  // De opties van de keuzelijst home_menu_spel (MENU_VENSTERS, index.js:20349) openen het venster van de bot via
+  // de keuze (index.js:21263 openNaslag). In Home 2.0 is dat de knop naslag_<optie>; kwam het scherm daarvandaan (ctx.knop),
+  // dan gaat die knop zelf.
+  const naarVenster = (optie) => (w, ctx) => {
+    const k = ctx && ctx.knop;
+    return k && k.action_id === `naslag_${optie}`
+      ? { actie: { action_id: k.action_id } }
+      : { actie: { action_id: 'home_menu_spel', keuze: optie } };
+  };
+
+  ACTIES.push(
+    // ── Strijd ──
+    // duel: index.js:7635, "duel <naam>" naar voerDuel. open_duel (bouwDuelModal, index.js:21373) roept met zijn submit
+    // (index.js:21635) dezelfde voerDuel aan; het wapen in dat venster kleurt alleen het verhaal, het bepaalt de winnaar niet.
+    {
+      id: 'duel', titel: 'Heilig frituurduel', icoon: '⚔️', tab: 'spelen', sectie: 'strijd', knop: 'Uitdagen',
+      sleutels: ['cmd:duel', 'knop:open_duel'],
+      velden: [{ naam: 'tegen', soort: 'lid', label: 'Uw tegenstander', weergave: 'kaarten' }],
+      naar(w, ctx) {
+        if (!w.tegen) throw new Error('tegen');
+        return { commando: `duel ${ctx.naam(w.tegen)}` };
+      },
+    },
+
+    // roof: index.js:7649, "roof <naam>" naar voerRoof (zonder naam alleen de uitleg). open_roof (index.js:21346) en modal_roof (index.js:21736) gebruiken voerRoof.
+    {
+      id: 'roof', titel: 'De Grote Kroketroof', icoon: '🥷', tab: 'spelen', sectie: 'strijd', knop: 'Beroven',
+      sleutels: ['cmd:roof', 'knop:open_roof'],
+      velden: [{ naam: 'doelwit', soort: 'lid', label: 'Wie berooft u?', weergave: 'kaarten' }],
+      naar(w, ctx) {
+        if (!w.doelwit) throw new Error('doelwit');
+        return { commando: `roof ${ctx.naam(w.doelwit)}` };
+      },
+    },
+
+    // troon: index.js:7796. "troon" (of "troon status") toont de stand, "troon uitdagen" bestijgt of daagt de koning uit (3 punten inzet, index.js:7846).
+    {
+      id: 'troon', titel: 'De Troon van de Frituur', icoon: '👑', tab: 'spelen', sectie: 'strijd', knop: 'Naar de troon',
+      sleutels: ['cmd:troon'],
+      velden: [{ naam: 'soort', soort: 'keuze', label: 'Wat doet u?', waarde: 'aanschouwen', opties: [
+        { waarde: 'aanschouwen', tekst: '👁️ De troon aanschouwen' }, { waarde: 'uitdagen', tekst: '⚔️ De kroon grijpen (3 punten inzet)' }] }],
+      naar(w) {
+        if (w.soort === 'aanschouwen') return { commando: 'troon' };
+        if (w.soort === 'uitdagen') return { commando: 'troon uitdagen' };
+        throw new Error('soort');
+      },
+    },
+
+    // tribunaal: index.js:8439. "tribunaal" geeft het lopende tribunaal of het overzicht, "tribunaal <naam>" draagt voor (startTribunaal).
+    {
+      id: 'tribunaal', titel: 'Het Tribunaal der Vergetelheid', icoon: '⚖️', tab: 'spelen', sectie: 'strijd', knop: 'Naar het tribunaal',
+      sleutels: ['cmd:tribunaal'],
+      velden: [
+        { naam: 'soort', soort: 'keuze', label: 'Wat wilt u?', waarde: 'overzicht', opties: [
+          { waarde: 'overzicht', tekst: '📜 Het overzicht' }, { waarde: 'voordragen', tekst: '⚖️ Een lid voordragen' }] },
+        { naam: 'lid', soort: 'lid', label: 'Wie draagt u voor?', optioneel: true },
+      ],
+      naar(w, ctx) {
+        if (w.soort === 'overzicht') return { commando: 'tribunaal' };
+        if (w.soort !== 'voordragen') throw new Error('soort');
+        if (!w.lid) throw new Error('lid');
+        return { commando: `tribunaal ${ctx.naam(w.lid)}` };
+      },
+    },
+
+    // gelekaart: index.js:7998, "gelekaart <naam> <reden>" (of "waarschuw"). parseerNaamEnReden (index.js:3418) zoekt de langste
+    // naam vooraan, dus een bijnaam met spaties werkt; de rest is de reden.
+    {
+      id: 'gelekaart', titel: 'De gele kaart', icoon: '🟨', tab: 'spelen', sectie: 'strijd', knop: 'Kaart tonen',
+      sleutels: ['cmd:gelekaart'],
+      velden: [
+        { naam: 'lid', soort: 'lid', label: 'Wie krijgt de gele kaart?', weergave: 'kaarten' },
+        { naam: 'reden', soort: 'tekst', label: 'Waarom?', hint: 'De Raad stemt daarna vijf minuten met emoji\'s.', max: 300 },
+      ],
+      naar(w, ctx) {
+        if (!w.lid) throw new Error('lid');
+        if (!heeft(w.reden)) throw new Error('reden');
+        return { commando: `gelekaart ${ctx.naam(w.lid)} ${eenRegel(w.reden)}` };
+      },
+    },
+
+    // aanval: index.js:7668, "aanval" of "aanval offer" naar voerBamischijfAanval(…, /\boffer\b/). De raidknoppen bamischijf_aanval en
+    // bamischijf_offer (raidKnop, index.js:21273) roepen dezelfde functie aan met metOffer onwaar of waar: het commando geeft
+    // dus hetzelfde resultaat, ook al meldt Slack de uitkomst anders (Home-melding in plaats van een privébericht).
+    {
+      id: 'aanval', titel: 'Val de weekvijand aan', icoon: '🗡️', tab: 'spelen', sectie: 'strijd', knop: 'Aanvallen',
+      sleutels: ['cmd:aanval', 'knop:bamischijf_aanval', 'knop:bamischijf_offer'],
+      velden: [{ naam: 'soort', soort: 'keuze', label: 'Hoe valt u aan?', waarde: 'gewoon', opties: [
+        { waarde: 'gewoon', tekst: '🗡️ Een gewone aanval' }, { waarde: 'offer', tekst: '🕯️ Met een offer (1 punt)' }] }],
+      naar(w) {
+        if (w.soort === 'gewoon') return { commando: 'aanval' };
+        if (w.soort === 'offer') return { commando: 'aanval offer' };
+        throw new Error('soort');
+      },
+    },
+
+    // zondebok: index.js:7472, zonder argument: de Kroket God wijst willekeurig iemand aan (één keer per dag), dus geen { toon }.
+    {
+      id: 'zondebok', titel: 'De zondebok', icoon: '🐐', tab: 'spelen', sectie: 'strijd', knop: 'Een zondebok aanwijzen',
+      sleutels: ['cmd:zondebok'],
+      naar: () => ({ commando: 'zondebok' }),
+    },
+
+    // alliantie: index.js:8156. "alliantie" of "alliantie overzicht" (een openbaar bericht), "alliantie verbreek", anders "alliantie <naam>" (sluiten of aansluiten).
+    {
+      id: 'alliantie', titel: 'Het Heilig Verbond', icoon: '🤝', tab: 'spelen', sectie: 'strijd', knop: 'Verbond',
+      sleutels: ['cmd:alliantie'],
+      velden: [
+        { naam: 'soort', soort: 'keuze', label: 'Wat wilt u?', waarde: 'overzicht', opties: [
+          { waarde: 'overzicht', tekst: '📜 Het overzicht' }, { waarde: 'sluit', tekst: '🤝 Een verbond sluiten' }, { waarde: 'verbreek', tekst: '💔 Mijn verbond verbreken' }] },
+        { naam: 'lid', soort: 'lid', label: 'Met wie sluit u een verbond?', optioneel: true },
+      ],
+      naar(w, ctx) {
+        if (w.soort === 'overzicht') return { commando: 'alliantie overzicht' };
+        if (w.soort === 'verbreek') return { commando: 'alliantie verbreek' };
+        if (w.soort !== 'sluit') throw new Error('soort');
+        if (!w.lid) throw new Error('lid');
+        return { commando: `alliantie ${ctx.naam(w.lid)}` };
+      },
+    },
+
+    // ── Geluk ──
+    // offer: index.js:7788, "offer <getal>" naar voerOffer (geen getal wordt 0). open_offer (index.js:21492) en modal_offer (index.js:21875) gebruiken voerOffer.
+    {
+      id: 'offer', titel: 'Het Grote Vetbad', icoon: '🎲', tab: 'spelen', sectie: 'geluk', knop: 'Offeren',
+      sleutels: ['cmd:offer', 'knop:open_offer'],
+      velden: [{ naam: 'aantal', soort: 'getal', label: 'Hoeveel kroketpunten offert u?' }],
+      naar: (w) => ({ commando: `offer ${getalTekst(w.aantal, 'aantal')}` }),
+    },
+
+    // gok: index.js:7949, "gok krokant" of "gok slap" naar plaatsKroketGok (de Home-knop doet hetzelfde).
+    {
+      id: 'gok', titel: 'Gok op de Kroket van de Dag', icoon: '🥖', tab: 'spelen', sectie: 'geluk', knop: 'Gokken',
+      sleutels: ['cmd:gok'],
+      velden: [{ naam: 'keuze', soort: 'keuze', label: 'Hoe wordt het oordeel?', opties: [
+        { waarde: 'krokant', tekst: '🥖 Krokant' }, { waarde: 'slap', tekst: '💀 Slap korstje' }] }],
+      naar(w) {
+        if (!['krokant', 'slap'].includes(w.keuze)) throw new Error('keuze');
+        return { commando: `gok ${w.keuze}` };
+      },
+    },
+
+    // bingo: index.js:7756. "bingo" toont de kaart, "bingo <nummer> <bewijs>" claimt (verwerkBingoClaim). De bingokaart in het
+    // Home-menu (naslag bingokaart, index.js:20210) toont dezelfde regels als het commando, dus die valt hier ook onder.
+    {
+      id: 'bingo', titel: 'Kroket-bingo', icoon: '🎯', tab: 'spelen', sectie: 'geluk', knop: 'Bingo',
+      sleutels: ['cmd:bingo', 'menu:bingokaart', 'knop:naslag_bingokaart'],
+      velden: [
+        { naam: 'soort', soort: 'keuze', label: 'Wat wilt u?', waarde: 'tonen', opties: [
+          { waarde: 'tonen', tekst: '📜 De kaart bekijken' }, { waarde: 'claimen', tekst: '✅ Een opdracht claimen' }] },
+        { naam: 'nummer', soort: 'getal', label: 'Welke opdracht heeft u volbracht?', uitleg: 'Het nummer op de kaart. Alleen bij een claim.' },
+        { naam: 'bewijs', soort: 'tekst', label: 'Uw bewijs', optioneel: true, max: 300, hint: 'Wat deed u, of een link. De Raad weegt uw bewijs. Alleen bij een claim.' },
+      ],
+      naar(w) {
+        if (w.soort === 'tonen') return { commando: 'bingo' };
+        if (w.soort !== 'claimen') throw new Error('soort');
+        return { commando: ['bingo', getalTekst(w.nummer, 'nummer'), eenRegel(w.bewijs)].filter(Boolean).join(' ') };
+      },
+    },
+
+    // casino: index.js:7000, "casino" opent het speelvenster (openCasino). open_casino (index.js:15353) doet hetzelfde, met dezelfde
+    // toegangscontrole; alleen de weigering komt daar in de Home en hier als antwoord.
+    {
+      id: 'casino', titel: 'Het Casino', icoon: '🎰', tab: 'spelen', sectie: 'geluk', knop: 'Naar het casino',
+      sleutels: ['cmd:casino', 'knop:open_casino'],
+      naar: () => ({ commando: 'casino' }),
+    },
+
+    // ── Handel ──
+    // bied: index.js:7677, "bied <getal>" naar plaatsVeilingBod (hoogste bod, saldo en sluiting toetst de bot).
+    {
+      id: 'bied', titel: 'Bieden op de veiling', icoon: '🔨', tab: 'spelen', sectie: 'handel', knop: 'Bieden',
+      sleutels: ['cmd:bied'],
+      velden: [{ naam: 'bod', soort: 'getal', label: 'Uw bod in kroketpunten' }],
+      naar: (w) => ({ commando: `bied ${getalTekst(w.bod, 'bod')}` }),
+    },
+
+    // veiling_bied_1 en _3 (veilingKnop, index.js:21284) bieden relatief aan het hoogste bod op dat moment (hoogste + 1 of + 3).
+    // De stand kent dat bod niet, dus er is geen "bied <getal>" dat hetzelfde doet: de knop gaat zelf, de exacte die is
+    // aangetikt (ctx.knop), anders +1 (de eerste knop van de veiling).
+    {
+      id: 'veiling_bod', titel: 'Snel bieden', icoon: '💰', tab: 'spelen', sectie: 'handel', knop: 'Bieden',
+      sleutels: ['knop:veiling_bied_*'],
+      naar(w, ctx) {
+        const k = ctx && ctx.knop;
+        if (k && /^veiling_bied_/.test(k.action_id)) return { actie: k.value == null ? { action_id: k.action_id } : { action_id: k.action_id, value: k.value } };
+        return { actie: { action_id: 'veiling_bied_1' } };
+      },
+    },
+
+    // winkel: index.js:7904 toont alleen een lijst met tekst; het venster achter het menu (NASLAG winkel, index.js:20097) heeft de
+    // koopknoppen. De bot-venster is dus de volledige winkel, en dat opent de keuze.
+    {
+      id: 'winkel', titel: 'De Heilige Aflatenhandel', icoon: '🏪', tab: 'spelen', sectie: 'handel', knop: 'Naar de winkel',
+      sleutels: ['cmd:winkel', 'menu:winkel', 'knop:naslag_winkel'],
+      naar: naarVenster('winkel'),
+    },
+
+    // gasten: index.js:8369, alleen lezen (gastenVandaagTekst): het antwoord staat meteen op het scherm. Het venster achter het menu
+    // (index.js:20274) toont dezelfde tekst; de wens voor een gast zit daar in een keuzelijst die de app niet in een scherm zet.
+    { id: 'gasten', titel: 'Gasten van vandaag', icoon: '🚪', tab: 'spelen', sectie: 'handel', sleutels: ['cmd:gasten', 'menu:gasten', 'knop:naslag_gasten'], naar: () => ({ toon: 'gasten' }) },
+
+    // invite: index.js:6988, "invite" opent het gastenvenster, "invite bekend" de lijst met bekende gasten (gastToegangReden toetst).
+    {
+      id: 'invite', titel: 'Gasten uitnodigen', icoon: '🎭', tab: 'spelen', sectie: 'handel', knop: 'Uitnodigen',
+      sleutels: ['cmd:invite'],
+      velden: [{ naam: 'soort', soort: 'keuze', label: 'Wie nodigt u uit?', waarde: 'nieuw', opties: [
+        { waarde: 'nieuw', tekst: '🎭 Een nieuwe gast' }, { waarde: 'bekend', tekst: '🔁 Een bekende gast terug' }] }],
+      naar(w) {
+        if (w.soort === 'nieuw') return { commando: 'invite' };
+        if (w.soort === 'bekend') return { commando: 'invite bekend' };
+        throw new Error('soort');
+      },
+    },
+
+    // paneer: index.js:7013, "paneer <zin>" giet de zin tot een emoji (hoogstens enkele woorden, kost punten en een uur wachttijd: de bot toetst).
+    // Zonder zin toont hij de laatste nog eens (lib/emojigieterij.js:325).
+    {
+      id: 'paneer', titel: 'De Emojigieterij', icoon: '🫕', tab: 'spelen', sectie: 'handel', knop: 'Paneren',
+      sleutels: ['cmd:paneer'],
+      velden: [{ naam: 'zin', soort: 'tekst', label: 'Wat moet de Kroket God paneren?', optioneel: true, max: 120,
+        hint: 'Een korte zin, bijvoorbeeld dit gaat naar HR. Leeg laten: de laatste emoji nog eens.' }],
+      naar: (w) => ({ commando: heeft(w.zin) ? `paneer ${eenRegel(w.zin)}` : 'paneer' }),
+    },
+
+    // ── De rest van het menu Spellen (home_menu_spel, index.js:20349): vensters van de bot zonder commando met hetzelfde resultaat.
+    // casino: het venster is de stand en de loterij, het commando opent het speelvenster; dat is niet hetzelfde. veiling en kvdd
+    // hebben geen commando dat het venster toont.
+    { id: 'casino_naslag', titel: 'Casino: de stand', icoon: '🎰', tab: 'spelen', sectie: 'naslag', knop: 'Openen', sleutels: ['menu:casino', 'knop:naslag_casino'], naar: naarVenster('casino') },
+    { id: 'veiling', titel: 'De Grote Veiling', icoon: '🔨', tab: 'spelen', sectie: 'naslag', knop: 'Openen', sleutels: ['menu:veiling', 'knop:naslag_veiling'], naar: naarVenster('veiling') },
+    { id: 'kvdd', titel: 'Kroket van de Dag', icoon: '🥖', tab: 'spelen', sectie: 'naslag', knop: 'Openen', sleutels: ['menu:kvdd', 'knop:naslag_kvdd'], naar: naarVenster('kvdd') },
   );
 
   const NIET_TELLEN = new Set(['knop:home_verversen']);
