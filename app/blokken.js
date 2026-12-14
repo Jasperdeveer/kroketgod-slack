@@ -1,15 +1,15 @@
 // Slack Block Kit -> HTML-tekst voor De Tempel. Puur: geen DOM, geen netwerk.
 // Beveiligingsgrens: alle tekst en attributen gaan door esc(); mrkdwn gaat door app/opmaak.js (eerst escapen, dan
-// opmaken), dat ook de URL van een plaatje en een link toetst. Werkt in de browser (window.Blokken, na opmaak.js) en
-// in Node.
+// opmaken), dat ook de URL van een plaatje en een link toetst. Keuzes tekent hij met de bouwstenen van app/invoer.js:
+// geen keuzelijst (spec §7). Werkt in de browser (window.Blokken, na opmaak.js en invoer.js) en in Node.
 
 (function (root, fabriek) {
   'use strict';
   const node = typeof module === 'object' && module.exports;
-  const api = fabriek(node ? require('./opmaak.js') : root.Opmaak);
+  const api = node ? fabriek(require('./opmaak.js'), require('./invoer.js')) : fabriek(root.Opmaak, root.Invoer);
   if (node) module.exports = api;
   else root.Blokken = api;
-}(typeof self !== 'undefined' ? self : this, function (Opmaak) {
+}(typeof self !== 'undefined' ? self : this, function (Opmaak, Invoer) {
   'use strict';
 
   const { esc } = Opmaak;
@@ -37,38 +37,106 @@
     return src ? `<img class="${klasse}" src="${esc(src)}" alt="${esc(alt)}" loading="lazy">` : '';
   };
 
-  function actieAttrs(el, blockId, ctx) {
+  // Wat een knop of keuze buiten een input-blok meedraagt (data-actie, data-scherm, data-type); app.js stuurt het als
+  // actie, met de keuze erbij.
+  function actieData(el, blockId, ctx) {
     const d = { action_id: el.action_id };
     if (blockId != null) d.block_id = blockId;
     d.type = el.type;
     if (el.value != null) d.value = String(el.value);
-    return ` data-actie="${esc(JSON.stringify(d))}" data-scherm="${esc((ctx && ctx.schermId) || '')}" data-type="${esc(el.type)}"`;
+    return { actie: JSON.stringify(d), scherm: (ctx && ctx.schermId) || '', type: el.type };
+  }
+  function actieAttrs(el, blockId, ctx) {
+    const d = actieData(el, blockId, ctx);
+    return ` data-actie="${esc(d.actie)}" data-scherm="${esc(d.scherm)}" data-type="${esc(d.type)}"`;
   }
 
-  const optieHtml = (o, gekozen) => `<option value="${esc(o.value)}"${gekozen.has(String(o.value)) ? ' selected' : ''}>${plat(o.text)}</option>`;
-  const gekozenSet = (el) => new Set([el.initial_option, ...(el.initial_options || [])].filter(Boolean).map((o) => String(o.value)));
+  // ── Keuzes zonder keuzelijst (spec §7) ──
+  // Hoogstens KNOPPEN_TOT opties: grote knoppen; meer, een optiegroep of een uitleg bij een optie: een lijst om aan te
+  // tikken, met een zoekveld boven ZOEKEN_BOVEN opties. Meer dan één te kiezen: altijd kaartjes met een vinkje.
+  // users_select: het ledenraster, met iedereen uit ctx.namen (zoals Slack iedereen toont). Het contract is dat van
+  // app/invoer.js: een doos met data-naam (de sleutel <block_id>.<action_id>) en knoppen met data-waarde of data-lid en
+  // aria-pressed. Op de doos zet blokken.js data-type, en buiten een input-blok ook data-actie en data-scherm.
+  const KNOPPEN_TOT = 4;
+  const ZOEKEN_BOVEN = 12;
+  const KEUZE = new Set(['static_select', 'multi_static_select', 'overflow', 'users_select', 'radio_buttons', 'checkboxes']);
+  const MEER = new Set(['multi_static_select', 'checkboxes']);
+  const ALTIJD_OPEN = new Set(['radio_buttons', 'checkboxes']); // ook in Slack zichtbaar, zonder plaatshouder
 
-  function selectHtml(el, attrs, opties, meer) {
-    const gekozen = gekozenSet(el);
-    const groepen = (el.option_groups || []).map((g) => `<optgroup label="${esc(platTekst(g.label))}">${(g.options || []).map((o) => optieHtml(o, gekozen)).join('')}</optgroup>`).join('');
-    const kop = meer ? '' : `<option value=""${gekozen.size ? '' : ' selected'} disabled>${plat(el.placeholder) || '&hellip;'}</option>`;
-    return `<select class="kg-keuze"${attrs}${meer ? ' multiple' : ''}>${kop}${(opties || []).map((o) => optieHtml(o, gekozen)).join('')}${groepen}</select>`;
+  // De opties, ook uit option_groups (met de naam van de groep als tussenkop ervoor). Een kapotte optie gooit: dan wordt
+  // dat blok "alleen in Slack" (blokHtml), zoals met de keuzelijst.
+  function keuzeOpties(el) {
+    const optie = (o) => ({ waarde: String(o.value), tekst: platTekst(o.text), uitleg: o.description ? platTekst(o.description) : '' });
+    const uit = (el.options || []).map(optie);
+    for (const g of el.option_groups || []) uit.push({ kop: platTekst(g.label) }, ...(g.options || []).map(optie));
+    return uit;
+  }
+  const gekozenVan = (el) => (el.type === 'users_select'
+    ? (el.initial_user ? [String(el.initial_user)] : [])
+    : [el.initial_option, ...(el.initial_options || [])].filter(Boolean).map((o) => String(o.value)));
+
+  function keuzeHtml(el, { naam, label, data }, ctx) {
+    const gekozen = gekozenVan(el);
+    if (el.type === 'users_select') {
+      const namen = (ctx && ctx.namen) || {};
+      return Invoer.ledenRaster(Object.keys(namen).map((id) => ({ id, naam: namen[id] })), { naam, gekozen, label, data });
+    }
+    const opties = keuzeOpties(el);
+    const keuzes = opties.filter((o) => o.kop == null);
+    const meer = MEER.has(el.type);
+    if (!meer && el.type !== 'overflow' && keuzes.length <= KNOPPEN_TOT && opties.every((o) => o.kop == null && !o.uitleg)) {
+      return Invoer.keuzeKnoppen(keuzes, { naam, gekozen, label, data });
+    }
+    return Invoer.keuzeLijst(opties, { naam, meer, gekozen, label, data, zoek: keuzes.length > ZOEKEN_BOVEN });
   }
 
-  function groepHtml(el, attrs, soort, naam, legend) {
-    const gekozen = gekozenSet(el);
-    const items = (el.options || []).map((o) => `<label class="kg-optie"><input type="${soort}" name="${esc(naam)}" value="${esc(o.value)}"${gekozen.has(String(o.value)) ? ' checked' : ''}> <span>${plat(o.text)}</span>${o.description ? ` <small>${plat(o.description)}</small>` : ''}</label>`);
-    return `<fieldset class="kg-groep"${attrs}>${legend ? `<legend class="kg-label">${legend}</legend>` : ''}${items.join('')}</fieldset>`;
+  // Een keuze in een actions-blok, een accessory of een kaart: een tik stuurt meteen de actie (app.js, bij 'invoer'),
+  // zoals de keuzelijst in Slack. Een keuzelijst staat achter een knop met de plaatshouder (of wat er gekozen is), even
+  // klein als in Slack; overflow achter ⋯. Radio en vinkjes staan in Slack open, hier ook. Een confirm vraagt app.js
+  // vóór de keuze (data-bevestig).
+  function keuzeActieHtml(el, blockId, ctx) {
+    const naam = `${blockId == null ? '' : blockId}.${el.action_id}`;
+    const data = actieData(el, blockId, ctx);
+    if (el.confirm && el.confirm.text) data.bevestig = platTekst(el.confirm.text);
+    const ph = platTekst(el.placeholder);
+    if (ALTIJD_OPEN.has(el.type)) return keuzeHtml(el, { naam, label: ph || 'Keuze', data }, ctx);
+    if (el.type === 'overflow') {
+      return `<details class="kg-uitklap"><summary class="kg-uitklap-kop kg-uitklap-meer" aria-label="Meer">&#8943;</summary>${keuzeHtml(el, { naam, label: 'Meer', data }, ctx)}</details>`;
+    }
+    const namen = (ctx && ctx.namen) || {};
+    const nu = el.type === 'users_select'
+      ? (el.initial_user && Object.hasOwn(namen, el.initial_user) ? String(namen[el.initial_user]) : '')
+      : (el.type === 'static_select' && el.initial_option ? platTekst(el.initial_option.text) : '');
+    const kop = esc(nu || ph) || '&hellip;';
+    return `<details class="kg-uitklap"><summary class="kg-uitklap-kop">${kop}</summary>${keuzeHtml(el, { naam, label: ph || 'Keuze', data }, ctx)}</details>`;
   }
 
-  // inInput: veld in een input-blok (name + data-type, geen data-actie); anders een actie met data-actie.
-  function elementHtml(el, blockId, ctx, inInput) {
+  // number_input in een input-blok: plus en min (spec §7), binnen de grenzen van Slack. Zonder ondergrens is die 0; een
+  // beginwaarde buiten de grenzen gaat erbinnen, zonder beginwaarde de ondergrens. Decimalen kan plus en min niet: dan
+  // blijft het een getalveld (elementHtml).
+  const getalUit = (v) => (v == null || String(v).trim() === '' ? NaN : Number(v));
+  function getalHtml(el, naam, label) {
+    const lo = getalUit(el.min_value);
+    const hi = getalUit(el.max_value);
+    const min = Number.isFinite(lo) ? lo : 0;
+    const max = Number.isFinite(hi) ? hi : null;
+    const begin = getalUit(el.initial_value);
+    const waarde = Invoer.stap(Number.isFinite(begin) ? begin : min, 0, { min, max });
+    return Invoer.getalKiezer({ naam, label, waarde, min, max, data: { type: el.type } });
+  }
+  // Een veld dat een bouwsteen van invoer.js wordt (en dus geen <label> om zich heen mag hebben).
+  const isBouwsteen = (el) => !!el && (KEUZE.has(el.type) || (el.type === 'number_input' && !el.is_decimal_allowed));
+
+  // inInput: veld in een input-blok (name of data-naam, en data-type; geen data-actie); anders een actie met data-actie.
+  // label: de vraag van het input-blok, de toegankelijke naam van een bouwsteen.
+  function elementHtml(el, blockId, ctx, inInput, label) {
     if (!el || typeof el !== 'object') return '';
     const naam = `${blockId == null ? '' : blockId}.${el.action_id}`;
+    if (KEUZE.has(el.type)) return inInput ? keuzeHtml(el, { naam, label, data: { type: el.type } }, ctx) : keuzeActieHtml(el, blockId, ctx);
+    if (inInput && isBouwsteen(el)) return getalHtml(el, naam, label);
     const attrs = inInput
       ? ` name="${esc(naam)}" data-type="${esc(el.type)}"`
       : actieAttrs(el, blockId, ctx);
-    const groepAttrs = inInput ? ` data-type="${esc(el.type)}"` : actieAttrs(el, blockId, ctx);
     const ph = ` placeholder="${esc(platTekst(el.placeholder))}"`;
     switch (el.type) {
       case 'button': {
@@ -80,19 +148,6 @@
         const bev = el.confirm && el.confirm.text ? ` data-bevestig="${esc(platTekst(el.confirm.text))}"` : '';
         return `<button type="button" class="kg-knop${stijl}"${actieAttrs(el, blockId, ctx)}${bev}>${plat(el.text)}</button>`;
       }
-      case 'static_select': return selectHtml(el, attrs, el.options, false);
-      case 'multi_static_select': return selectHtml(el, attrs, el.options, true);
-      case 'overflow': {
-        const kop = '<option value="" selected disabled>&#8943;</option>';
-        return `<select class="kg-keuze kg-overflow"${attrs}>${kop}${(el.options || []).map((o) => optieHtml(o, new Set())).join('')}</select>`;
-      }
-      case 'users_select': {
-        const namen = (ctx && ctx.namen) || {};
-        const opties = Object.keys(namen).map((id) => ({ value: id, text: namen[id] }));
-        return selectHtml({ ...el, initial_option: el.initial_user ? { value: el.initial_user } : undefined }, attrs, opties, false);
-      }
-      case 'radio_buttons': return groepHtml(el, groepAttrs, 'radio', naam);
-      case 'checkboxes': return groepHtml(el, groepAttrs, 'checkbox', naam);
       case 'plain_text_input': {
         const gem = `${ph}${el.max_length ? ` maxlength="${esc(el.max_length)}"` : ''}${el.min_length ? ` minlength="${esc(el.min_length)}"` : ''}`;
         if (el.multiline) return `<textarea class="kg-invoer" rows="4"${attrs}${gem}>${esc(el.initial_value)}</textarea>`;
@@ -160,12 +215,10 @@
         if (b.block_id == null || !b.element || b.element.type === 'file_input') return NIET_IN_SLACK; // de server neemt dit niet aan
         const hint = b.hint ? `<small class="kg-hint">${plat(b.hint)}</small>` : '';
         const titel = `${plat(b.label)}${b.optional ? '' : ' *'}`;
-        const soort = { radio_buttons: 'radio', checkboxes: 'checkbox' }[b.element.type];
-        if (soort) { // geen omliggend label: dat zou optie 1 activeren
-          const naam = `${b.block_id}.${b.element.action_id}`;
-          return `<div class="kg-veld">${groepHtml(b.element, ` data-type="${esc(b.element.type)}"`, soort, naam, titel)}${hint}</div>`;
-        }
-        return `<div class="kg-veld"><label class="kg-label"><span>${plat(b.label)}${b.optional ? '' : ' *'}</span>${elementHtml(b.element, b.block_id, ctx, true)}</label>${hint}</div>`;
+        const veld = elementHtml(b.element, b.block_id, ctx, true, platTekst(b.label));
+        // Geen <label> om knoppen heen: een tik op de titel zou de eerste knop kiezen. De vraag is hun aria-label.
+        if (isBouwsteen(b.element)) return `<div class="kg-veld"><span class="kg-label">${titel}</span>${veld}${hint}</div>`;
+        return `<div class="kg-veld"><label class="kg-label"><span>${titel}</span>${veld}</label>${hint}</div>`;
       }
       case 'card': return kaartHtml(b, ctx);
       case 'carousel': return `<div class="kg-carrousel">${(b.elements || []).map((e) => blokHtml(e, ctx)).join('')}</div>`;
@@ -191,5 +244,28 @@
     return (Array.isArray(blocks) ? blocks : []).map((b) => blokHtml(b, ctx || {})).join('');
   }
 
-  return { blokkenNaarHtml, mrkdwnNaarHtml, blokHtml, actieAttrs };
+  // ── De state van een venster: Slack's view.state.values ──
+  // keuzeUit(type, waarden): wat een keuze stuurt, uit de waarden die aan staan (aria-pressed, gelezen in app.js):
+  // selected_option (of null), selected_options of selected_user (of null), zonder de optietekst, zoals de keuzelijst.
+  // stateUit(velden): [{ naam: '<block_id>.<action_id>', type, waarden }] voor een keuze, [{ naam, type, waarde }] voor
+  // plus en min of een tekstveld → { block_id: { action_id: { type, … } } }. Een getal gaat als string, leeg als null.
+  function keuzeUit(type, waarden) {
+    const lijst = (waarden || []).map(String);
+    if (type === 'users_select') return { selected_user: lijst[0] || null };
+    if (MEER.has(type)) return { selected_options: lijst.map((value) => ({ value })) };
+    return { selected_option: lijst.length ? { value: lijst[0] } : null };
+  }
+  function stateUit(velden) {
+    const state = {};
+    for (const v of velden || []) {
+      const naam = String(v.naam);
+      const i = naam.indexOf('.');
+      if (i < 0) continue;
+      const w = v.waarden ? keuzeUit(v.type, v.waarden) : { value: v.waarde == null || v.waarde === '' ? null : String(v.waarde) };
+      (state[naam.slice(0, i)] ||= {})[naam.slice(i + 1)] = { type: v.type, ...w };
+    }
+    return state;
+  }
+
+  return { blokkenNaarHtml, mrkdwnNaarHtml, blokHtml, actieAttrs, stateUit, keuzeUit, KEUZE };
 }));

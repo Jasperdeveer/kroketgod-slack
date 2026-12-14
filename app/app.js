@@ -642,25 +642,20 @@
     });
   }
 
-  // Slack's view.state.values uit de invoervelden (name="<block_id>.<action_id>", geen data-actie).
+  // Slack's view.state.values uit de invoervelden zonder data-actie: een bouwsteen van invoer.js (knoppen, lijst, raster:
+  // wat aan staat; plus en min: het getal; data-naam="<block_id>.<action_id>") of een tekstveld (name). De Slack-vorm
+  // maakt Blokken.stateUit.
+  const gekozenIn = (doos) => [...doos.querySelectorAll('[aria-pressed="true"]')].map((k) => k.dataset.lid ?? k.dataset.waarde);
   function verzamelState(wortel) {
-    const state = {};
+    const velden = [];
     for (const el of wortel.querySelectorAll('[data-type]:not([data-actie])')) {
       const type = el.dataset.type;
-      const naam = el.tagName === 'FIELDSET' ? el.querySelector('input')?.name : el.name;
-      if (!naam) continue;
-      const i = naam.indexOf('.');
-      let w;
-      if (el.tagName === 'FIELDSET') {
-        const aan = [...el.querySelectorAll('input:checked')].map((x) => ({ value: x.value }));
-        w = type === 'checkboxes' ? { selected_options: aan } : { selected_option: aan[0] || null };
-      } else if (type === 'users_select') w = { selected_user: el.value || null };
-      else if (el.multiple) w = { selected_options: [...el.selectedOptions].map((o) => ({ value: o.value })) };
-      else if (el.tagName === 'SELECT') w = { selected_option: el.value ? { value: el.value } : null };
-      else w = { value: el.value === '' ? null : el.value };
-      (state[naam.slice(0, i)] ||= {})[naam.slice(i + 1)] = { type, ...w };
+      if (el.dataset.naam != null) {
+        if (el.dataset.soort === 'getal') velden.push({ naam: el.dataset.naam, type, waarde: el.querySelector('output')?.textContent ?? '' });
+        else velden.push({ naam: el.dataset.naam, type, waarden: gekozenIn(el) });
+      } else if (el.name) velden.push({ naam: el.name, type, waarde: el.value });
     }
-    return state;
+    return window.Blokken.stateUit(velden);
   }
 
   // Slack laat een leeg verplicht veld niet door, en de handlers rekenen daarop.
@@ -679,7 +674,9 @@
   // Elke fout onder het veld van zijn block_id; zonder zo'n veld als toast.
   function toonFouten(v, fouten) {
     for (const [blockId, tekst] of Object.entries(fouten)) {
-      const veld = [...v.el.querySelectorAll('[name]')].find((x) => x.name.startsWith(`${blockId}.`));
+      // Een tekstveld heeft name, een bouwsteen van invoer.js data-naam (beide "<block_id>.<action_id>").
+      const veld = [...v.el.querySelectorAll('[name], [data-naam][data-type]')]
+        .find((x) => (x.getAttribute('name') ?? x.dataset.naam).startsWith(`${blockId}.`));
       const p = document.createElement('p');
       p.className = 'kg-fout';
       p.textContent = tekst;
@@ -1084,20 +1081,26 @@
     }
   });
 
-  // Keuzelijsten en groepen in een actions-blok: meteen versturen, zoals in Slack.
-  document.addEventListener('change', (ev) => {
-    const el = ev.target.closest('[data-actie]');
-    if (!el || (!el.dataset.scherm && !el.closest('[data-bron]'))) return;
-    const type = el.dataset.type;
-    let keuze;
-    if (el.tagName === 'FIELDSET') {
-      const aan = [...el.querySelectorAll('input:checked')].map((x) => ({ value: x.value }));
-      keuze = type === 'checkboxes' ? { selected_options: aan } : { selected_option: aan[0] };
-    } else if (type === 'users_select') keuze = { selected_user: el.value };
-    else if (el.multiple) keuze = { selected_options: [...el.selectedOptions].map((o) => ({ value: o.value })) };
-    else if (el.value) keuze = { selected_option: { value: el.value } };
-    else return; // de lege plaatshouder
-    doe(() => (el.dataset.scherm ? actie(el, keuze) : bronActie(el, keuze)));
+  // Een keuze buiten een input-blok (knoppen, lijst of raster met data-actie op de doos; blokken.js): een tik stuurt
+  // meteen de actie, zoals de keuzelijst in Slack. Invoer.koppel heeft de keuze dan al gezet en meldt hem met 'invoer'.
+  // Met een confirm vraagt de Tempel het eerst (in de vangfase, dus vóór Invoer de keuze zet): nee laat alles staan.
+  const keuzeDoos = (el) => {
+    const doos = el && el.closest && el.closest('[data-actie]');
+    return doos && window.Blokken.KEUZE.has(doos.dataset.type) && (doos.dataset.scherm || doos.closest('[data-bron]')) ? doos : null;
+  };
+  document.addEventListener('click', (ev) => {
+    const knop = ev.target.closest && ev.target.closest('.inv-knop');
+    const doos = knop && keuzeDoos(knop);
+    if (doos && doos.dataset.bevestig && !confirm(doos.dataset.bevestig)) { ev.stopPropagation(); ev.preventDefault(); }
+  }, true);
+  document.addEventListener('invoer', (ev) => {
+    const doos = keuzeDoos(ev.target);
+    if (!doos) return;
+    const keuze = window.Blokken.keuzeUit(doos.dataset.type, gekozenIn(doos));
+    if (keuze.selected_option === null || keuze.selected_user === null) return;
+    // Eén keuze is klaar: de uitklap gaat dicht. Met vinkjes blijft hij open voor de volgende.
+    if (!keuze.selected_options) doos.closest('details')?.removeAttribute('open');
+    doe(() => (doos.dataset.scherm ? actie(doos, keuze) : bronActie(doos, keuze)));
   });
 
   document.addEventListener('visibilitychange', () => {

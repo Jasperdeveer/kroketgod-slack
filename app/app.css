@@ -456,7 +456,7 @@ body.vel-open .tempel {
 .code-form { display: flex; flex-direction: column; gap: 12px; }
 .veld-label { display: flex; flex-direction: column; gap: 8px; color: var(--dim); font-size: 15px; }
 .invoer { width: 100%; min-height: 48px; padding: 10px 14px; border: 1px solid var(--kaart-rand); border-radius: 14px; background: rgba(8, 5, 3, .6); color: var(--tekst); }
-.invoer:focus, .kg-invoer:focus, .kg-keuze:focus { outline: none; border-color: var(--goud); box-shadow: 0 0 0 3px rgba(232, 183, 90, .18); }
+.invoer:focus, .kg-invoer:focus { outline: none; border-color: var(--goud); box-shadow: 0 0 0 3px rgba(232, 183, 90, .18); }
 input.code { font-size: 28px; letter-spacing: 8px; text-align: center; }
 .welkom-klaar { display: flex; flex-direction: column; gap: 14px; text-align: left; }
 .welkom-gezegend { margin: 0; font: 400 24px/1.2 var(--sier); color: var(--titel); text-align: center; }
@@ -1091,16 +1091,11 @@ code { font: 13px ui-monospace, Menlo, monospace; }
 .kg-knop--primary { border-color: transparent; background: var(--knop-hoofd); color: var(--tint-tekst); box-shadow: 0 1px 0 rgba(255, 245, 210, .55) inset, 0 6px 20px rgba(232, 160, 60, .3); }
 .kg-knop--danger { border-color: var(--rood); color: var(--rood); }
 .kg-knop:disabled { opacity: .45; }
-.kg-keuze, .kg-invoer { width: 100%; min-height: 44px; padding: 10px 12px; color: var(--tekst); background: rgba(8, 5, 3, .6); border: 1px solid var(--kaart-rand); border-radius: 14px; }
-.kg-acties .kg-keuze, .kg-bijlage .kg-keuze { width: auto; }
+.kg-invoer { width: 100%; min-height: 44px; padding: 10px 12px; color: var(--tekst); background: rgba(8, 5, 3, .6); border: 1px solid var(--kaart-rand); border-radius: 14px; }
 textarea.kg-invoer { resize: vertical; }
 .kg-veld { display: flex; flex-direction: column; gap: 4px; }
 .kg-label { display: flex; flex-direction: column; gap: 6px; font-weight: 600; }
 .kg-hint { color: var(--dim); font-size: 13px; }
-.kg-groep { display: flex; flex-direction: column; gap: 8px; margin: 0; padding: 0; border: 0; }
-.kg-groep > legend { padding: 0; margin-bottom: 6px; }
-.kg-optie { display: flex; gap: 8px; align-items: baseline; }
-.kg-optie small { color: var(--dim); }
 input[type=radio], input[type=checkbox] { accent-color: var(--tint); }
 .kg-fout { margin: 2px 0 0; color: var(--rood); font-size: 14px; }
 
@@ -1347,9 +1342,38 @@ span.reactie { cursor: default; }
 /* tekstvak */
 .inv-vak { box-sizing: border-box; width: 100%; min-height: 88px; padding: 12px; border-radius: 14px; border: 1px solid var(--kaart-rand); background: var(--vlak); color: var(--tekst); font: inherit; font-size: 16px; resize: vertical; }
 .inv-vak::placeholder { color: var(--zacht); }
+/* lijst om aan te tikken (meer dan 4 opties; ook de vensters van de bot): rijen zoals in iOS, rondje of vinkje rechts */
+.inv-lijst { display: flex; flex-direction: column; overflow: hidden; border: 1px solid var(--kaart-rand); border-radius: 14px; background: var(--vlak); }
+.inv-rij { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 48px; padding: 10px 14px; border: 0; background: none; text-align: left; }
+.inv-rij + .inv-rij { border-top: 1px solid var(--lijn); }
+.inv-rij:active { background: var(--goud-zacht); }
+.inv-rij-tekst { flex: 1; min-width: 0; font-size: 16px; line-height: 1.3; overflow-wrap: anywhere; }
+.inv-rij-uitleg { flex: 0 1 auto; max-width: 45%; color: var(--zacht); font-size: 13px; text-align: right; overflow-wrap: anywhere; }
+.inv-rij::after { content: ''; display: grid; place-items: center; flex: none; width: 22px; height: 22px; box-sizing: border-box; border: 1.5px solid var(--kaart-rand); border-radius: 50%; }
+.inv-meer .inv-rij::after { border-radius: 7px; }
+.inv-rij[aria-pressed="true"]::after { content: '\2713'; border-color: transparent; background: var(--knop-hoofd); color: var(--tint-tekst); font: 800 12px/1 sans-serif; }
+.inv-rij[aria-pressed="true"] .inv-rij-tekst { color: var(--goud-licht); font-weight: 600; }
+.inv-lijst-kop { margin: 0; padding: 14px 14px 4px; color: var(--zacht); font-size: 11.5px; font-weight: 700; letter-spacing: 1.2px; text-transform: uppercase; }
+.inv-lijst-kop + .inv-rij { border-top: 0; }
+.inv-zoek { box-sizing: border-box; width: 100%; min-height: 44px; margin: 0; padding: 10px 14px; border: 0; border-bottom: 1px solid var(--lijn); background: var(--vlak-2); color: var(--tekst); font: inherit; font-size: 16px; }
+.inv-zoek::placeholder { color: var(--zacht); }
+.inv-zoek:focus-visible { outline: 2px solid var(--tint); outline-offset: -2px; }
+/* een keuze buiten een input-blok (blokken.js): een knop met de plaatshouder die de keuzes uitklapt, zo klein als in Slack */
+.kg-uitklap-kop { display: inline-flex; align-items: center; gap: 10px; min-height: 44px; padding: 8px 16px; border: 1px solid var(--kaart-rand); border-radius: 14px; background: var(--goud-zacht); color: var(--tint); font-size: 16px; font-weight: 600; list-style: none; cursor: pointer; -webkit-tap-highlight-color: transparent; }
+.kg-uitklap-kop::-webkit-details-marker { display: none; }
+.kg-uitklap-kop::after { content: ''; width: 7px; height: 7px; border-right: 2px solid currentColor; border-bottom: 2px solid currentColor; transform: translateY(-2px) rotate(45deg); }
+.kg-uitklap[open] > .kg-uitklap-kop::after { transform: translateY(2px) rotate(-135deg); }
+.kg-uitklap-kop:focus-visible { outline: 2px solid var(--tint); outline-offset: 2px; }
+.kg-uitklap-meer { justify-content: center; min-width: 44px; padding: 8px 12px; font-size: 20px; line-height: 1; }
+.kg-uitklap-meer::after { display: none; }
+.kg-uitklap > .inv { margin-top: 8px; }
+.kg-acties > .kg-uitklap[open], .kg-acties > .inv { flex: 1 1 100%; }
+.kg-sectie > .kg-bijlage:has(> .kg-uitklap[open], > .inv) { grid-column: 1 / -1; grid-row: auto; }
 @media (prefers-reduced-motion: no-preference) {
   .inv-lid .inv-av, .inv-lidkaart, .inv-rond { transition: box-shadow .15s, background .15s; }
   .inv-kaarten { scroll-behavior: smooth; }
+  .inv-rij { transition: background-color .15s; }
+  .kg-uitklap-kop::after { transition: transform .15s; }
 }
 
 /* ── De uitslag (uitslag.js): het antwoord na een actie, groot in een vel ── */
