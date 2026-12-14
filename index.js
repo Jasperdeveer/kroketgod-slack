@@ -7397,8 +7397,9 @@ async function voerKroketCommandoUit({ command, respond, client }) {
       const roemData = loadRoem();
       const allMembers = loadMembers();
       const troonKoning = readJSON('troon.json', { koningId: null }).koningId;
-      // Sorteer op weekscore voor de competitie-positie
-      const gesorteerd = Object.entries(scores).sort((a, b) => b[1] - a[1]);
+      // Sorteer op weekscore voor de competitie-positie. Alleen huidige leden, net als de Home:
+      // een gearchiveerd lid houdt zijn score en roem (voor herstel), maar hoort niet op de lijst.
+      const gesorteerd = Object.entries(scores).filter(([id]) => allMembers[id]).sort((a, b) => b[1] - a[1]);
       const lijst = gesorteerd.map(([id, score]) => {
         const roem = roemData[id] || 0;
         const rang = getRang(roem);
