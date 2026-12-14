@@ -1878,3 +1878,6 @@ button.vd-open:disabled { opacity: .55; }
 @media (prefers-reduced-motion: reduce) {
   .ik-rij { transition: none; }
 }
+/* De knop plakt onderaan het actievel (sticky): uitgeschakeld blijft hij dicht, zodat de kaarten er niet doorheen
+   schijnen (simulator 15 dec). Donkerbruin met gedempt goud, geen gloed. */
+.vel--actie .as-knop:disabled { opacity: 1; border-color: #5c4724; background: linear-gradient(180deg, #4a3818, #3b2c12); color: #b8975a; box-shadow: none; text-shadow: none; }

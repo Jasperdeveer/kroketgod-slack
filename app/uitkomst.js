@@ -31,6 +31,7 @@
     const n = getal(verschil) ? verschil : 0;
     if (spel && soort === 'feest' && n > 0) return { tekst: `Gewonnen · +${n}`, toon: 'winst' };
     if (spel && soort === 'somber' && n < 0) return { tekst: `Verloren · −${-n}`, toon: 'verlies' };
+    if (spel && soort === 'raak') return { tekst: 'Raak', toon: 'neutraal' }; // een klap op de eindbaas (Uitslag.toonNaKlap)
     return { tekst: 'Gedaan', toon: 'neutraal' };
   }
 

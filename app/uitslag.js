@@ -80,14 +80,34 @@
   //   'eindbaas-geveld': alleen na een klap op de eindbaas (aanval, zie isAanval) terwijl de weekvijand er vóór de klap
   //     nog met HP stond, en hij in de verse stand weg is. De stand zegt niet of hij verslagen werd of ontsnapte: na een
   //     andere actie zegt zijn verdwijnen dus niets.
+  //   'eindbaas-raak': na een klap op de eindbaas staat hij er nog, met minder HP dan vlak vóór de klap. Geen winst of
+  //     verlies (een offer kost een punt, maar is geen nederlaag): de toon wordt 'raak' (toonNaKlap). Bleef zijn HP gelijk
+  //     (de bot weigerde, of de stand zegt het nog niet), dan gelden de gewone regels.
   //   'uitslag-neutraal': de punten van voor en na zijn allebei bekend en gelijk (feest en somber hebben hun eigen kop).
   function grapSoort({ vorigePunten, voor, na, aanval = false } = {}) {
     if (!na || typeof na !== 'object' || na === voor) return '';
     const vijand = (s) => (s && typeof s === 'object' && s.vijand && typeof s.vijand === 'object' ? s.vijand : null);
     const v = vijand(voor);
     if (aanval === true && v && getal(v.hp) && v.hp > 0 && !vijand(na)) return 'eindbaas-geveld';
+    const vn = vijand(na);
+    if (aanval === true && v && getal(v.hp) && vn && getal(vn.hp) && vn.hp < v.hp) return 'eindbaas-raak';
     const nu = na.ik && na.ik.punten;
     return getal(vorigePunten) && getal(nu) && nu === vorigePunten ? 'uitslag-neutraal' : '';
+  }
+
+  // Na het grapje: een klap die raak was, is geen winst of verlies (simulator 15 dec: eerst 'Onbeslist', met een offer zelfs
+  // 'Verloren'). De toon wordt 'raak', met het verschil erbij (de kosten van een offer).
+  function toonNaKlap(tn, soortGrap) {
+    return soortGrap === 'eindbaas-raak' ? { soort: 'raak', verschil: tn.verschil } : tn;
+  }
+
+  // De kop van de uitslag: { kop, winst (het verschil, of null: geen regel), stijl (de klasse: feest, somber, neutraal) }.
+  function kopVan(t = {}) {
+    const n = getal(t.verschil) ? t.verschil : 0;
+    if (t.soort === 'feest') return { kop: 'Gewonnen!', winst: n, stijl: 'feest' };
+    if (t.soort === 'somber') return { kop: 'Verloren', winst: n, stijl: 'somber' };
+    if (t.soort === 'raak') return { kop: 'Raak!', winst: n !== 0 ? n : null, stijl: 'neutraal' };
+    return { kop: 'De uitslag', winst: null, stijl: 'neutraal' };
   }
 
   // Is deze uitkomst een echt spel, met kans of een tegenstander (Tempel 3, F5)? Dan spanning, en winst of verlies uit de
@@ -100,7 +120,7 @@
     return typeof uit.commando === 'string' && SPEL.test(uit.commando.trim());
   }
 
-  const api = { toon, kanaalVanActie, uitslagKaarten, splits, grapSoort, isAanval, isSpel, LUISTER_MS, ONTHUL_MAX };
+  const api = { toon, kanaalVanActie, uitslagKaarten, splits, grapSoort, toonNaKlap, kopVan, isAanval, isSpel, LUISTER_MS, ONTHUL_MAX };
   if (typeof document === 'undefined') return api;
 
   // ── DOM ──
@@ -159,11 +179,12 @@
   // De toon in de DOM: klasse, kop, puntenregel, grapje en confetti. De confetti tekent app.css alleen zonder
   // prefers-reduced-motion (anders blijft er geen stil strooisel staan).
   function zetToon(d, t, grap = '') {
+    const k = kopVan(t);
     d.wortel.classList.remove('uitslag--feest', 'uitslag--somber', 'uitslag--neutraal');
-    d.wortel.classList.add(`uitslag--${t.soort}`);
-    d.kop.textContent = t.soort === 'feest' ? 'Gewonnen!' : t.soort === 'somber' ? 'Verloren' : 'De uitslag';
-    d.winst.hidden = t.soort === 'neutraal';
-    d.winst.textContent = t.soort === 'neutraal' ? '' : punten(t.verschil);
+    d.wortel.classList.add(`uitslag--${k.stijl}`);
+    d.kop.textContent = k.kop;
+    d.winst.hidden = k.winst === null;
+    d.winst.textContent = k.winst === null ? '' : punten(k.winst);
     d.grap.hidden = !grap;
     d.grap.textContent = grap;
     if (t.soort === 'feest') confetti(d.confetti); else d.confetti.textContent = '';
@@ -328,10 +349,11 @@
     const voor = vorigeStand !== undefined ? vorigeStand : t.stand;
     Promise.resolve(t.laadStand({ achteraan: false })).catch(() => null).then(() => {
       const na = t.stand;
-      const tn = toon(vorigePunten, na && na.ik && na.ik.punten);
+      const soortGrap = grapSoort({ vorigePunten, voor, na, aanval });
+      const tn = toonNaKlap(toon(vorigePunten, na && na.ik && na.ik.punten), soortGrap);
       meld(tn);
       if (!vel.el.isConnected) { clearTimeout(wachtKlok); return; }
-      zetToon(d, tn, grapje(grapSoort({ vorigePunten, voor, na, aanval })));
+      zetToon(d, tn, grapje(soortGrap));
       onthul();
     });
 

@@ -72,6 +72,15 @@
       'Onbeslist. Het vet borrelt nog even na.',
       'De Kroket God knikt en zegt verder niets.',
     ]),
+    // De uitslag van een klap die raak was, terwijl de weekvijand er nog staat
+    'eindbaas-raak': Object.freeze([
+      'Raak. Er bladdert een stuk korst van hem af.',
+      'De weekvijand wankelt, maar staat nog in het vet.',
+      'Een deuk in de paneerlaag. Hij voelt het.',
+      'Hij kreunt in zijn frituurmand. Nog niet genoeg.',
+      'Er ligt kruim op de vloer. Het is van hem.',
+      'Het vet spat op. De snack is geraakt, niet geveld.',
+    ]),
     // De uitslag van de klap waarna de weekvijand weg is
     'eindbaas-geveld': Object.freeze([
       'De weekvijand ligt in het vet en komt niet meer boven.',
