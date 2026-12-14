@@ -76,12 +76,13 @@
   // krijgt de aanroeper die lopende belofte, en (met achteraan, de standaard) komt er hoogstens één lading achteraan,
   // zodat wat intussen veranderde toch binnenkomt. Zonder achteraan delen ze alleen de lopende lading. Zo stapelen
   // ladingen niet op de tellers van de server (30 per minuut voor stand, postvak en acties samen; 10 Homes).
+  // laad({ achteraan: false }) deelt voor die ene aanroep alleen de lopende lading (vanzelf verversen).
   function maakSamenloop(werk, { achteraan = true } = {}) {
     let loopt = null;
     let nogEens = false;
-    return function laad() {
+    return function laad({ achteraan: erachter = achteraan } = {}) {
       if (loopt) {
-        if (achteraan) nogEens = true;
+        if (erachter) nogEens = true;
         return loopt;
       }
       loopt = (async () => {
@@ -120,8 +121,37 @@
       return opnieuw ? laatste() > voor : vers();
     };
   }
+
+  // ── De Home en de stand samen verversen ──
+  // Puur (lib/appladen.test.js). Vandaag tekent de beurt, de deadlines en de weekvijand uit de stand, niet uit de Home:
+  // dus ververst de stand mee met de Home. ververs() laadt beide tegelijk (trekken, de verversknop): de stand krijgt
+  // hoogstens één lading achteraan, zodat hij vers is. ververs({ deel: true }) (vanzelf verversen) deelt een stand-lading
+  // die al loopt, zonder een tweede erachter. Pas als beide binnen zijn (gelukt of niet) en er geen verversing meer
+  // loopt: klaar(), één keer. bezig() is true zolang er een loopt.
+  function maakVerversing({ laadHome, laadStand, klaar }) {
+    let lopend = 0;
+    async function ververs({ deel = false } = {}) {
+      lopend += 1;
+      try {
+        await Promise.allSettled([laadHome, () => laadStand({ achteraan: !deel })].map((f) => Promise.resolve().then(f)));
+      } finally {
+        lopend -= 1;
+        if (!lopend) klaar();
+      }
+    }
+    return { ververs, bezig: () => lopend > 0 };
+  }
+  // Puur (lib/appladen.test.js). Vanzelf verversen (elke minuut, bij het wisselen naar Vandaag, bij terugkomen in de
+  // app): mag() zegt of het nu kan (in beeld, op Vandaag, geen vel open, niets bezig), en de Home is minstens na ms oud.
+  // Dan de Home én de stand: ververs({ deel: true }), hoogstens één stand-lading per na ms extra.
+  function maakVanzelfVerversen({ mag, laatste, na, ververs, klok = Date.now }) {
+    return function misschienVerversen() {
+      if (!mag() || klok() - laatste() < na) return undefined;
+      return ververs({ deel: true });
+    };
+  }
   if (typeof window === 'undefined') {
-    module.exports = { maakTikgeheugen, maakHomeKopie, magKopieTonen, maakSamenloop, maakHomeZorg };
+    module.exports = { maakTikgeheugen, maakHomeKopie, magKopieTonen, maakSamenloop, maakHomeZorg, maakVerversing, maakVanzelfVerversen };
     return;
   }
 
@@ -332,6 +362,9 @@
   // (of als hij weggaat): 'tempel:home'.
   let ctx = { namen: {}, emoji: {}, emojiVersie: null }; // uit de laatste Home: namen en werkruimte-emoji
   let laatsteHome = 0;
+  // Lukte de Home niet en staat er geen (ook geen kopie), dan [titel, tekst] van de uitlegkaart in #home; Vandaag toont
+  // hem zelf, want #home is dan verborgen. null zodra er een Home is.
+  let homeFout = null;
   // Het Kanaal hoort het als de namen of de kluis veranderen ('tempel:ctx'). De server stuurt de emoji alleen als wij
   // een andere emojiVersie hebben (of hij ze niet kon ophalen): zonder emoji blijft de kaart die we hebben.
   function zetCtx(nieuw) {
@@ -403,7 +436,8 @@
 
   // ── De stand (De Tempel 2.0, lib/appstand.js) ──
   // Alleen lezen: wat de eigen schermen tonen. Hij laadt na inloggen (samen met de Home), na elke actie die effecten gaf
-  // (naEffecten) en bij trekken om te verversen; niet vaker, want stand, postvak en acties delen op de server één teller
+  // (naEffecten), bij trekken om te verversen en mee met elke Home die vanzelf ververst (maakVerversing, hoogstens één
+  // per I.homeVerversen); niet vaker, want stand, postvak en acties delen op de server één teller
   // van 30 per minuut. Loopt er al een, dan komt er hoogstens één achteraan. Na elke nieuwe stand: 'tempel:stand'. Een
   // fout zegt niets: de schermen houden de vorige stand (of tonen hun lege toestand bij null).
   let stand = null;
@@ -419,8 +453,14 @@
     return stand;
   });
   const naEffecten = (data) => { if (data && Array.isArray(data.effecten) && data.effecten.length) laadStand(); };
-  // Trekken om te verversen en de verversknop van Vandaag: de Home en de stand.
-  const verversAlles = () => Promise.all([doe(laadHome), laadStand()]);
+  // Trekken om te verversen, de verversknop van Vandaag en vanzelf verversen: de Home en de stand samen. Zolang dat
+  // loopt is Tempel.verversing true; daarna één keer 'tempel:ververst' (Vandaag tekent dan één keer, met beide vers).
+  const verversing = maakVerversing({
+    laadHome: () => doe(laadHome),
+    laadStand,
+    klaar: () => document.dispatchEvent(new Event('tempel:ververst')),
+  });
+  const verversAlles = () => verversing.ververs();
 
   // Staat er een echte Home (of een kopie)? Een uitlegkaart (leeg--tijdelijk) telt niet: die mag een kopie vervangen.
   const heeftHome = () => !!$('home').firstElementChild && !$('home').querySelector(':scope > .leeg--tijdelijk');
@@ -438,14 +478,17 @@
       pasToe(kopie.effecten);
     } else {
       $('home').innerHTML = leeg(...zonderKopie, 'leeg--tijdelijk');
+      homeFout = [...zonderKopie];
+      document.dispatchEvent(new Event('tempel:home'));
     }
   }
 
-  function misschienVerversen() {
-    if (document.hidden || $('tempel').hidden || N.huidigeTab() !== 'vandaag' || vellen.length || bezig) return;
-    if (Date.now() - laatsteHome < I.homeVerversen) return;
-    doe(laadHome);
-  }
+  const misschienVerversen = maakVanzelfVerversen({
+    mag: () => !(document.hidden || $('tempel').hidden || N.huidigeTab() !== 'vandaag' || vellen.length || bezig),
+    laatste: () => laatsteHome,
+    na: I.homeVerversen,
+    ververs: verversing.ververs,
+  });
 
   // ── Effecten ──
   // De enige plek die effecten toepast, in de volgorde waarin de handlers ze maakten. Met plek(kaart) komt een nieuwe
@@ -472,6 +515,7 @@
     el.innerHTML = window.Tempellaag.tempelNaarHtml(blocks, { ...ctx, schermId, home });
     if (!home) return;
     laatsteHomeBlokken = blocks;
+    homeFout = null;
     verversMenus();
     document.dispatchEvent(new Event('tempel:home'));
     if (eerste) {
@@ -874,6 +918,7 @@
     standRonde += 1;
     laatsteHome = 0;
     laatsteHomeBlokken = null;
+    homeFout = null;
     menuSchermen.clear();
     for (const t of Object.keys(tellers)) zetTeller(t, 0);
     $('home').innerHTML = '';
@@ -1091,13 +1136,17 @@
   //       loopt); true als er daarna een verse Home is, false als het laden mislukte (vóór een actie uit een eigen
   //       scherm: bij false niet versturen, de fout is al getoond). zorgVoorHome({ opnieuw: true }) laadt hem hoe dan
   //       ook opnieuw; true als juist die lading lukte.
+  //   Tempel.homeFout: [titel, tekst] als de Home niet lukte en er geen (kopie) staat, anders null (zie 'tempel:home').
+  //   Tempel.verversing: true zolang de Home en de stand samen verversen (trekken, de verversknop, vanzelf); daarna
+  //       één keer 'tempel:ververst'. Wie uit beide tekent (Vandaag), wacht daarop in plaats van twee keer te tekenen.
   //   Tempel.pasToe(effecten, { plek? }): effecten van de server toepassen (melding, open, update, …); plek(kaart)
   //       zet een nieuwe melding ergens anders dan bovenaan.
   //   Tempel.ctx: { namen, emoji, emojiVersie } uit de laatste Home. Tempel.verbonden: staat de live stroom open?
   // Verder: #kanaal is de container van Het Kanaal, en de live stroom komt als document-gebeurtenissen binnen:
   // 'tempel:kanaal' (detail: { volg }) en 'tempel:verbonden' (na elk (her)verbinden: haal op wat er sindsdien is).
   // En: 'tempel:klaar' (binnen), 'tempel:tab' (detail: de tab), 'tempel:ctx' (nieuwe ctx), 'tempel:stand' (nieuwe
-  // stand), 'tempel:home' (nieuwe Home in Tempel.homeBlokken, of weg), 'tempel:uit' (uitgelogd).
+  // stand), 'tempel:home' (nieuwe Home in Tempel.homeBlokken, of weg, of Tempel.homeFout), 'tempel:ververst' (de Home
+  // en de stand samen ververst), 'tempel:uit' (uitgelogd).
   function toonVel(view = {}) {
     const v = openVel(null, view);
     return { el: v.el, inhoud: v.el.querySelector('.vel-inhoud'), sluit: () => sluitVel(v) };
@@ -1114,6 +1163,8 @@
     get ctx() { return ctx; },
     get stand() { return stand; },
     get homeBlokken() { return laatsteHomeBlokken; },
+    get homeFout() { return homeFout; },
+    get verversing() { return verversing.bezig(); },
     get verbonden() { return verbonden(); },
   });
 

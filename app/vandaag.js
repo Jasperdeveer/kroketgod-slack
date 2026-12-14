@@ -32,20 +32,32 @@
   const platTekst = (t) => (t && typeof t === 'object' ? String(t.text || '') : String(t || ''));
   const isVerversen = (e) => !!e && e.type === 'button' && e.action_id === 'home_verversen';
   const isMenuGroep = (b) => b.type === 'container' && !!b.is_collapsible && !!b.default_collapsed;
-  // Home 2.0 toont de beurt, vandaag en de weekvijand in eigen blokken zonder block_id: die toont Vandaag ook zelf.
+  // Home 2.0 toont de beurt, vandaag en de weekvijand in eigen blokken zonder block_id. Vandaag laat ze alleen weg als de
+  // stand toont wat erin staat; anders (een nieuw soort waarschuwing, carrousel of kaart) komen ze in Ook vandaag.
   const BEURT_2 = /^[^\p{L}]*(UW BEURT|VANDAAG|UW OPDRACHTEN)\b/u;
-  function gedektIn2(b) {
-    if (b.type === 'alert') return b.level === 'warning'; // de deadlines; een fout (verbannen) blijft staan
-    if (b.type === 'container') return BEURT_2.test(platTekst(b.title));
-    if (b.type === 'carousel') return true; // de actiekaarten
-    if (b.type === 'card') return /\bHP$/.test(platTekst(b.subtitle).trim()); // de weekvijand
+  function gedektIn2(b, stand) {
+    const s = stand && typeof stand === 'object' ? stand : {};
+    const beurt = s.beurt && typeof s.beurt === 'object' ? s.beurt : {};
+    const heeft = (l) => Array.isArray(l) && l.length > 0;
+    // de deadlines; een fout (verbannen) blijft altijd staan
+    if (b.type === 'alert') return b.level === 'warning' && heeft(beurt.deadlines);
+    if (b.type === 'container') {
+      const m = BEURT_2.exec(platTekst(b.title));
+      if (!m) return false;
+      if (m[1] === 'UW BEURT') return heeft(beurt.deadlines);
+      if (m[1] === 'VANDAAG') return heeft(s.vandaag);
+      return heeft(beurt.opdrachten) || heeft(beurt.acties) || heeft(beurt.status);
+    }
+    if (b.type === 'carousel') return heeft(beurt.acties); // de actiekaarten
+    if (b.type === 'card') return !!s.vijand && /\bHP$/.test(platTekst(b.subtitle).trim()); // de weekvijand
     return false;
   }
 
   // De Home in delen: { ook, melding, menus, wieExtra, voet }. ook: wat Vandaag niet zelf toont, op volgorde. melding:
   // de blokken van top_melding en top_extra (het antwoord op een knop of commando). wieExtra: de regels van top_wie na
-  // de eerste (de bondgenoten). menus: het menu. voet: de tekst van de laatste context-regel.
-  function homeDelen(blocks) {
+  // de eerste (de bondgenoten). menus: het menu. voet: de tekst van de laatste context-regel. stand: wat Vandaag zelf
+  // toont (de blokken van Home 2.0 zonder block_id vallen alleen weg als de stand ze heeft).
+  function homeDelen(blocks, stand) {
     const uit = { ook: [], melding: [], menus: [], wieExtra: '', voet: '' };
     if (!Array.isArray(blocks)) return uit;
     const lijst = blocks.filter((b) => b && typeof b === 'object');
@@ -68,13 +80,13 @@
         if (rest.length) uit.ook.push({ ...b, elements: rest });
         continue;
       }
-      if (gedektIn2(b)) continue;
+      if (gedektIn2(b, stand)) continue;
       uit.ook.push(b);
     }
     return uit;
   }
 
-  const ookVandaag = (blocks) => homeDelen(blocks).ook;
+  const ookVandaag = (blocks, stand) => homeDelen(blocks, stand).ook;
 
   // ── HTML ──
   const getal = (x) => (Number.isFinite(Number(x)) ? Number(x) : 0);
@@ -125,7 +137,7 @@
         + `<p class="vd-wie-rang">${esc(`${ik.emoji || ''} ${ik.rang || ''}`.trim())}</p>`
         + `<div class="tl-cijfers">${cijfer(punten, `kroketpunt${meervoud(punten, '', 'en')}`)}${cijfer(roem, 'roem')}`
         + `${ik.positie ? cijfer(`#${getal(ik.positie)}`, `van ${getal(ik.van)}`) : ''}</div>`
-        + (vol ? `<div class="tl-voortgang"><progress class="kg-balk" value="${roem}" max="${Math.max(doel, 1)}">${roem}/${doel}</progress>`
+        + (vol ? `<div class="tl-voortgang"><progress class="kg-balk" value="${roem}" max="${Math.max(doel, 1)}" aria-label="${esc(`Roem tot ${vol.kort || 'de volgende rang'}`)}">${roem}/${doel}</progress>`
           + `<div class="tl-balk-uitleg"><span><b>${roem}/${doel}</b> roem</span><span>nog ${getal(vol.nog)} tot ${esc(vol.kort || '')}</span></div></div>` : '')
         + (o.wieExtra ? `<p class="vd-wie-extra">${opm(o.wieExtra)}</p>` : '')
         + '</section>';
@@ -142,7 +154,7 @@
       return `<li><article class="vd-kaart vd-kaart--opdracht${x.klaar ? ' vd-kaart--klaar' : ''}">`
         + `<span class="vd-kaart-wanneer">${x.wanneer === 'week' ? 'Deze week' : 'Vandaag'}</span>`
         + `<span class="vd-kaart-titel">${opm(x.tekst)}</span>`
-        + (x.klaar ? '' : `<progress class="kg-balk kg-balk--mini" value="${Math.min(nu, doel)}" max="${Math.max(doel, 1)}">${nu}/${doel}</progress>`)
+        + (x.klaar ? '' : `<progress class="kg-balk kg-balk--mini" value="${Math.min(nu, doel)}" max="${Math.max(doel, 1)}" aria-label="Voortgang van de opdracht">${nu}/${doel}</progress>`)
         + `<span class="vd-chip${x.klaar ? ' vd-chip--groen' : ''}">${x.klaar ? `+${bel} geïnd` : `+${bel} · ${nu}/${doel}`}</span>`
         + (x.noot ? `<span class="vd-kaart-noot">${esc(x.noot)}</span>` : '')
         + '</article></li>';
@@ -200,7 +212,7 @@
         + (v.razend ? '<span class="eindbaas-razend">😡 razend</span>' : '') + '</div>'
         + (beeld ? `<img class="eindbaas-beeld" src="${esc(beeld)}" alt="">` : `<span class="eindbaas-emoji" aria-hidden="true">${esc(v.emoji || '🐉')}</span>`)
         + '</div>'
-        + `<progress class="eindbaas-balk" value="${Math.min(hp, max)}" max="${max}">${hp}/${max}</progress>`
+        + `<progress class="eindbaas-balk" value="${Math.min(hp, max)}" max="${max}" aria-label="${esc(`Levenspunten van ${v.naam || 'de weekvijand'}`)}">${hp}/${max}</progress>`
         + `<p class="eindbaas-cijfers"><span><b>${hp}</b> / ${max} HP</span><span>${strijders} ${meervoud(strijders, 'strijder', 'strijders')}</span></p>`
         + `<p class="eindbaas-stand">uw schade: <b>${getal(v.schade)}</b> · ${over > 0 ? `nog ${over} ${meervoud(over, 'aanval', 'aanvallen')} vandaag` : 'vandaag aangevallen'}</p>`
         + lijst(v.regels).map((r) => `<p class="eindbaas-regel">${opm(r)}</p>`).join('')
@@ -208,7 +220,12 @@
         + '</section>';
     }
 
-    // 4. Ook vandaag: de rest van de Home, door de bloklaag getekend. Dan het menu en de voet.
+    // 4. Ook vandaag: de rest van de Home, door de bloklaag getekend; lukte de Home niet, dan op die plek de uitleg
+    // (zoals in #home, dat dan verborgen is). Dan het menu en de voet.
+    if (Array.isArray(o.homeFout) && o.homeFout.length) {
+      const [titel, tekst = ''] = o.homeFout.map((t) => String(t == null ? '' : t));
+      html += `<div class="leeg perkament vd-homefout" role="status"><p class="leeg-titel">${esc(titel)}</p>${tekst ? `<p>${esc(tekst)}</p>` : ''}</div>`;
+    }
     if (o.ookVandaagHtml) html += sectie('vd-ook', 'Ook vandaag', `<div class="vd-blokken">${o.ookVandaagHtml}</div>`);
     if (o.menusHtml) html += sectie('vd-naslag', 'Naslag', `<div class="vd-blokken">${o.menusHtml}</div>`);
     html += '<footer class="vd-voet"><button type="button" class="tl-voet-knop" data-doe="ververs">🔄 Verversen</button>'
@@ -233,10 +250,10 @@
     const L = window.Tempellaag;
     const ctx = T.ctx || {};
     const blok = (bl) => (bl.length && L ? L.tempelNaarHtml(bl, { ...ctx, schermId: 'home', home: true }) : '');
-    const d = homeDelen(T.homeBlokken);
+    const d = homeDelen(T.homeBlokken, T.stand);
     const def = window.Acties && window.Acties.plekVan('cmd:opdrachten');
     const html = vandaagHtml(T.stand, {
-      ctx, wieExtra: d.wieExtra, voet: d.voet, opdrachtenId: def ? def.id : '',
+      ctx, wieExtra: d.wieExtra, voet: d.voet, opdrachtenId: def ? def.id : '', homeFout: T.homeFout,
       meldingHtml: blok(d.melding), ookVandaagHtml: blok(d.ook), menusHtml: blok(d.menus),
     });
     if (html === vorige) return;
@@ -272,13 +289,15 @@
     const id = t.dataset.vdActie;
     const baas = t.closest('.eindbaas');
     if (baas) schud(baas);
+    const value = t.dataset.vdValue; // undefined zonder value
     const def = window.Acties && window.Acties.plekVan(`knop:${id}`);
-    if (def) { window.Actiescherm.open(def.id); return; }
+    // Een eigen scherm krijgt de knop mee (ctx.knop in naar): bij een voorvoegsel (knop:claim_*) is dat het enige spoor.
+    if (def) { window.Actiescherm.open(def.id, { knop: value === undefined ? { action_id: id } : { action_id: id, value } }); return; }
     const T = window.Tempel;
     const ik = T && T.stand && T.stand.ik;
     t.disabled = true;
     Promise.resolve(window.Actiescherm.stuurHomeActie(id, {
-      value: t.dataset.vdValue, vorigePunten: ik ? ik.punten : undefined, terugNaar: 'Vandaag',
+      value, vorigePunten: ik ? ik.punten : undefined, terugNaar: 'Vandaag',
     })).finally(() => { t.disabled = false; });
   }
 
@@ -296,8 +315,11 @@
   document.addEventListener('touchend', los, { passive: true });
   document.addEventListener('touchcancel', los, { passive: true });
 
-  document.addEventListener('tempel:stand', teken);
-  document.addEventListener('tempel:home', teken);
+  // Verversen de Home en de stand samen (Tempel.verversing), dan één keer tekenen als beide binnen zijn.
+  const bijNieuws = () => { if (!(window.Tempel && window.Tempel.verversing)) teken(); };
+  document.addEventListener('tempel:stand', bijNieuws);
+  document.addEventListener('tempel:home', bijNieuws);
+  document.addEventListener('tempel:ververst', teken);
   document.addEventListener('tempel:uit', () => {
     vorige = '';
     vinger = false;

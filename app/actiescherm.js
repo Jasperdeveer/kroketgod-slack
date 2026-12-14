@@ -77,10 +77,15 @@
     return { uit };
   }
 
-  // De ctx voor naar(): naam(id) is de bijnaam zoals een mens hem typt (Tempel.ctx.namen, anders de stand), en de stand.
-  function maakCtx({ namen, stand } = {}) {
+  // De ctx voor naar(): naam(id) is de bijnaam zoals een mens hem typt (Tempel.ctx.namen, anders de stand), de stand,
+  // en knop: { action_id, value? } van de Home-knop waarmee het scherm openging (Vandaag), of null.
+  function maakCtx({ namen, stand, knop } = {}) {
+    const k = knop && typeof knop === 'object' && knop.action_id
+      ? Object.freeze(knop.value == null ? { action_id: String(knop.action_id) } : { action_id: String(knop.action_id), value: String(knop.value) })
+      : null;
     return {
       stand: stand || null,
+      knop: k,
       naam(id) {
         if (namen && Object.hasOwn(namen, id) && namen[id]) return String(namen[id]);
         const lid = ((stand && stand.leden) || []).find((l) => l && l.id === id);
@@ -183,10 +188,12 @@
 
   const puntenNu = () => { const s = T().stand; return s && s.ik ? s.ik.punten : undefined; };
 
-  // Actiescherm.open(id, { vooraf }) → het geduwde scherm, of null als er geen definitie met die id is.
+  // Actiescherm.open(id, { vooraf, knop }) → het geduwde scherm, of null als er geen definitie met die id is.
   //   vooraf: { naam: waarde } die al gekozen is, bijv. { tegen: 'UB' } vanaf de kaart van dat lid.
+  //   knop: { action_id, value? } van de Home-knop waarmee het scherm opengaat (Vandaag); naar() leest hem als
+  //   ctx.knop, bv. de lid-id uit claim_vergeven_UB bij een voorvoegsel (knop:claim_*). Zonder knop is ctx.knop null.
   // De grote knop staat uit zolang een verplicht veld leeg is, naar() gooit, of er een verzoek loopt.
-  function open(id, { vooraf = {} } = {}) {
+  function open(id, { vooraf = {}, knop: vanKnop = null } = {}) {
     const t = T();
     const def = Acties.ACTIES.find((d) => d.id === id);
     if (!def) { t.toast(t.fout('hapert')); return null; }
@@ -210,7 +217,7 @@
 
     let bezig = false;
     let getekend = false;
-    const ctx = () => maakCtx({ namen: t.ctx && t.ctx.namen, stand: t.stand });
+    const ctx = () => maakCtx({ namen: t.ctx && t.ctx.namen, stand: t.stand, knop: vanKnop });
     const nu = () => uitkomstVan(def, Invoer.leesWaarden(veldenEl), ctx());
     const werkBij = () => { knop.disabled = bezig || !getekend || !nu().uit; };
     veldenEl.addEventListener('invoer', werkBij);
