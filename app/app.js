@@ -327,8 +327,9 @@
   }
 
   // ── De Home en zijn kopie voor zonder netwerk ──
-  // Voorlopig staat hij zichtbaar op Vandaag (ruling R11); ook verborgen blijft hij nodig: de server neemt alleen
-  // knoppen aan uit een Home die hij het lid onlangs toonde, en "Ook vandaag" komt eruit.
+  // Zodra Vandaag (vandaag.js) er staat, is #home verborgen (ruling R11); toch blijft de Home nodig: de server neemt
+  // alleen knoppen aan uit een Home die hij het lid onlangs toonde, en "Ook vandaag" komt eruit. Na elke nieuwe Home
+  // (of als hij weggaat): 'tempel:home'.
   let ctx = { namen: {}, emoji: {}, emojiVersie: null }; // uit de laatste Home: namen en werkruimte-emoji
   let laatsteHome = 0;
   // Het Kanaal hoort het als de namen of de kluis veranderen ('tempel:ctx'). De server stuurt de emoji alleen als wij
@@ -368,6 +369,7 @@
     N.naarBegin('vandaag');
     ctx = { namen: {}, emoji: {}, emojiVersie: null };
     document.dispatchEvent(new Event('tempel:ctx'));
+    document.dispatchEvent(new Event('tempel:home'));
     vergeetHome();
   }
 
@@ -417,6 +419,8 @@
     return stand;
   });
   const naEffecten = (data) => { if (data && Array.isArray(data.effecten) && data.effecten.length) laadStand(); };
+  // Trekken om te verversen en de verversknop van Vandaag: de Home en de stand.
+  const verversAlles = () => Promise.all([doe(laadHome), laadStand()]);
 
   // Staat er een echte Home (of een kopie)? Een uitlegkaart (leeg--tijdelijk) telt niet: die mag een kopie vervangen.
   const heeftHome = () => !!$('home').firstElementChild && !$('home').querySelector(':scope > .leeg--tijdelijk');
@@ -469,6 +473,7 @@
     if (!home) return;
     laatsteHomeBlokken = blocks;
     verversMenus();
+    document.dispatchEvent(new Event('tempel:home'));
     if (eerste) {
       el.classList.add('opkomst');
       setTimeout(() => el.classList.remove('opkomst'), 1400);
@@ -655,7 +660,7 @@
 
   // Een knop, keuzelijst of groep met data-actie; keuze is wat er gekozen is (Slack-vorm, alleen value).
   async function actie(el, keuze) {
-    const wortel = el.closest('.vel-inhoud, .melding-inhoud, #home');
+    const wortel = el.closest('.vel-inhoud, .melding-inhoud, #home, #vandaag');
     const state = wortel ? verzamelState(wortel) : {};
     const body = { schermId: el.dataset.scherm, action: { ...JSON.parse(el.dataset.actie), ...keuze } };
     if (Object.keys(state).length) body.state = state;
@@ -987,6 +992,7 @@
     'install-hoe': () => installHoe(),
     'install-later': () => { localStorage.setItem(INSTALLKAART, String(Date.now())); $('installkaart').hidden = true; },
     uitloggen: () => doe(() => uitgaan('api/uitloggen')),
+    ververs: () => verversAlles(),
     ontkoppel: () => { if (confirm(ONTKOPPEL_VRAAG)) doe(() => uitgaan('api/ontkoppel')); },
   };
 
@@ -1091,7 +1097,7 @@
   // Verder: #kanaal is de container van Het Kanaal, en de live stroom komt als document-gebeurtenissen binnen:
   // 'tempel:kanaal' (detail: { volg }) en 'tempel:verbonden' (na elk (her)verbinden: haal op wat er sindsdien is).
   // En: 'tempel:klaar' (binnen), 'tempel:tab' (detail: de tab), 'tempel:ctx' (nieuwe ctx), 'tempel:stand' (nieuwe
-  // stand), 'tempel:uit' (uitgelogd).
+  // stand), 'tempel:home' (nieuwe Home in Tempel.homeBlokken, of weg), 'tempel:uit' (uitgelogd).
   function toonVel(view = {}) {
     const v = openVel(null, view);
     return { el: v.el, inhoud: v.el.querySelector('.vel-inhoud'), sluit: () => sluitVel(v) };
@@ -1118,7 +1124,6 @@
     N.init({ opTab: bijTab, opBel: openBel });
     $('home').dataset.grap = grap('laden');
     // Trekken om te verversen: de Home en de stand (en op Ik ook wie u bent). Het Kanaal ververst zichzelf.
-    const verversAlles = () => Promise.all([doe(laadHome), laadStand()]);
     for (const tab of ['vandaag', 'spelen', 'rijk', 'ik']) {
       const ververs = tab === 'ik' ? () => Promise.all([verversAlles(), verversIk()]) : verversAlles;
       N.trekOmTeVerversen(document.querySelector(`.tab[data-tab="${tab}"] .scherm`), ververs);

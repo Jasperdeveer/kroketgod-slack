@@ -1000,13 +1000,13 @@ code { font: 13px ui-monospace, Menlo, monospace; }
 
 /* ── Glans en grapjes: beweging die het goud laat leven. prefers-reduced-motion zet alles stil (verderop). ── */
 /* De eerste Home komt kaart voor kaart binnen */
-#home.opkomst > * { animation: opkomst .6s var(--veer) both; }
-#home.opkomst > :nth-child(2) { animation-delay: 70ms; }
-#home.opkomst > :nth-child(3) { animation-delay: 140ms; }
-#home.opkomst > :nth-child(4) { animation-delay: 210ms; }
-#home.opkomst > :nth-child(5) { animation-delay: 280ms; }
-#home.opkomst > :nth-child(6) { animation-delay: 350ms; }
-#home.opkomst > :nth-child(n+7) { animation-delay: 420ms; }
+#home.opkomst > *, #vandaag.opkomst > * { animation: opkomst .6s var(--veer) both; }
+#home.opkomst > :nth-child(2), #vandaag.opkomst > :nth-child(2) { animation-delay: 70ms; }
+#home.opkomst > :nth-child(3), #vandaag.opkomst > :nth-child(3) { animation-delay: 140ms; }
+#home.opkomst > :nth-child(4), #vandaag.opkomst > :nth-child(4) { animation-delay: 210ms; }
+#home.opkomst > :nth-child(5), #vandaag.opkomst > :nth-child(5) { animation-delay: 280ms; }
+#home.opkomst > :nth-child(6), #vandaag.opkomst > :nth-child(6) { animation-delay: 350ms; }
+#home.opkomst > :nth-child(n+7), #vandaag.opkomst > :nth-child(n+7) { animation-delay: 420ms; }
 @keyframes opkomst { from { opacity: 0; transform: translateY(16px) scale(.985); } }
 
 /* Zolang de Home onderweg is: de Kroket God zweeft, met een grapje */
@@ -1396,3 +1396,127 @@ span.reactie { cursor: default; }
 .as-label { margin: 0; font: 400 20px/1.2 var(--sier); color: var(--titel); }
 .as-antwoord { display: flex; flex-direction: column; gap: 10px; }
 .as-stil { margin: 0; color: var(--dim); font-size: 15px; text-align: center; }
+
+/* ── Vandaag (vandaag.js, spec §2, richting C): de kop met de Kroket God, Uw beurt als kaarten, de eindbaas, Ook vandaag ── */
+.vandaag { padding: 0 var(--rechts) 0 var(--links); }
+.vandaag:empty { display: none; }
+:where(#vandaag) > * { margin: 0 0 22px; } /* :where(): de kop (.vd-held) houdt zijn eigen marges */
+:where(#vandaag) > :last-child { margin-bottom: 0; }
+.inhoud:not([hidden]) + .vandaag { margin-top: 14px; }
+.vd-held { position: relative; display: flex; flex-direction: column; justify-content: flex-end; min-height: 210px; margin: -6px calc(-1 * var(--rechts)) 14px calc(-1 * var(--links)); padding: 0 var(--rechts) 6px var(--links); overflow: hidden; }
+.vd-god { position: absolute; left: 50%; top: -6px; width: 230px; height: auto; margin-left: -115px; opacity: .95; pointer-events: none; }
+.vd-held::after { content: ''; position: absolute; inset: 0; background: linear-gradient(180deg, transparent 35%, var(--bg) 96%); pointer-events: none; }
+.vd-held-tekst { position: relative; z-index: 1; padding-top: 120px; }
+.vd-datum { margin: 0 0 4px; color: var(--dim); font-size: 13px; font-weight: 600; letter-spacing: .4px; }
+.vd-uitspraak { margin: 0; font: 400 21px/1.25 var(--sier); color: var(--tekst); text-shadow: 0 1px 12px rgba(13, 9, 5, .9); }
+.vd-regels { display: flex; flex-direction: column; gap: 6px; padding: 0; list-style: none; }
+.vd-regel { padding-left: 12px; border-left: 2px solid var(--kaart-rand); color: var(--dim); font-size: 15px; line-height: 1.4; }
+.vd-blokken > * { margin: 0 0 14px; }
+.vd-blokken > :last-child { margin-bottom: 0; }
+
+.vd-wie { padding: 14px 16px; }
+.vd-wie-naam { margin: 0; font: 400 25px/1.1 var(--sier); color: var(--titel); overflow-wrap: anywhere; }
+.vd-wie-rang { margin: 4px 0 0; color: var(--dim); font-size: 14.5px; }
+.vd-wie .tl-cijfers { margin-top: 12px; }
+.vd-wie-extra { margin: 12px 0 0; color: var(--dim); font-size: 14.5px; }
+
+.vd-sectiekop { display: flex; align-items: center; gap: 10px; margin-bottom: 10px; }
+.vd-sectiekop .tl-kop { flex: 1; }
+.vd-beurt > .tl-kop, .vd-wacht > .tl-kop, .vd-ook > .tl-kop, .vd-naslag > .tl-kop { margin-bottom: 10px; }
+.vd-alles { min-width: 44px; min-height: 44px; padding: 0 4px; border: 0; background: none; color: var(--tint); font: inherit; font-size: 15px; font-weight: 600; cursor: pointer; }
+.vd-carrousel {
+  display: flex;
+  gap: 10px;
+  margin: 0 calc(-1 * var(--rechts)) 0 calc(-1 * var(--links));
+  padding: 2px var(--rechts) 6px var(--links);
+  overflow-x: auto;
+  list-style: none;
+  scroll-snap-type: x mandatory;
+  scroll-padding: 0 var(--links);
+  scrollbar-width: none;
+  touch-action: pan-x pan-y;
+}
+.vd-carrousel::-webkit-scrollbar { display: none; }
+.vd-carrousel > li { display: flex; flex: 0 0 148px; scroll-snap-align: start; }
+.vd-kaart {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+  width: 100%;
+  min-height: 132px;
+  padding: 12px;
+  border: 1px solid var(--kaart-rand);
+  border-radius: 18px;
+  background: var(--kaart);
+  box-shadow: var(--kaart-glans);
+  color: var(--tekst);
+  font: inherit;
+  font-size: 14px;
+  line-height: 1.3;
+  text-align: left;
+}
+button.vd-kaart { cursor: pointer; transition: transform .14s var(--veer), opacity .14s; }
+button.vd-kaart:active { transform: scale(.96); opacity: .85; }
+button.vd-kaart:disabled { opacity: .55; }
+.vd-kaart:focus-visible, .vd-alles:focus-visible, .vd-knop:focus-visible, .eindbaas .knop:focus-visible { outline: 2px solid var(--goud-licht); outline-offset: 2px; }
+.vd-kaart--gedaan, .vd-kaart--klaar { border-color: var(--lijn); background: var(--vlak); box-shadow: none; }
+.vd-kaart--gedaan .vd-kaart-titel, .vd-kaart--klaar .vd-kaart-titel { color: var(--dim); }
+.vd-kaart-teken { font-size: 24px; line-height: 1; }
+.vd-kaart-god { width: 28px; height: 28px; border-radius: 50%; background: #2a1808; object-fit: cover; object-position: 50% 15%; }
+.vd-kaart-wanneer { color: var(--goud); font-size: 11px; font-weight: 700; letter-spacing: 1px; text-transform: uppercase; }
+.vd-kaart-titel { font-weight: 700; overflow-wrap: anywhere; }
+.vd-kaart-status, .vd-kaart-noot { color: var(--dim); font-size: 12.5px; }
+.vd-kaart-noot { font-style: italic; }
+.vd-kaart .kg-balk--mini { margin: auto 0 0; }
+.vd-chip { padding: 3px 9px; border-radius: 99px; background: var(--goud-zacht); color: var(--goud-licht); font-size: 12.5px; font-weight: 700; box-shadow: inset 0 0 0 1px rgba(232, 183, 90, .3); }
+.vd-chip--groen { background: rgba(143, 209, 138, .14); color: var(--groen); box-shadow: inset 0 0 0 1px rgba(143, 209, 138, .3); }
+.vd-kaart--opdracht .vd-chip { margin-top: auto; }
+.vd-kaart--opdracht .kg-balk--mini + .vd-chip { margin-top: 0; }
+.vd-info { margin-top: 10px; color: var(--dim); font-size: 13.5px; }
+.vd-info p { margin: 0; }
+
+.vd-wacht-kaart { padding: 12px 14px; }
+.vd-wacht-kaart + .vd-wacht-kaart { margin-top: 10px; }
+.vd-wacht-tekst { margin: 0; font-size: 15px; }
+.vd-knoppen { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+.vd-knop { padding: 8px 14px; font-size: 15px; }
+
+/* De eindbaas: de weekvijand in rood (richting C) */
+.eindbaas {
+  padding: 14px;
+  border-color: rgba(239, 91, 67, .4);
+  border-radius: 20px;
+  background: radial-gradient(90% 80% at 85% 20%, rgba(239, 91, 67, .35), transparent 60%), linear-gradient(160deg, rgba(90, 24, 14, .95), rgba(22, 9, 5, .98));
+  box-shadow: 0 0 30px rgba(239, 91, 67, .15), var(--kaart-glans);
+}
+.eindbaas--razend { border-color: rgba(239, 91, 67, .75); box-shadow: 0 0 36px rgba(239, 91, 67, .35), var(--kaart-glans); }
+.eindbaas-boven { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.eindbaas-wie { min-width: 0; }
+.eindbaas-label { display: block; color: #f2a493; font-size: 11px; font-weight: 700; letter-spacing: 1.2px; text-transform: uppercase; }
+.eindbaas-naam { margin: 2px 0 0; font: 400 23px/1.15 var(--sier); color: #ffd7c9; overflow-wrap: anywhere; }
+.eindbaas-razend { display: inline-block; margin-top: 4px; color: #ffb3a3; font-size: 13px; font-weight: 700; }
+.eindbaas-emoji { flex: none; font-size: 46px; line-height: 1; filter: drop-shadow(0 0 14px rgba(239, 91, 67, .6)); }
+.eindbaas-beeld { flex: none; width: 64px; height: 64px; border-radius: 14px; object-fit: cover; }
+.eindbaas-balk { display: block; width: 100%; height: 10px; margin: 12px 0 0; border: 0; border-radius: 99px; background: rgba(239, 91, 67, .18); color: var(--rood); overflow: hidden; appearance: none; -webkit-appearance: none; }
+.eindbaas-balk::-webkit-progress-bar { background: rgba(239, 91, 67, .18); border-radius: 99px; }
+.eindbaas-balk::-webkit-progress-value { background: linear-gradient(90deg, #a8261a, #ef5b43); border-radius: 99px; box-shadow: 0 0 10px rgba(239, 91, 67, .55); }
+.eindbaas-balk::-moz-progress-bar { background: linear-gradient(90deg, #a8261a, #ef5b43); border-radius: 99px; }
+.eindbaas-cijfers { display: flex; justify-content: space-between; gap: 10px; margin: 6px 0 0; color: #f2c2b6; font-size: 13.5px; font-variant-numeric: tabular-nums; }
+.eindbaas-cijfers b, .eindbaas-stand b { color: #ffd7c9; }
+.eindbaas-stand, .eindbaas-regel { margin: 6px 0 0; color: #f2c2b6; font-size: 13.5px; }
+.eindbaas-knoppen { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+.eindbaas-knoppen .knop { flex: 1 1 auto; }
+.eindbaas-stil { border-color: rgba(239, 91, 67, .45); background: rgba(13, 9, 5, .35); color: #ffd7c9; }
+@media (prefers-reduced-motion: no-preference) {
+  .eindbaas--schud { animation: eindbaas-schud .5s cubic-bezier(.36, .07, .19, .97) both; }
+  @keyframes eindbaas-schud {
+    10%, 90% { transform: translateX(-1px); }
+    20%, 80% { transform: translateX(3px); }
+    30%, 50%, 70% { transform: translateX(-6px) rotate(-.6deg); }
+    40%, 60% { transform: translateX(6px) rotate(.6deg); }
+  }
+}
+
+.vd-voet { display: flex; flex-direction: column; align-items: center; gap: 12px; padding: 6px 12px 2px; text-align: center; }
+.vd-voetregel { margin: 0; color: var(--zacht); font-size: 12px; line-height: 1.5; }
