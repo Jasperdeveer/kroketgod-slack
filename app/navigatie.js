@@ -47,8 +47,16 @@
     if (!TABS.includes(tab)) return null;
     return { scherm: tab, ts: tab === 'kanaal' && TS.test(ts || '') ? ts : null, bel: scherm === 'postvak' };
   }
-  if (typeof window === 'undefined') { module.exports = { maakTabkeuze, TAB_ALIAS, TABS, doelUit }; return; }
+  // ── Geen zoom: knijpen voelt als een website ──
+  // De viewport (index.html) en touch-action: manipulation (app.css) zetten zoom al uit; WebKit laat knijpen soms toch
+  // toe. Zijn gesture-gebeurtenissen houden we hier tegen. Niet passief, anders telt preventDefault niet.
+  function zoomUit(doel) {
+    const tegen = (ev) => ev.preventDefault();
+    for (const soort of ['gesturestart', 'gesturechange', 'gestureend']) doel.addEventListener(soort, tegen, { passive: false });
+  }
+  if (typeof window === 'undefined') { module.exports = { maakTabkeuze, TAB_ALIAS, TABS, doelUit, zoomUit }; return; }
 
+  zoomUit(document);
   const I = window.TempelInstellingen;
   const $ = (id) => document.getElementById(id);
   const VEER = 'cubic-bezier(.2,.85,.25,1)'; // ongeveer de veer van iOS

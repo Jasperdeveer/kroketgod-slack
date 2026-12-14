@@ -68,7 +68,8 @@
 }
 
 * { box-sizing: border-box; }
-html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
+/* Geen zoom: een dubbele tik zoomt niet in (touch-action), knijpen houdt navigatie.js tegen (zoomUit). */
+html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; touch-action: manipulation; }
 /* Als app op een iPhone (iOS 26 en nieuwer) stopt de weblaag de hoogte van de statusbalk boven de onderrand. Die strook
    tekent iOS zelf, in de achtergrondkleur van de body: die blijft dus --bg (geen zwart, ook niet in .schil body). De
    thuisbalk valt in die strook, dus binnen de weblaag hoeft er geen ruimte voor: 100lvh - 100dvh is de strook (0 zodra
@@ -85,6 +86,7 @@ body {
   font: 17px/1.4 var(--systeem);
   -webkit-tap-highlight-color: transparent;
   -webkit-font-smoothing: antialiased;
+  touch-action: manipulation;
 }
 button, select, input, textarea { font: inherit; color: inherit; }
 input, textarea, select { font-size: max(16px, 1em); } /* onder 16 px zoomt iOS in */
@@ -415,7 +417,7 @@ body.vel-open .tempel {
 .leeg-titel { margin-bottom: 6px !important; font: 400 22px/1.2 var(--sier); color: var(--titel); }
 
 /* ── Inloggen ── */
-.aanmelden { position: absolute; inset: 0; overflow-y: auto; background: var(--bg); }
+.aanmelden { position: absolute; inset: 0; overflow-y: auto; background: var(--bg); touch-action: manipulation; }
 .poort {
   min-height: 100%;
   display: flex;
@@ -611,6 +613,7 @@ label.rij { cursor: pointer; }
 .vel-inhoud {
   overflow-y: auto;
   overscroll-behavior: contain;
+  touch-action: manipulation;
   padding: 8px var(--rechts) calc(24px + var(--onder)) var(--links);
 }
 .linkvel p { margin: 0 0 12px; }
