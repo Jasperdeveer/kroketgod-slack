@@ -76,8 +76,11 @@
   }
   // Opent dit veld het toetsenbord? Dan wijkt de tabbalk (html.typt), zoals in een gewone iPhone-app.
   const TYPT = new Set(['text', 'search', 'email', 'url', 'tel', 'password', 'number', '']);
+  // Een veld dat uit de pagina is gehaald, of onder een inert scherm of in een verborgen tab zit, telt niet: dan is het
+  // toetsenbord weg, ook als er geen focusout kwam.
   function typtIn(el) {
-    if (!el || el.disabled || el.readOnly) return false;
+    if (!el || el.disabled || el.readOnly || el.isConnected === false) return false;
+    if (typeof el.closest === 'function' && el.closest('[inert], [hidden]')) return false;
     if (el.isContentEditable) return true;
     if (el.tagName === 'TEXTAREA') return true;
     return el.tagName === 'INPUT' && TYPT.has(String(el.type || '').toLowerCase());
@@ -91,6 +94,9 @@
   const zetTypt = () => document.documentElement.classList.toggle('typt', typtIn(document.activeElement));
   document.addEventListener('focusin', zetTypt);
   document.addEventListener('focusout', () => setTimeout(zetTypt, 60));
+  window.visualViewport?.addEventListener('resize', zetTypt); // het toetsenbord gaat dicht
+  // Na elke wissel (tab, scherm, vel) opnieuw kijken: een veld dat met focus verdween, geeft geen focusout.
+  const herkijkTypen = () => setTimeout(zetTypt, 0);
 
   // Meet de onderrand bij elke verandering van de laag; zet --onder (de CSS-terugval geldt tot de eerste meting).
   // Een verse start schuift de laag pas na het laden omhoog, dus ook nog even na de start kijken.
@@ -164,6 +170,7 @@
     if (balk) balk.dataset.tab = naam; // de glazen druppel schuift erheen (app.css)
     opTab(naam);
     volgGeschiedenis();
+    herkijkTypen();
   }
 
   // Een View Transition waar de browser die kent; anders, of als de pagina niet in beeld is, meteen. Een afgebroken
@@ -209,6 +216,7 @@
     }
     beweeg(nieuw, 'translateX(100%)', 'translateX(0)', duur(DUUR));
     volgGeschiedenis();
+    herkijkTypen();
     return nieuw;
   }
 
@@ -229,6 +237,7 @@
     ]);
     boven.remove();
     onder.style.transform = '';
+    herkijkTypen();
     boven._opTerug?.();
   }
 
@@ -300,6 +309,7 @@
     beweeg(el, 'translateY(100%)', 'translateY(0)', duur(DUUR));
     volgVelveeg(el);
     volgGeschiedenis();
+    herkijkTypen();
     return el;
   }
 
@@ -314,6 +324,7 @@
     await beweeg(el, van, 'translateY(100%)', duur(300));
     el.remove();
     zetLaag();
+    herkijkTypen();
   }
 
   function volgVelveeg(el) {
