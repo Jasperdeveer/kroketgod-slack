@@ -99,6 +99,9 @@ require('./harnas.js')(async (h) => {
   const volg = berichtWijzigingen[0]?.volg;
   h.ok(volg !== undefined && stroom.UB.tekst.includes(`event: kanaal\ndata: ${JSON.stringify({ volg })}\n`),
     `de live stroom van UB kreeg de wijziging (volg ${volg})`);
+  // Een persoonlijke push wacht bewust WACHT_MS (De Tempel 3, F3: de demping), of de gebeurtenis nog een eigen push geeft.
+  const { WACHT_MS } = require('../../lib/apppush.js');
+  for (let t = 0; t < WACHT_MS + 2000 && !persoonlijk().length; t += 250) await h.wacht(250);
   h.ok(JSON.stringify(persoonlijk()) === '["UB"]', `één persoonlijke pushmelding, alleen voor het genoemde lid UB (${JSON.stringify(persoonlijk())})`);
 
   // ── Een kick door de bot ──
