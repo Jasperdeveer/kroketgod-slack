@@ -73,8 +73,19 @@
       + '</ul>').join('');
   }
 
+  // Een belofte van het toestel met een tijdslimiet: de waarde als die op tijd komt, anders de terugval. Een weigering gaat
+  // gewoon door. Een toestel dat nooit antwoordt (gezien in de iOS-simulator na "Sta toe") laat zo het scherm niet leeg
+  // en de knop niet voor altijd bezet.
+  function binnenTijd(belofte, ms, terugval) {
+    let klok;
+    const wacht = new Promise((r) => { klok = setTimeout(r, ms, terugval); });
+    return Promise.race([Promise.resolve(belofte), wacht]).finally(() => clearTimeout(klok));
+  }
+  const WACHT_MS = 5000; // getSubscription: een antwoord uit het toestel zelf
+  const ABONNEER_MS = 20000; // subscribe: het toestel vraagt de pushdienst om een adres
+
   if (typeof window === 'undefined') {
-    module.exports = { SOORTEN, GROEPEN, VOET, esc, schakelaarsHtml };
+    module.exports = { SOORTEN, GROEPEN, VOET, esc, schakelaarsHtml, binnenTijd };
     return;
   }
 
@@ -94,7 +105,7 @@
   }
   async function abonnement() {
     const reg = await registratie();
-    return reg ? reg.pushManager.getSubscription() : null;
+    return reg ? binnenTijd(reg.pushManager.getSubscription(), WACHT_MS, null) : null;
   }
 
   function sleutelBytes(b64) {
@@ -111,9 +122,11 @@
   // Abonneert dit toestel met de sleutel van de server. Een oud abonnement met een andere sleutel gaat eerst weg.
   async function abonneer(reg, sleutel) {
     const opties = { userVisibleOnly: true, applicationServerKey: sleutelBytes(sleutel) };
-    const oud = await reg.pushManager.getSubscription();
+    const oud = await binnenTijd(reg.pushManager.getSubscription(), WACHT_MS, null);
     if (oud && !zelfdeSleutel(oud.options && oud.options.applicationServerKey, opties.applicationServerKey)) await oud.unsubscribe();
-    return reg.pushManager.subscribe(opties);
+    const sub = await binnenTijd(reg.pushManager.subscribe(opties), ABONNEER_MS, null);
+    if (!sub) throw new Error('Het toestel gaf geen pushadres.');
+    return sub;
   }
 
   // ── Het scherm ──
@@ -241,7 +254,7 @@
     if (!kan() || iPhoneInBrowser() || Notification.permission !== 'granted') return;
     try {
       const reg = await registratie();
-      const sub = reg && await reg.pushManager.getSubscription();
+      const sub = reg && await binnenTijd(reg.pushManager.getSubscription(), WACHT_MS, null);
       if (!sub) return;
       const r = await T.api('api/push/sleutel');
       if (!r.ok) return;
