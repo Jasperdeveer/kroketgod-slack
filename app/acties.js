@@ -5,7 +5,9 @@
 //   ctx (actiescherm.js, maakCtx): { naam(id) → de bijnaam, stand }. naar mag gooien (bijv. Error('reden')): de knop
 //   blijft dan uit.
 // Een sleutel mag op * eindigen: voorvoegsel ('knop:claim_*'). Een exacte sleutel wint van een voorvoegsel.
-// Optioneel in een definitie: knop (de tekst op de grote knop, anders de titel). Optioneel in een veld: label (de kop en
+// Optioneel in een definitie: knop (de tekst op de grote knop, anders de titel); knopTekst(ctx, homeBlokken) → de tekst op de grote
+//   knop als die van de aangetikte knop afhangt (wint van knop; leeg of gooit: knop of titel); ook: [{ tab, sectie }]: de definitie
+//   telt daarnaast als kaart in die sectie van die tab (Spelen toont gunnen ook bij Handel); sleutels blijven uniek. Optioneel in een veld: label (de kop en
 // de toegankelijke naam, anders de titel), optioneel: true (mag leeg), en per soort: lid weergave: 'kaarten' en metZelf;
 // getal min, max, waarde, uitleg; keuze opties; tekst hint en max. verzendVorm maakt van de uitkomst het verzoek.
 // Draait in de browser (window.Acties) en in Node (module.exports).
@@ -96,7 +98,7 @@
     // gun: index.js:7536. "gun <naam>" (of "gunst <naam>"). open_gunst opent een venster met één keuze (modal_gunst) dat
     // voerGunst aanroept, net als dit commando: dezelfde weg dus, ook al is er geen Home-actie nodig.
     {
-      id: 'gunnen', titel: 'Een gunst', icoon: '🎁', tab: 'vandaag', knop: 'Gunnen',
+      id: 'gunnen', titel: 'Een gunst', icoon: '🎁', tab: 'vandaag', knop: 'Gunnen', ook: [{ tab: 'spelen', sectie: 'handel' }],
       sleutels: ['cmd:gun', 'knop:open_gunst'],
       velden: [{ naam: 'lid', soort: 'lid', label: 'Aan wie?', weergave: 'kaarten' }],
       naar(w, ctx) {
@@ -250,8 +252,8 @@
       id: 'alliantie', titel: 'Het Heilig Verbond', icoon: '🤝', tab: 'spelen', sectie: 'strijd', knop: 'Verbond',
       sleutels: ['cmd:alliantie'],
       velden: [
-        { naam: 'soort', soort: 'keuze', label: 'Wat wilt u?', waarde: 'overzicht', opties: [
-          { waarde: 'overzicht', tekst: '📜 Het overzicht' }, { waarde: 'sluit', tekst: '🤝 Een verbond sluiten' }, { waarde: 'verbreek', tekst: '💔 Mijn verbond verbreken' }] },
+        { naam: 'soort', soort: 'keuze', label: 'Wat wilt u? Het overzicht verschijnt in het kanaal.', waarde: 'overzicht', opties: [
+          { waarde: 'overzicht', tekst: '📜 Het overzicht (openbaar)' }, { waarde: 'sluit', tekst: '🤝 Een verbond sluiten' }, { waarde: 'verbreek', tekst: '💔 Mijn verbond verbreken' }] },
         { naam: 'lid', soort: 'lid', label: 'Met wie sluit u een verbond?', optioneel: true },
       ],
       naar(w, ctx) {
@@ -272,10 +274,10 @@
       naar: (w) => ({ commando: `offer ${getalTekst(w.aantal, 'aantal')}` }),
     },
 
-    // gok: index.js:7949, "gok krokant" of "gok slap" naar plaatsKroketGok (de Home-knop doet hetzelfde).
+    // gok: index.js:7949, "gok krokant" of "gok slap" naar plaatsKroketGok. open_gok (index.js:21759) opent modal_gok, dat plaatsKroketGok aanroept (index.js:21792).
     {
       id: 'gok', titel: 'Gok op de Kroket van de Dag', icoon: '🥖', tab: 'spelen', sectie: 'geluk', knop: 'Gokken',
-      sleutels: ['cmd:gok'],
+      sleutels: ['cmd:gok', 'knop:open_gok'],
       velden: [{ naam: 'keuze', soort: 'keuze', label: 'Hoe wordt het oordeel?', opties: [
         { waarde: 'krokant', tekst: '🥖 Krokant' }, { waarde: 'slap', tekst: '💀 Slap korstje' }] }],
       naar(w) {
@@ -284,11 +286,11 @@
       },
     },
 
-    // bingo: index.js:7756. "bingo" toont de kaart, "bingo <nummer> <bewijs>" claimt (verwerkBingoClaim). De bingokaart in het
+    // bingo: index.js:7756 (open_bingo, index.js:21460, opent modal_bingo, dat verwerkBingoClaim aanroept, index.js:21689). "bingo" toont de kaart, "bingo <nummer> <bewijs>" claimt (verwerkBingoClaim). De bingokaart in het
     // Home-menu (naslag bingokaart, index.js:20210) toont dezelfde regels als het commando, dus die valt hier ook onder.
     {
       id: 'bingo', titel: 'Kroket-bingo', icoon: '🎯', tab: 'spelen', sectie: 'geluk', knop: 'Bingo',
-      sleutels: ['cmd:bingo', 'menu:bingokaart', 'knop:naslag_bingokaart'],
+      sleutels: ['cmd:bingo', 'knop:open_bingo', 'menu:bingokaart', 'knop:naslag_bingokaart'],
       velden: [
         { naam: 'soort', soort: 'keuze', label: 'Wat wilt u?', waarde: 'tonen', opties: [
           { waarde: 'tonen', tekst: '📜 De kaart bekijken' }, { waarde: 'claimen', tekst: '✅ Een opdracht claimen' }] },
@@ -325,6 +327,13 @@
     {
       id: 'veiling_bod', titel: 'Snel bieden', icoon: '💰', tab: 'spelen', sectie: 'handel', knop: 'Bieden',
       sleutels: ['knop:veiling_bied_*'],
+      // De grote knop zegt wat hij doet: de tekst van de aangetikte Home-knop ("💰 Bied +1"), anders van de eerste knop.
+      knopTekst(ctx, homeBlokken) {
+        const k = ctx && ctx.knop;
+        const id = k && /^veiling_bied_/.test(k.action_id) ? k.action_id : 'veiling_bied_1';
+        const el = homeElementen(homeBlokken).map((x) => x.element).find((e) => e.type === 'button' && e.action_id === id);
+        return el ? platTekst(el.text) : '';
+      },
       naar(w, ctx) {
         const k = ctx && ctx.knop;
         if (k && /^veiling_bied_/.test(k.action_id)) return { actie: k.value == null ? { action_id: k.action_id } : { action_id: k.action_id, value: k.value } };
@@ -341,8 +350,8 @@
     },
 
     // gasten: index.js:8369, alleen lezen (gastenVandaagTekst): het antwoord staat meteen op het scherm. Het venster achter het menu
-    // (index.js:20274) toont dezelfde tekst; de wens voor een gast zit daar in een keuzelijst die de app niet in een scherm zet.
-    { id: 'gasten', titel: 'Gasten van vandaag', icoon: '🚪', tab: 'spelen', sectie: 'handel', sleutels: ['cmd:gasten', 'menu:gasten', 'knop:naslag_gasten'], naar: () => ({ toon: 'gasten' }) },
+    // (index.js:20274) heeft ook de wenskeuzelijst gast_wens: dat is niet hetzelfde, dus dat venster is een eigen definitie (gasten_naslag).
+    { id: 'gasten', titel: 'Gasten van vandaag', icoon: '🚪', tab: 'spelen', sectie: 'handel', sleutels: ['cmd:gasten'], naar: () => ({ toon: 'gasten' }) },
 
     // invite: index.js:6988, "invite" opent het gastenvenster, "invite bekend" de lijst met bekende gasten (gastToegangReden toetst).
     {
@@ -371,6 +380,7 @@
     // casino: het venster is de stand en de loterij, het commando opent het speelvenster; dat is niet hetzelfde. veiling en kvdd
     // hebben geen commando dat het venster toont.
     { id: 'casino_naslag', titel: 'Casino: de stand', icoon: '🎰', tab: 'spelen', sectie: 'naslag', knop: 'Openen', sleutels: ['menu:casino', 'knop:naslag_casino'], naar: naarVenster('casino') },
+    { id: 'gasten_naslag', titel: 'Gasten: het venster', icoon: '🚪', tab: 'spelen', sectie: 'naslag', knop: 'Openen', sleutels: ['menu:gasten', 'knop:naslag_gasten'], naar: naarVenster('gasten') },
     { id: 'veiling', titel: 'De Grote Veiling', icoon: '🔨', tab: 'spelen', sectie: 'naslag', knop: 'Openen', sleutels: ['menu:veiling', 'knop:naslag_veiling'], naar: naarVenster('veiling') },
     { id: 'kvdd', titel: 'Kroket van de Dag', icoon: '🥖', tab: 'spelen', sectie: 'naslag', knop: 'Openen', sleutels: ['menu:kvdd', 'knop:naslag_kvdd'], naar: naarVenster('kvdd') },
   );
@@ -516,7 +526,14 @@
     }).filter(Boolean);
   }
 
-  const api = { ACTIES, MENUS, plekVan, sleutelsVan, overig, verzendVorm, homeElementen, menuOpties };
+  // De tekst op de grote knop van een scherm: knopTekst(ctx, home) van de definitie als die iets geeft, anders knop, anders de titel.
+  function knopTekst(def, ctx, homeBlokken) {
+    let t = '';
+    if (typeof def.knopTekst === 'function') { try { t = String(def.knopTekst(ctx, homeBlokken) || '').trim(); } catch (e) { t = ''; } }
+    return t || def.knop || def.titel || 'Verstuur';
+  }
+
+  const api = { ACTIES, MENUS, knopTekst, plekVan, sleutelsVan, overig, verzendVorm, homeElementen, menuOpties };
   if (typeof window === 'undefined') { module.exports = api; return; }
   window.Acties = api;
 })();

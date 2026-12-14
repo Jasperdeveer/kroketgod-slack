@@ -28,6 +28,9 @@ harnas(async (h) => {
     h.schrijf('verbanning.json', {});
     h.schrijf('bamischijf.json', { actief: false, hp: 0, maxHp: 51, strijders: {} });
     h.schrijf('claims.json', {});
+    h.schrijf('bingo.json', null);
+    h.schrijf('kroket_van_de_dag.json', {});
+    h.schrijf('kroketgok.json', {});
     h.schrijf('veiling.json', {});
     h.schrijf('tribunaal.json', null);
     h.schrijf('gelekaartpoll.json', null);
@@ -38,6 +41,9 @@ harnas(async (h) => {
     h.schrijf('gelekaartpoll.json', { actief: true, doelwitId: 'UE', aanklagerId: 'UF', reden: 'x', hadAlKaart: false, godStem: 'onterecht', bondgenootIds: [], gestart: nu, sluitTs: nu + 5 * MIN, kanaal: 'CKANAAL', berichtTs: '1' });
     h.schrijf('tribunaal.json', { fase: 'stemming', doelwitId: 'UE', stemmen: {}, dossier: { dagenStil: 9 }, sluitTs: nu + 3_600_000 });
     h.schrijf('claims.json', { x: { gekerkte: 'UA', dader: 'UB', ts: nu - MIN, soort: 'roof_gelukt' }, y: { gekerkte: 'UA', dader: 'UC', ts: nu - MIN, soort: 'duel_verloren' } });
+    h.schrijf('bingo.json', { weekStart: getMondayOfWeek(), opdrachten: ['Een foto van een kroket', 'Een kroket delen', 'Mosterd op alles'], claims: {} });
+    h.schrijf('kroket_van_de_dag.json', { naam: 'De Gouden Kroket', ts: nu, datum: vandaagIso });
+    h.schrijf('kroketgok.json', {});
     h.schrijf('veiling.json', { status: 'open', weekStart: getMondayOfWeek(), artefact: { naam: 'Gouden Spatel', uitleg: 'glanst' }, biedingen: [] });
     h.schrijf('bamischijf.json', { actief: true, hp: 30, maxHp: 51, strijders: {}, vijand: { key: 'airfryer_kroket', naam: 'De Airfryer-Kroket' } });
     h.schrijf('personas.json', { g1: { naam: 'Gast Een', actief: true, vertrekOp: nu - MIN }, g2: { naam: 'Gast Twee', actief: true, vertrekOp: nu - MIN } });
@@ -156,7 +162,12 @@ harnas(async (h) => {
           const vorm = verzendVorm(uit, blocks);
           tel(!vorm.fout && vorm.body.action.action_id === knop, `gelijk aan Slack: ${versie}: ${knop} gaat als dezelfde Home-knop (${vorm.fout || vorm.body.action.block_id})`);
         }
-        for (const [id, optie] of [['casino_naslag', 'casino'], ['veiling', 'veiling'], ['kvdd', 'kvdd'], ['winkel', 'winkel']]) {
+        // De grote knop van veiling_bod noemt de aangetikte knop zoals de Home hem noemt.
+        for (const knop of ['veiling_bied_1', 'veiling_bied_3']) {
+          const t = require('../../app/acties.js').knopTekst(def('veiling_bod'), maakCtx({ namen, knop: { action_id: knop } }), blocks);
+          tel(/Bied \+[13]/.test(t) && t.endsWith(knop.endsWith('1') ? '+1' : '+3'), `gelijk aan Slack: ${versie}: de knop van ${knop} heet "${t}"`);
+        }
+        for (const [id, optie] of [['casino_naslag', 'casino'], ['veiling', 'veiling'], ['kvdd', 'kvdd'], ['winkel', 'winkel'], ['gasten_naslag', 'gasten']]) {
           // Klassiek: de keuze uit home_menu_spel. Home 2.0: de knop naslag_<optie> waarmee Spelen het scherm opent.
           const knop = versie === '2.0' ? { action_id: `naslag_${optie}` } : null;
           const vorm = verzendVorm(def(id).naar({}, maakCtx({ namen, knop })), blocks);

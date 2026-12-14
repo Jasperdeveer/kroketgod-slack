@@ -224,7 +224,7 @@
     let getekend = false;
     const ctx = () => maakCtx({ namen: t.ctx && t.ctx.namen, stand: t.stand, knop: vanKnop });
     const nu = () => uitkomstVan(def, Invoer.leesWaarden(veldenEl), ctx());
-    const werkBij = () => { knop.disabled = bezig || !getekend || !nu().uit; };
+    const werkBij = () => { knop.textContent = Acties.knopTekst(def, ctx(), t.homeBlokken); knop.disabled = bezig || !getekend || !nu().uit; };
     veldenEl.addEventListener('invoer', werkBij);
     veldenEl.addEventListener('input', werkBij);
 

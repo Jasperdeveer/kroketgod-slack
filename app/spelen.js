@@ -153,9 +153,9 @@
   }
 
   // ── HTML ──
-  const kaartHtml = (d, stand, home, extra = '') => {
+  const kaartHtml = (d, stand, home, extra = '', sectie = d.sectie) => {
     const status = statusVan(d, stand, home);
-    return `<button type="button" class="sp-kaart sp-kaart--${esc(d.sectie || 'overig')}${extra}" data-sp-open="${esc(d.id)}">`
+    return `<button type="button" class="sp-kaart sp-kaart--${esc(sectie || 'overig')}${extra}" data-sp-open="${esc(d.id)}">`
       + `<span class="sp-icoon" aria-hidden="true">${esc(d.icoon || '🎲')}</span>`
       + `<span class="sp-titel">${esc(d.titel || d.id)}</span>`
       + `<span class="sp-status${status === 'klaar' ? ' sp-status--klaar' : ''}">${esc(status)}</span></button>`;
@@ -169,7 +169,6 @@
     const acties = o.acties || Acties.ACTIES;
     const home = Array.isArray(homeBlokken) ? homeBlokken : [];
     const nu = o.nu == null ? Date.now() : o.nu;
-    const defs = spelDefs(stand, acties);
     let html = '';
 
     const uit = uitgelicht(stand, nu, { homeBlocks: home, acties });
@@ -185,10 +184,12 @@
     }
 
     for (const [sleutel, titel] of SECTIES) {
-      const rij = defs.filter((d) => d.sectie === sleutel);
+      // Een definitie hoort bij haar eigen sectie, of via ook: [{ tab: 'spelen', sectie }] bij een andere tab (gunnen).
+      const rij = acties.filter((d) => d && (typeof d.zichtbaar !== 'function' || d.zichtbaar(stand))
+        && ((d.tab === 'spelen' && d.sectie === sleutel) || lijst(d.ook).some((x) => x && x.tab === 'spelen' && x.sectie === sleutel)));
       if (!rij.length) continue;
       html += `<section class="sp-sectie" aria-label="${esc(titel)}"><h2 class="tl-kop">${esc(titel)}</h2>`
-        + `<ul class="sp-rij" data-sp-sectie="${esc(sleutel)}">${rij.map((d) => `<li>${kaartHtml(d, stand, home)}</li>`).join('')}</ul></section>`;
+        + `<ul class="sp-rij" data-sp-sectie="${esc(sleutel)}">${rij.map((d) => `<li>${kaartHtml(d, stand, home, '', sleutel)}</li>`).join('')}</ul></section>`;
     }
 
     // Naslag: de opties van home_menu_spel als rijen (de menu's van Het Rijk en Ik laten hun eigen tab zien).
