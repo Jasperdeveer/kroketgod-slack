@@ -211,7 +211,8 @@ anders voor; voor afdruk 08 is de Android-knop "Installeer" daarom met de hand o
 ## De Tempel 2.0
 
 De Tempel heeft sinds 14 december vijf tabs: Vandaag, Spelen, Het Kanaal, Het Rijk en Ik. Elk commando en elke knop van de
-Slack-Home heeft een eigen scherm in de app, en het belletje bovenaan toont wat er op u wacht. De regel is "app = Slack":
+Slack-Home heeft een eigen scherm in de app, of wordt zoals in Slack rechtstreeks vanuit de tab verstuurd (een knop zonder
+invoer, zoals een deadline of een stem), en het belletje bovenaan toont wat er op u wacht. De regel is "app = Slack":
 wat een lid in Slack ziet of kan doen, ziet of kan het ook in de app, op beide Home-versies (klassiek en Home 2.0).
 Na elke nieuwe functie van de bot controleert `node scripts/rooktest/app-pariteit.js` dat die regel nog klopt, en
 `node scripts/rooktest/app-vangnet.js` meldt een commando of knop zonder scherm; wat er ontbreekt staat in de uitvoer.

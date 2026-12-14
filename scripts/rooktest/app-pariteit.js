@@ -1,14 +1,16 @@
 // Rooktest: alles wat de Home in Slack toont, toont De Tempel ook (spec §6 en §8, "app = Slack"). Voor de klassieke Home en
 // Home 2.0, op een schone en op een volle dag, telt als "in de app" de som van de vijf tabs zoals de browser ze tekent:
-// Vandaag (vandaagHtml met "Ook vandaag" door de bloklaag), Spelen (alles uitgeklapt), Het Rijk en Ik, plus de menuschermen
-// van de bloklaag (menuScherm) voor wat de tabs nog als menurij tonen. De stand is die van appStand('UA'), de Home die van
-// de bot. Ontbreekt er iets, dan noemt de melding de sleutel of het woord.
+// Vandaag (vandaagHtml met "Ook vandaag" door de bloklaag), Spelen (alles uitgeklapt), Het Rijk en Ik. De stand is die van
+// appStand(lid), de Home die van de bot, voor zes leden: zonder rol, profeet, Zwarte Korst, opperkroket, beheerder en een lid op
+// een zegendag. Een woord of knop telt als gedekt zoals hieronder staat (bedieningOntbreekt en de whitelists, elk met reden);
+// verder houdt de test controles dat een verzonnen knop of woord gemeld wordt. Ontbreekt er iets, dan noemt de melding de
+// sleutel of het woord.
 // Na een nieuwe functie van de bot: draai dit, en wat ontbreekt staat in de uitvoer.
 // Run: `node scripts/rooktest/app-pariteit.js`.
 'use strict';
 const harnas = require('./harnas.js');
 const { getMondayOfWeek } = require('../../lib/tijd.js');
-const { tempelNaarHtml, menuScherm } = require('../../app/tempellaag.js');
+const { tempelNaarHtml } = require('../../app/tempellaag.js');
 const Vandaag = require('../../app/vandaag.js');
 const Spelen = require('../../app/spelen.js');
 const Rijk = require('../../app/rijk.js');
@@ -75,10 +77,18 @@ harnas(async (h) => {
   const BEDIENING_NIET_NODIG = {
     'knop:home_verversen:': 'Ververs-knop: de app ververst door te trekken en vanzelf (app.js, ververs); een knop is er overbodig',
   };
-  // Woorden die geen betekenis dragen buiten Slack en daarom niet in de tabs hoeven.
-  const WOORD_NIET_NODIG = {
-    open: 'het werkwoord op elke naslag_<optie>-knop van Home 2.0 ("Open"): in de app is de hele rij de knop (met ›)',
-  };
+  // Woorden die in Slack alleen een titel of kolomkop zijn en daarom niet als los woord in de tabs hoeven. Elke regel geldt
+  // alleen voor een woord waarvan de bron (de tekst waaruit het komt) aan `bron` voldoet, dus niet voor dat woord in een zin.
+  const WOORD_NIET_NODIG = [
+    { woord: 'open', bron: /^Open$/, reden: 'de bare knoptekst "Open" op elke naslag_<optie>-knop van Home 2.0: in de app is de hele rij de knop (met ›)' },
+    { woord: 'lid', bron: /^Lid$/, reden: 'kolomkop van de ingeklapte tabel Ranglijst in Home 2.0; Het Rijk toont dezelfde ranglijst uit de stand als podium en lijst' },
+    { woord: 'spellen', bron: /^\W*Spellen$/u, reden: 'titel van de ingeklapte container met naslagknoppen (Home 2.0); Spelen toont diezelfde opties onder Naslag' },
+    { woord: 'deadlines', bron: /UW BEURT: deadlines/, reden: 'titel van de container met deadlines in Home 2.0; Vandaag toont ze als kaarten onder "Wacht op u"' },
+  ];
+  const zonderWhitelist = (lijst) => lijst.filter((t) => {
+    const m = /^"([^"]+)" \(uit: (.*)\)$/s.exec(t);
+    return !(m && WOORD_NIET_NODIG.some((w) => w.woord === m[1] && w.bron.test(m[2].trim())));
+  });
   // Een knop of keuze van de Home is gedekt als een tab hem zelf tekent (data-vd-actie, de menurijen), of als zijn sleutel een
   // zichtbare definitie heeft (Acties.plekVan: een eigen scherm dat hetzelfde verstuurt). Home 2.0 heeft naslag_<optie> in
   // plaats van de keuzelijst: die is gedekt als de tabs de optie als rij tonen.
@@ -103,23 +113,63 @@ harnas(async (h) => {
     });
   }
 
+  // De rollen zoals de handlers ze lezen, voor seedleden: UC Profeet van de Week, UB draagt de Zwarte Korst, UE heeft de rang
+  // Opperkroket (decreet). De beheerder is de vaste eigenaar-id van index.js (BEHEERDER_ID, geen env): die staat niet in de
+  // seedleden, dus wordt hij hier als lid "Omega" in de testmap gezet (alleen state van de rooktest) om zijn Home te meten.
+  const eigenaar = h.index.OPPERKROKET_ID;
+  const zetRollen = () => {
+    const week = getMondayOfWeek();
+    h.schrijf('profeet.json', { userId: 'UC', weekStart: week });
+    h.schrijf('zwartekorst.json', { weekStart: week, houderId: 'UB', bedeGebruikt: false });
+    h.schrijf('roem.json', { ...h.lees('roem.json'), UE: 150 });
+    const leden = h.lees('members.json');
+    if (!leden[eigenaar]) h.schrijf('members.json', { ...leden, [eigenaar]: { ...leden.UA, bijnaam: 'Omega', naam: 'Omega', voornaam: 'omega' } });
+    namen[eigenaar] = 'Omega';
+  };
+  const zegendag = () => h.schrijf('regie.json', { ...h.lees('regie.json'), effecten: [...(h.lees('regie.json').effecten || []),
+    { id: 'zegendag', soort: 'zegendag', tot: nu + 3_600_000, data: { gezegend: [] } }] });
+  // [naam, lid, wat de stand van dat lid moet zeggen (anders meet de test niets), vooraf]
+  const PROFIELEN = [
+    ['geen rol', 'UA', (s) => Object.values(s.rollen).every((x) => !x) && !s.mag.dagZegen],
+    ['profeet', 'UC', (s) => s.rollen.profeet],
+    ['zwarte korst', 'UB', (s) => s.rollen.zwarteKorst],
+    ['opperkroket', 'UE', (s) => s.rollen.opperkroket && !s.rollen.beheerder],
+    ['beheerder', eigenaar, (s) => s.rollen.beheerder],
+    ['zegendag', 'UD', (s) => s.mag.dagZegen && !s.rollen.profeet, zegendag],
+  ];
+
+  // Wat de test niet mag missen: met een verzonnen knop en woord in de Home meldt hij beide, en de whitelist en jokertekens
+  // verbergen ze niet. Eén keer per Home-versie, tegen de echte tabs.
+  function controle(naam, blocks, delen, stand) {
+    // De zin staat vooraan: bij een woord dat twee keer voorkomt telt de eerste bron.
+    const nep = [{ type: 'section', text: { type: 'mrkdwn', text: 'Zeg deadlines fantoomwoord' } }, ...blocks,
+      { type: 'actions', elements: [{ type: 'button', text: { type: 'plain_text', text: 'Fantoomknop' }, action_id: 'zz_nep_knop', value: 'v' },
+        { type: 'button', text: { type: 'plain_text', text: 'Fantoom' }, action_id: 'naslag_zz_nep' }] }];
+    const mist = bedieningOntbreekt(nep, delen, stand, []);
+    const woorden = zonderWhitelist(vergelijk(nep, delen, ctx).tekstOntbreekt).join(' ');
+    h.ok(mist.includes('knop:zz_nep_knop:v') && mist.includes('knop:naslag_zz_nep:'), `${naam}: controle, een verzonnen Home-knop (ook als naslag_) wordt gemeld`);
+    h.ok(/fantoomwoord/.test(woorden) && /"deadlines"/.test(woorden), `${naam}: controle, een verzonnen woord en een whitelist-woord (deadlines) in een zin worden gemeld`);
+    h.ok(!bedieningOntbreekt(blocks, delen, stand, []).length && !zonderWhitelist(vergelijk(blocks, delen, ctx).tekstOntbreekt).length, `${naam}: controle, de echte Home meldt niets`);
+  }
+
   for (const [dag, opbouw] of [['schoon', schoon], ['vol', () => { schoon(); vol(); }]]) {
     for (const [versie, bouw] of [['klassiek', bouwAppHomeBlocks], ['2.0', bouwAppHome2Blocks]]) {
-      opbouw();
-      const stand = await appStand('UA');
-      const blocks = bouw('UA');
-      const { delen } = appHtml(stand, blocks);
-      const naam = `${versie}, ${dag}`;
-      h.ok(blocks.length > 3 && delen.every((x) => x.length > 100), `${naam}: Home en de vier tabs tekenen (${blocks.length} blokken)`);
-      const v = vergelijk(blocks, delen, ctx);
-      const mist = bedieningOntbreekt(blocks, delen, stand, []);
-      h.ok(!mist.length, `${naam}: geen knop, keuze of veld kwijt (${bedieningVanBlokken(blocks).length} sleutels)${mist.length ? ` (ontbreekt: ${kort(mist)})` : ''}`);
-      if (versie === '2.0' && dag === 'vol') { // controle: de test ziet het als een tab ontbreekt
-        h.ok(vergelijk(blocks, delen.slice(0, 1), ctx).tekstOntbreekt.length > 0 && vergelijk(blocks, [''], ctx).bedieningOntbreekt.length > 0,
-          `${naam}: controle, zonder Spelen, Het Rijk en Ik meldt de test wat ontbreekt`);
+      for (const [profiel, lid, kloptStand, vooraf] of PROFIELEN) {
+        opbouw();
+        zetRollen();
+        if (vooraf) vooraf();
+        const stand = await appStand(lid);
+        const blocks = bouw(lid);
+        const { delen } = appHtml(stand, blocks);
+        const naam = `${versie}, ${dag}, ${profiel}`;
+        h.ok(kloptStand(stand), `${naam}: de stand van ${lid} heeft de rol of dag die dit profiel meet`);
+        h.ok(blocks.length > 3 && delen.every((x) => x.length > 100), `${naam}: Home en de vier tabs tekenen (${blocks.length} blokken)`);
+        const mist = bedieningOntbreekt(blocks, delen, stand, []);
+        h.ok(!mist.length, `${naam}: geen knop, keuze of veld kwijt (${bedieningVanBlokken(blocks).length} sleutels)${mist.length ? ` (ontbreekt: ${kort(mist)})` : ''}`);
+        const tekstMist = zonderWhitelist(vergelijk(blocks, delen, ctx).tekstOntbreekt);
+        h.ok(!tekstMist.length, `${naam}: geen woord kwijt${tekstMist.length ? ` (ontbreekt: ${kort(tekstMist)})` : ''}`);
+        if (dag === 'vol' && profiel === 'geen rol') controle(`${versie}, ${dag}`, blocks, delen, stand);
       }
-      const tekstMist = v.tekstOntbreekt.filter((t) => !WOORD_NIET_NODIG[/^"([^"]+)"/.exec(t)[1]]);
-      h.ok(!tekstMist.length, `${naam}: geen woord kwijt${tekstMist.length ? ` (ontbreekt: ${kort(tekstMist)})` : ''}`);
     }
   }
 });

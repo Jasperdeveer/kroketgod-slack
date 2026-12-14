@@ -130,6 +130,10 @@ harnas(async (h) => {
   h.ok(appStand('UA').mag.dagZegen === true && appStand('UA').rollen.profeet === false, 'op een zegendag mag UA zegenen, zonder profeet te zijn');
   zegendag(['UA']);
   h.ok(appStand('UA').mag.dagZegen === false && appStand('UB').mag.dagZegen === true, 'wie al gezegend heeft mag niet meer, een ander wel');
+  zegendag([]);
+  h.schrijf('verbanning.json', { UF: { tot: new Date(Date.now() + 3_600_000).toISOString() } });
+  h.ok(appStand('UF').mag.dagZegen === false && appStand('UD').mag.dagZegen === true, 'een verbannen lid mag op een zegendag niet zegenen (UF), een ander wel (UD)');
+  h.schrijf('verbanning.json', {});
   h.schrijf('regie.json', { schatkist: 0, zaak: null, effecten: [], log: [], verrassing: null });
   h.schrijf('verbanning.json', { UF: { tot: new Date(Date.now() + 3_600_000).toISOString() } });
   const uf = appStand('UF');

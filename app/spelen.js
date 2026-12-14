@@ -196,7 +196,7 @@
     // Naslag: de opties van home_menu_spel als rijen (de menu's van Het Rijk en Ik laten hun eigen tab zien).
     const naslag = Acties.menuOpties(home, MENU_SPEL);
     if (naslag.length) {
-      html += '<section class="sp-sectie sp-naslag" aria-label="Naslag"><h2 class="tl-kop">Naslag</h2><ul class="rj-acties kaart" aria-label="Spellen">'
+      html += '<section class="sp-sectie sp-naslag" aria-label="Naslag"><h2 class="tl-kop">Naslag</h2><ul class="rj-acties kaart">'
         + naslag.map((n) => {
           const { teken, rest: titel } = splitTeken(n.tekst);
           return `<li><button type="button" class="rj-actie" data-sp-nmenu="${esc(MENU_SPEL)}" data-sp-nkeuze="${esc(n.value)}">`
