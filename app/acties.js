@@ -403,6 +403,29 @@
 
   ACTIES.push(
     // ── Het Rijk ──
+    // fluister (De Tempel 3 §F2): index.js voerFluisterUit met lib/fluister.js, "fluister [anoniem] <@id> <tekst>". Het lid
+    // gaat als mention (exact), niet als bijnaam: een privébericht mag niet bij een naamgenoot landen. Bovenaan de rijen
+    // van Het Rijk, voor elk lid. Saldo (anoniem kost 1 kroketpunt), daglimiet en de 280 tekens toetst de bot.
+    {
+      id: 'fluister', titel: 'Fluister', icoon: '🤫', tab: 'rijk', knop: 'Fluister',
+      sleutels: ['cmd:fluister'],
+      velden: [
+        { naam: 'lid', soort: 'lid', label: 'Aan wie?', weergave: 'kaarten' },
+        { naam: 'tekst', soort: 'tekst', label: 'Wat fluistert u?', max: 280, hint: 'De Kroket God brengt het woordelijk over, alleen aan die volgeling.' },
+        { naam: 'anoniem', soort: 'keuze', label: 'Anoniem (kost 1 kroketpunt)', waarde: 'nee', opties: [
+          { waarde: 'nee', tekst: 'Nee, met mijn naam' }, { waarde: 'ja', tekst: 'Ja, anoniem' }] },
+      ],
+      naar(w) {
+        const lid = String(w.lid == null ? '' : w.lid);
+        if (!/^[UW][A-Z0-9]+$/.test(lid)) throw new Error('lid');
+        const tekst = eenRegel(w.tekst);
+        if (!tekst) throw new Error('tekst');
+        const anoniem = w.anoniem == null || w.anoniem === '' ? 'nee' : String(w.anoniem);
+        if (anoniem !== 'ja' && anoniem !== 'nee') throw new Error('anoniem');
+        return { commando: `fluister ${anoniem === 'ja' ? 'anoniem ' : ''}<@${lid}> ${tekst}` };
+      },
+    },
+
     // ranglijst: index.js:7396, alleen lezen (ephemeral), geen LLM.
     { id: 'ranglijst', titel: 'De ranglijst', icoon: '📊', tab: 'rijk', sectie: 'naslag', sleutels: ['cmd:ranglijst'], naar: () => ({ toon: 'ranglijst' }) },
 

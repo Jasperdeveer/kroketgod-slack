@@ -232,6 +232,11 @@ harnas(async (h) => {
       ['paneer', 'UA', { zin: 'dit gaat naar HR' }, 'paneer dit gaat naar HR'],
       ['paneer', 'UB', {}, 'paneer'],
       // Het Rijk, Ik en Beheer (Taak 14)
+      // fluister (Tempel 3 §F2): het lid als mention; het bewijs is de regel in fluisteringen.json (zonder tekst).
+      ['fluister', 'UA', { lid: 'UB', tekst: 'val de groene kroket aan', anoniem: 'nee' }, 'fluister <@UB> val de groene kroket aan', /kent geen volgeling|zonder woorden/,
+        () => (h.lees('fluisteringen.json').items || []).some((f) => f.van === 'UA' && f.aan === 'UB' && !f.anoniem)],
+      ['fluister', 'UD', { lid: 'UC', tekst: 'ik zie u', anoniem: 'ja' }, 'fluister anoniem <@UC> ik zie u', /kent geen volgeling|beurs is leeg|zonder woorden/,
+        () => (h.lees('fluisteringen.json').items || []).some((f) => f.van === 'UD' && f.aan === 'UC' && f.anoniem)],
       ['ranglijst', 'UA', {}, 'ranglijst'],
       ['rijk', 'UA', {}, 'rijk'],
       ['seizoen', 'UA', {}, 'seizoen'],
