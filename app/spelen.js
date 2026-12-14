@@ -226,16 +226,18 @@
 
   // ── HTML ──
   // De status met de uitkomst van vandaag (u, of undefined): staat de kaart niet meer in de beurt ("—") maar is er een
-  // uitkomst, dan "gedaan"; de uitkomst zelf als regel eronder (Uitkomst.regelHtml, dezelfde als op Vandaag).
+  // uitkomst, dan "gedaan"; de uitkomst zelf als regel eronder (Uitkomst.regelHtml, dezelfde als op Vandaag). "klaar"
+  // (de knop staat er, zonder tekst van de bot) heet in beeld "open": "klaar" las als "al gedaan" naast een uitkomst.
   const statusHtml = (status, u) => {
     const s = u && status === '—' ? 'gedaan' : status;
-    return `<span class="sp-status${s === 'klaar' ? ' sp-status--klaar' : ''}">${esc(s)}</span>${u ? Uitkomst.regelHtml(u) : ''}`;
+    return `<span class="sp-status${s === 'klaar' ? ' sp-status--klaar' : ''}">${esc(s === 'klaar' ? 'open' : s)}</span>${u ? Uitkomst.regelHtml(u) : ''}`;
   };
   // Een chip (F6): icoon en korte naam, dan de status en de uitkomst zoals op de oude kaart (statusHtml). sp-chip--kop: de
-  // kop van de groep toont de statusregel van deze chip al (niet twee keer in beeld); sp-chip--stil: geen stand en geen uitkomst, dus
-  // geen streepje in beeld. In de HTML staat de status altijd (voor schermlezers, en de uitkomstregel van F5 blijft gelijk).
+  // kop van de groep toont de statusregel van deze chip al (niet twee keer in beeld); sp-chip--stil: geen stand, dus geen
+  // pil in beeld: zonder uitkomst geen streepje, met een uitkomst alleen de uitkomstregel (niet "gedaan" én "Gedaan").
+  // In de HTML staat de status altijd (de app.css verbergt hem; de uitkomstregel van F5 blijft gelijk).
   function chipHtml(c, isKop, u) {
-    const extra = c.status === '—' ? (u ? '' : ' sp-chip--stil') : isKop ? ' sp-chip--kop' : '';
+    const extra = c.status === '—' ? ' sp-chip--stil' : isKop ? ' sp-chip--kop' : '';
     return `<li><button type="button" class="sp-chip${extra}" data-sp-open="${esc(c.def.id)}">`
       + `<span class="sp-chip-kop"><span class="sp-icoon" aria-hidden="true">${esc(c.def.icoon || '🎲')}</span>`
       + `<span class="sp-titel">${esc(chipNaam(c.def))}</span></span>`
