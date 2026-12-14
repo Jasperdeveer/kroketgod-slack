@@ -21,7 +21,7 @@
   // app/emoji-namen.json (121 KB) hoort er niet bij: Het Kanaal haalt hem na zijn eerste beeld, of de emoji-kiezer
   // als die eerder opengaat (emojikiezer.js laad). De browser bewaart hem een dag (max-age in lib/appserver.js).
   const SCHIL = [
-    'index.html', 'app.css', 'instellingen.js', 'opmaak.js', 'blokken.js', 'tempellaag.js', 'acties.js', 'grapjes.js', 'navigatie.js',
+    'index.html', 'app.css', 'instellingen.js', 'opmaak.js', 'invoer.js', 'blokken.js', 'tempellaag.js', 'acties.js', 'grapjes.js', 'navigatie.js',
     'installeren.js', 'app.js', 'meldingen.js', 'aanmelden.js', 'emojikiezer.js', 'kanaal-invoer.js', 'kanaal.js',
     'manifest.webmanifest', 'icoon-180.png', 'icoon-512.png', 'fonts/DMSerifDisplay-Italic.ttf',
   ];

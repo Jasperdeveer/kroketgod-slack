@@ -1307,3 +1307,43 @@ span.reactie { cursor: default; }
 .emoji-knop { display: grid; place-items: center; height: 44px; padding: 0; border: 0; border-radius: 10px; background: none; font-size: 28px; line-height: 1; cursor: pointer; }
 .emoji-knop:active { background: var(--goud-zacht); }
 .emoji-wacht { margin: 12px 0; color: var(--dim); text-align: center; }
+
+/* ── Bouwstenen voor invoer (app/invoer.js): ledenraster, veegkaarten, getalkiezer, keuzeknoppen, tekstvak ── */
+.inv-knop { min-height: 44px; min-width: 44px; font: inherit; color: var(--tekst); cursor: pointer; -webkit-tap-highlight-color: transparent; }
+.inv-knop:focus-visible, .inv-vak:focus-visible { outline: 2px solid var(--tint); outline-offset: 2px; }
+.inv-av { display: grid; place-items: center; width: 52px; height: 52px; border-radius: 50%; background: var(--vlak-2); border: 1px solid var(--kaart-rand); color: var(--goud-licht); font-weight: 700; font-size: 17px; }
+.inv-naam { font-size: 13px; line-height: 1.2; max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
+.inv-raster { display: grid; grid-template-columns: repeat(auto-fill, minmax(76px, 1fr)); gap: 8px; }
+.inv-lid { position: relative; display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 8px 4px; border: 1px solid transparent; border-radius: 14px; background: none; }
+.inv-lid[aria-pressed="true"] .inv-av { box-shadow: 0 0 0 3px var(--goud-licht), var(--goud-gloed); }
+.inv-lid[aria-pressed="true"] .inv-naam { color: var(--goud-licht); font-weight: 700; }
+.inv-meer .inv-lid[aria-pressed="true"]::after { content: '\2713'; position: absolute; top: 4px; right: 8px; width: 18px; height: 18px; border-radius: 50%; background: var(--knop-hoofd); color: var(--tint-tekst); font: 800 11px/18px sans-serif; text-align: center; }
+/* veegkaarten: scroll-snap doet het vegen */
+.inv-kaarten { display: flex; gap: 12px; overflow-x: auto; scroll-snap-type: x mandatory; padding: 6px 12%; -webkit-overflow-scrolling: touch; scrollbar-width: none; }
+.inv-kaarten::-webkit-scrollbar { display: none; }
+.inv-lidkaart { flex: 0 0 76%; scroll-snap-align: center; display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 18px 12px; border-radius: var(--r); border: 1px solid var(--kaart-rand); background: var(--kaart); box-shadow: var(--kaart-glans); }
+.inv-lidkaart .inv-av { width: 72px; height: 72px; font-size: 26px; }
+.inv-lidkaart .inv-naam { font: 400 24px 'Tempel', serif; color: var(--titel); }
+.inv-lidkaart[aria-pressed="true"] { border-color: var(--goud-licht); box-shadow: 0 0 0 2px var(--goud-licht), var(--goud-gloed); }
+.inv-rang { color: var(--dim); font-size: 13px; }
+.inv-punten { display: flex; flex-direction: column; align-items: center; }
+.inv-punten b { font: 400 22px 'Tempel', serif; color: var(--goud-licht); }
+.inv-punten small { color: var(--dim); font-size: 11px; }
+/* getalkiezer */
+.inv-getal { text-align: center; }
+.inv-teller { display: flex; align-items: center; justify-content: center; gap: 22px; }
+.inv-rond { width: 52px; height: 52px; border-radius: 50%; border: 1px solid var(--kaart-rand); background: var(--goud-zacht); color: var(--goud-licht); font-size: 26px; line-height: 1; }
+.inv-rond:active { background: var(--kaart-rand); }
+.inv-cijfer { min-width: 64px; font: 400 64px/1 'Tempel', serif; color: var(--goud-licht); text-shadow: 0 0 22px rgba(245, 204, 112, .5); }
+.inv-uitleg { margin: 8px 0 0; color: var(--dim); font-size: 13px; }
+/* keuzeknoppen */
+.inv-keuzes { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.inv-keuze { padding: 14px 12px; border-radius: 14px; border: 1px solid var(--kaart-rand); background: var(--vlak); font-weight: 700; }
+.inv-keuze[aria-pressed="true"] { background: var(--knop-hoofd); color: var(--tint-tekst); border-color: var(--goud-licht); }
+/* tekstvak */
+.inv-vak { box-sizing: border-box; width: 100%; min-height: 88px; padding: 12px; border-radius: 14px; border: 1px solid var(--kaart-rand); background: var(--vlak); color: var(--tekst); font: inherit; font-size: 16px; resize: vertical; }
+.inv-vak::placeholder { color: var(--zacht); }
+@media (prefers-reduced-motion: no-preference) {
+  .inv-lid .inv-av, .inv-lidkaart, .inv-rond { transition: box-shadow .15s, background .15s; }
+  .inv-kaarten { scroll-behavior: smooth; }
+}
