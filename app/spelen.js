@@ -9,17 +9,19 @@
 // Geheime rollen (spec §2 punt 5, §9): de knoppen van de Verborgen Hand (verborgenhand_open) en de verrader (rk_sabotage_*)
 // staan alleen in "Ook vandaag" van de eigen Home. Spelen laat alles wat Ook vandaag toont uit Overig (getoondDoorVandaag),
 // altijd, ook als een aanroeper een eigen getoond meegeeft: Spelen is de tab die leden aan elkaar laten zien.
+// De Tempel 3 (F5): onder een kaart staat de uitkomst van vandaag (uitkomst.js regelHtml, per definitie; een Overig-kaart
+// per sleutel); een kaart met een uitkomst die niet meer in de beurt staat ("—"), heet "gedaan".
 // Het pure deel (uitgelicht, statusVan, overigKaart, spelenHtml) draait ook in Node (lib/appspelen.test.js).
 // Beveiliging: alle tekst en elk attribuut door esc(); geen style= in de HTML.
-// Laadt na opmaak.js, acties.js en vandaag.js; Tempel, Tempellaag, Actiescherm en Navigatie pas bij gebruik.
+// Laadt na opmaak.js, acties.js, uitkomst.js en vandaag.js; Tempel, Tempellaag, Actiescherm en Navigatie pas bij gebruik.
 (function (root, fabriek) {
   'use strict';
   const node = typeof module === 'object' && module.exports;
-  const api = node ? fabriek(require('./opmaak.js'), require('./acties.js'), require('./vandaag.js'))
-    : fabriek(root.Opmaak, root.Acties, root.Vandaag);
+  const api = node ? fabriek(require('./opmaak.js'), require('./acties.js'), require('./vandaag.js'), require('./uitkomst.js'))
+    : fabriek(root.Opmaak, root.Acties, root.Vandaag, root.Uitkomst);
   if (node) module.exports = api;
   else root.Spelen = api;
-}(typeof self !== 'undefined' ? self : this, function (Opmaak, Acties, Vandaag) {
+}(typeof self !== 'undefined' ? self : this, function (Opmaak, Acties, Vandaag, Uitkomst) {
   'use strict';
 
   const { esc } = Opmaak;
@@ -161,20 +163,26 @@
   }
 
   // ── HTML ──
-  const kaartHtml = (d, stand, home, extra = '', sectie = d.sectie) => {
-    const status = statusVan(d, stand, home);
-    return `<button type="button" class="sp-kaart sp-kaart--${esc(sectie || 'overig')}${extra}" data-sp-open="${esc(d.id)}">`
-      + `<span class="sp-icoon" aria-hidden="true">${esc(d.icoon || '🎲')}</span>`
-      + `<span class="sp-titel">${esc(d.titel || d.id)}</span>`
-      + `<span class="sp-status${status === 'klaar' ? ' sp-status--klaar' : ''}">${esc(status)}</span></button>`;
+  // De status met de uitkomst van vandaag (u, of undefined): staat de kaart niet meer in de beurt ("—") maar is er een
+  // uitkomst, dan "gedaan"; de uitkomst zelf als regel eronder (Uitkomst.regelHtml, dezelfde als op Vandaag).
+  const statusHtml = (status, u) => {
+    const s = u && status === '—' ? 'gedaan' : status;
+    return `<span class="sp-status${s === 'klaar' ? ' sp-status--klaar' : ''}">${esc(s)}</span>${u ? Uitkomst.regelHtml(u) : ''}`;
   };
+  const kaartHtml = (d, stand, home, extra = '', sectie = d.sectie, u) => `<button type="button" class="sp-kaart sp-kaart--${esc(sectie || 'overig')}${extra}" data-sp-open="${esc(d.id)}">`
+    + `<span class="sp-icoon" aria-hidden="true">${esc(d.icoon || '🎲')}</span>`
+    + `<span class="sp-titel">${esc(d.titel || d.id)}</span>`
+    + `${statusHtml(statusVan(d, stand, home), u)}</button>`;
 
-  // spelenHtml(stand, homeBlokken, { nu, acties, getoond, alles, overigLeeg }). getoond: nog meer sleutels die elders al
+  // spelenHtml(stand, homeBlokken, { nu, acties, getoond, alles, overigLeeg, uitkomsten }). getoond: nog meer sleutels die elders al
   // staan; wat Vandaag toont (getoondDoorVandaag, met Ook vandaag) blijft altijd uit Overig. alles: alle Overig-kaarten,
   // anders de eerste twaalf. overigLeeg: het grapje als Overig leeg is (grapjes.js, 'overig-leeg'); zonder grapje dan geen Overig.
+  // uitkomsten: { [def.id of Overig-sleutel]: uitkomst } van vandaag (Uitkomst.alle()).
   function spelenHtml(stand, homeBlokken, opties = {}) {
     if (!stand || typeof stand !== 'object') return '';
     const o = opties || {};
+    const uitkomsten = o.uitkomsten && typeof o.uitkomsten === 'object' ? o.uitkomsten : {};
+    const uitkomstVan = (k) => (Object.hasOwn(uitkomsten, k) ? uitkomsten[k] : undefined);
     const acties = o.acties || Acties.ACTIES;
     const home = Array.isArray(homeBlokken) ? homeBlokken : [];
     const nu = o.nu == null ? Date.now() : o.nu;
@@ -189,7 +197,7 @@
         + `<span class="sp-uitgelicht-label">${veiling ? 'Nu te koop' : 'Uitgelicht'}</span>`
         + `<span class="sp-uitgelicht-kop"><span class="sp-icoon sp-icoon--groot" aria-hidden="true">${esc(ud.icoon || '🎲')}</span>`
         + `<span class="sp-uitgelicht-titel">${esc(ud.titel || ud.id)}</span></span>`
-        + `<span class="sp-status${statusVan(ud, stand, home) === 'klaar' ? ' sp-status--klaar' : ''}">${esc(statusVan(ud, stand, home))}</span></button></section>`;
+        + `${statusHtml(statusVan(ud, stand, home), uitkomstVan(ud.id))}</button></section>`;
     }
 
     for (const [sleutel, titel] of SECTIES) {
@@ -198,7 +206,7 @@
         && ((d.tab === 'spelen' && d.sectie === sleutel) || lijst(d.ook).some((x) => x && x.tab === 'spelen' && x.sectie === sleutel)));
       if (!rij.length) continue;
       html += `<section class="sp-sectie" aria-label="${esc(titel)}"><h2 class="tl-kop">${esc(titel)}</h2>`
-        + `<ul class="sp-rij tl-raster" data-sp-sectie="${esc(sleutel)}">${rij.map((d) => `<li>${kaartHtml(d, stand, home, '', sleutel)}</li>`).join('')}</ul></section>`;
+        + `<ul class="sp-rij tl-raster" data-sp-sectie="${esc(sleutel)}">${rij.map((d) => `<li>${kaartHtml(d, stand, home, '', sleutel, uitkomstVan(d.id))}</li>`).join('')}</ul></section>`;
     }
 
     // Naslag: de opties van home_menu_spel als rijen (de menu's van Het Rijk en Ik laten hun eigen tab zien).
@@ -223,10 +231,11 @@
         + '</div>'
         + `<ul class="sp-rij tl-raster" data-sp-sectie="overig">${zicht.map((s) => {
           const k = overigKaart(s, stand, home);
+          const u = uitkomstVan(k.def ? k.def.id : k.sleutel);
           return `<li><button type="button" class="sp-kaart sp-kaart--overig" data-sp-overig="${esc(s)}">`
             + `<span class="sp-icoon" aria-hidden="true">${esc(k.icoon)}</span>`
             + `<span class="sp-titel">${esc(k.titel)}</span>`
-            + `<span class="sp-status">${k.soort === 'cmd' ? 'commando' : k.soort === 'menu' ? 'keuze' : 'knop'}</span></button></li>`;
+            + `<span class="sp-status">${k.soort === 'cmd' ? 'commando' : k.soort === 'menu' ? 'keuze' : 'knop'}</span>${u ? Uitkomst.regelHtml(u) : ''}</button></li>`;
         }).join('')}</ul></section>`;
     } else if (o.overigLeeg) {
       html += '<section class="sp-sectie sp-overig sp-overig--leeg" aria-label="Overig"><h2 class="tl-kop">Overig</h2>'
@@ -235,7 +244,7 @@
     return html;
   }
 
-  const api = { SECTIES, uitgelicht, statusVan, overigKaart, getoondDoorVandaag, spelenHtml };
+  const api = { SECTIES, uitgelicht, statusVan, overigKaart, getoondDoorVandaag, spelenHtml, statusHtml };
   if (typeof document === 'undefined') return api;
 
   // ── In de browser: tekenen bij een nieuwe stand of Home, en de tikken ──
@@ -256,7 +265,8 @@
     if (window.Grapjes && window.Grapjes.toonWacht(el, window.Grapjes.wachtSoort(T))) return;
     if (!T.stand) return;
     if (!overigGrap && window.Grapjes) overigGrap = window.Grapjes.kies('overig-leeg');
-    const html = spelenHtml(T.stand, T.homeBlokken, { nu: Date.now(), alles, overigLeeg: overigGrap });
+    const uitkomsten = window.Uitkomst && window.Uitkomst.alle ? window.Uitkomst.alle() : {};
+    const html = spelenHtml(T.stand, T.homeBlokken, { nu: Date.now(), alles, overigLeeg: overigGrap, uitkomsten });
     if (html === vorige) return;
     const rol = el.closest('.rol');
     const boven = rol ? rol.scrollTop : 0;
@@ -289,7 +299,7 @@
     if (k.soort === 'knop') {
       const ik = T.stand && T.stand.ik;
       window.Actiescherm.stuurHomeActie(k.actie.action_id, {
-        value: k.actie.value, vorigePunten: ik ? ik.punten : undefined, terugNaar: 'Spelen',
+        value: k.actie.value, vorigePunten: ik ? ik.punten : undefined, terugNaar: 'Spelen', titel: k.titel,
       });
       return;
     }
@@ -320,6 +330,7 @@
   document.addEventListener('tempel:stand', bijNieuws);
   document.addEventListener('tempel:home', bijNieuws);
   document.addEventListener('tempel:ververst', teken);
+  document.addEventListener('tempel:uitkomst', teken); // een nieuwe uitkomst onder een kaart (uitkomst.js)
   document.addEventListener('tempel:uit', () => {
     vorige = '';
     alles = false;

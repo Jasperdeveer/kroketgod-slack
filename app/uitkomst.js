@@ -101,9 +101,11 @@
       const u = items && items[sleutelVan(a.action_id)];
       if (u) uit[a.action_id] = u;
     }
-    for (const u of Object.values(items || {})) {
+    // Een geest alleen als geen knop van de beurt die uitkomst al draagt (dezelfde actie kan onder een andere knop terug zijn).
+    const gedragen = new Set(lijst.map((a) => sleutelVan(a.action_id)));
+    for (const [k, u] of Object.entries(items || {})) {
       const t = u && u.tegel;
-      if (!t || Object.hasOwn(uit, t.actie) || lijst.some((a) => a.action_id === t.actie)) continue;
+      if (!t || gedragen.has(k) || Object.hasOwn(uit, t.actie) || lijst.some((a) => a.action_id === t.actie)) continue;
       uit[t.actie] = { ...u, geest: true };
     }
     return uit;

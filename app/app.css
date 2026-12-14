@@ -1642,6 +1642,9 @@ button.vd-open:disabled { opacity: .55; }
 .vd-open--komt .vd-afteller, .vd-open--beperking .vd-afteller { background: transparent; color: var(--dim); box-shadow: inset 0 0 0 1px var(--lijn); }
 .vd-open--dringend { border-color: rgba(240, 192, 96, .6); box-shadow: 0 0 22px rgba(245, 204, 112, .24), var(--kaart-glans); }
 .vd-open--dringend .vd-afteller { background: var(--knop-hoofd); color: var(--tint-tekst); box-shadow: var(--goud-gloed); }
+/* Voorbij (F5): de tijd is om, de stand komt zo opnieuw; geen gloed, de knop staat uit. */
+.vd-open--voorbij { border-color: var(--lijn); box-shadow: none; opacity: .6; }
+.vd-open--voorbij .vd-afteller { background: transparent; color: var(--dim); box-shadow: inset 0 0 0 1px var(--lijn); }
 .vd-open-leeg { margin: 0; padding: 4px 0 4px 12px; border-left: 2px solid var(--kaart-rand); color: var(--dim); font-size: 14.5px; font-style: italic; }
 @media (prefers-reduced-motion: no-preference) {
   .vd-open--dringend { animation: vd-gloed 2.4s ease-in-out infinite alternate; }
