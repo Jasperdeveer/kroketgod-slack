@@ -1,7 +1,8 @@
-// De Tempel: de app-schil. Vier tabs (Het Kanaal, Het Heiligdom, Voor uw ogen alleen, Ik), de Home en de vensters van
-// fase 1 als vellen van onderen, het postvak met teller, de live stroom, de bewaarde Home voor zonder netwerk, en
-// window.Tempel voor de andere schermen. Inloggen staat in aanmelden.js, bewegen in navigatie.js, de installatiehulp
-// in installeren.js en de paden in instellingen.js.
+// De Tempel: de app-schil. Vijf tabs (Vandaag, Spelen, Het Kanaal, Het Rijk, Ik; spec §1), het belletje rechtsboven
+// met het postvak ("Voor uw ogen alleen") als vel, de Home en de vensters van fase 1 als vellen van onderen, de stand
+// van De Tempel 2.0, de live stroom, de bewaarde Home voor zonder netwerk, en window.Tempel voor de andere schermen.
+// Inloggen staat in aanmelden.js, bewegen in navigatie.js, de installatiehulp in installeren.js en de paden in
+// instellingen.js.
 // Alles van de server gaat door window.Blokken (die escapet); hier alleen DOM, fetch en effecten.
 // Eén plek voor fetch (haal), één voor foutteksten (fout), één voor effecten (pasToe).
 
@@ -83,7 +84,7 @@
   // De codes van de server (met spatie of liggend streepje, dat is hetzelfde), plus een paar van de app zelf.
   const FOUTEN = {
     bezig: 'De frituur is nog met uw vorige verzoek bezig. Een ogenblik geduld.',
-    nog_bezig: 'De Kroket God weegt deze tik nog. Een ogenblik geduld, en kijk dan in het Heiligdom.',
+    nog_bezig: 'De Kroket God weegt deze tik nog. Een ogenblik geduld, en kijk dan bij Vandaag.',
     te_snel: 'Rustig aan, gelovige. Zelfs de Kroket God tikt niet zo snel. Wacht even.',
     te_vaak: 'U vraagt te veel in te korte tijd. Wacht even, gelovige.',
     te_groot: 'Te zwaar voor de frituurmand. Een foto mag hoogstens 10 MB wegen.',
@@ -98,7 +99,7 @@
     no_reaction: 'Die reactie stond er al niet meer.',
     message_not_found: 'Dat bericht is er niet meer. Misschien is het weggehaald.',
     niet_van_u: 'Dit bericht is niet van u. Alleen wat u zelf schreef, mag u bewerken of weghalen.',
-    niet_getoond: 'Die knop staat niet meer op uw scherm. Ververs het Heiligdom.',
+    niet_getoond: 'Die knop staat niet meer op uw scherm. Trek Vandaag omlaag om te verversen.',
     niet_gevonden: 'Dat is er niet (meer). Misschien is het weggehaald.',
     verlopen: 'Dit is verlopen. De Tempel laadt opnieuw.',
     ongeldige_naam: 'Die emoji kent de Kroket God niet.',
@@ -113,7 +114,7 @@
     // van de app zelf
     hapert: 'De frituur hapert. Probeer het zo nog eens.',
     foto_onzeker: 'Uw foto deed er te lang over. Kijk eerst of hij in Het Kanaal staat, voor u hem opnieuw stuurt.',
-    onderweg: 'Uw verzoek is mogelijk nog onderweg. Kijk eerst in het Heiligdom.',
+    onderweg: 'Uw verzoek is mogelijk nog onderweg. Kijk eerst bij Vandaag.',
     geen_verbinding: 'Geen verbinding met de Tempel. Probeer het zo nog eens.',
     uitnodiging_verlopen: 'Deze uitnodiging is verlopen of al gebruikt. Vraag de Opperkroket om een nieuwe.',
     te_veel_pogingen: 'Te veel pogingen. Wacht een uur, gelovige.',
@@ -181,6 +182,7 @@
     const r = await api(pad, { body: { ...body, idempotentieSleutel } });
     tikgeheugen.na(afdruk, idempotentieSleutel, r);
     if (r.tijdOp) r.fout = FOUTEN.onderweg;
+    if (r.ok) naEffecten(r.data);
     return r;
   }
 
@@ -233,17 +235,27 @@
     document.body.classList.toggle('zonder-net', aan);
   }
 
-  // ── Tellers: per tab, en kanaal plus postvak samen op het app-icoon ──
-  const tellers = { kanaal: 0, heiligdom: 0, postvak: 0, ik: 0 };
+  // ── Tellers: per tab, het postvak op elk belletje, en kanaal plus postvak samen op het app-icoon ──
+  const tellers = { vandaag: 0, spelen: 0, kanaal: 0, rijk: 0, ik: 0, postvak: 0 };
+  function zetGetal(el, getal) {
+    el.textContent = getal > 99 ? '99+' : String(getal);
+    el.hidden = !getal;
+  }
   function zetTeller(tab, n) {
     if (!Object.hasOwn(tellers, tab)) return;
     const getal = Math.max(0, Math.floor(Number(n) || 0));
     tellers[tab] = getal;
-    const knop = document.querySelector(`.tabknop[data-tab="${tab}"]`);
-    const el = knop.querySelector('.teller');
-    el.textContent = getal > 99 ? '99+' : String(getal);
-    el.hidden = !getal;
-    knop.setAttribute('aria-label', `${knop.querySelector('.tabknop-naam').textContent}${getal ? `, ${getal} nieuw` : ''}`);
+    const nieuw = getal ? `, ${getal} nieuw` : '';
+    if (tab === 'postvak') {
+      for (const b of document.querySelectorAll('.bel')) {
+        zetGetal(b.querySelector('.teller'), getal);
+        b.setAttribute('aria-label', `Voor uw ogen alleen${nieuw}`);
+      }
+    } else {
+      const knop = document.querySelector(`.tabknop[data-tab="${tab}"]`);
+      zetGetal(knop.querySelector('.teller'), getal);
+      knop.setAttribute('aria-label', `${knop.querySelector('.tabknop-naam').textContent}${nieuw}`);
+    }
     const totaal = tellers.kanaal + tellers.postvak;
     if ('setAppBadge' in navigator) (totaal ? navigator.setAppBadge(totaal) : navigator.clearAppBadge()).catch(() => {});
   }
@@ -262,7 +274,9 @@
     return r;
   }
 
-  // ── De Home (Het Heiligdom) en zijn kopie voor zonder netwerk ──
+  // ── De Home en zijn kopie voor zonder netwerk ──
+  // Voorlopig staat hij zichtbaar op Vandaag (ruling R11); ook verborgen blijft hij nodig: de server neemt alleen
+  // knoppen aan uit een Home die hij het lid onlangs toonde, en "Ook vandaag" komt eruit.
   let ctx = { namen: {}, emoji: {}, emojiVersie: null }; // uit de laatste Home: namen en werkruimte-emoji
   let laatsteHome = 0;
   // Het Kanaal hoort het als de namen of de kluis veranderen ('tempel:ctx'). De server stuurt de emoji alleen als wij
@@ -299,7 +313,7 @@
     $('home').innerHTML = '';
     laatsteHomeBlokken = null; // ook de menuschermen van die kopie gaan weg
     menuSchermen.clear();
-    N.naarBegin('heiligdom');
+    N.naarBegin('vandaag');
     ctx = { namen: {}, emoji: {}, emojiVersie: null };
     document.dispatchEvent(new Event('tempel:ctx'));
     vergeetHome();
@@ -320,14 +334,56 @@
     toast(r.fout);
     // Kwam er nog geen Home (een serverfout, te vaak), dan de bewaarde kopie; is die er niet, dan geen kroket die
     // eeuwig blijft wachten (app.css, #home:empty) maar uitleg hoe het opnieuw kan.
-    await toonBewaardeHome(['Het Heiligdom laat even op zich wachten', 'Trek het scherm omlaag om het opnieuw te proberen.']);
+    await toonBewaardeHome(['Vandaag laat even op zich wachten', 'Trek het scherm omlaag om het opnieuw te proberen.']);
   }
+
+  // Voor een actie uit een eigen scherm (Taak 6): is de laatste Home ouder dan I.homeHoudbaar (25 minuten) of er nog
+  // niet, dan eerst een verse; anders meteen klaar. Eén lading tegelijk, en niet via doe(): de actie die erop wacht,
+  // houdt dat slot al. De server laadt hoogstens 10 Homes per minuut: roep dit niet in een lus aan.
+  let homeLoopt = null;
+  function zorgVoorHome() {
+    if (laatsteHome && Date.now() - laatsteHome < I.homeHoudbaar) return Promise.resolve();
+    homeLoopt ||= laadHome().finally(() => { homeLoopt = null; });
+    return homeLoopt;
+  }
+
+  // ── De stand (De Tempel 2.0, lib/appstand.js) ──
+  // Alleen lezen: wat de eigen schermen tonen. Hij laadt na inloggen (samen met de Home), na elke actie die effecten gaf
+  // (naEffecten) en bij trekken om te verversen; niet vaker, want stand, postvak en acties delen op de server één teller
+  // van 30 per minuut. Loopt er al een, dan komt er hoogstens één achteraan. Na elke nieuwe stand: 'tempel:stand'. Een
+  // fout zegt niets: de schermen houden de vorige stand (of tonen hun lege toestand bij null).
+  let stand = null;
+  let standLoopt = null;
+  let standNogEens = false;
+  let standRonde = 0; // uitgelogd() telt op: een stand die daarna nog binnenkomt, is van het vorige lid
+  function laadStand() {
+    if (standLoopt) { standNogEens = true; return standLoopt; }
+    standLoopt = (async () => {
+      try {
+        do {
+          standNogEens = false;
+          const ronde = standRonde;
+          const r = await api('api/stand');
+          const nieuw = r.ok && r.data && r.data.stand;
+          if (nieuw && typeof nieuw === 'object' && ronde === standRonde) {
+            stand = nieuw;
+            document.dispatchEvent(new Event('tempel:stand'));
+          }
+        } while (standNogEens);
+      } finally {
+        standLoopt = null;
+      }
+      return stand;
+    })();
+    return standLoopt;
+  }
+  const naEffecten = (data) => { if (data && Array.isArray(data.effecten) && data.effecten.length) laadStand(); };
 
   // Staat er een echte Home (of een kopie)? Een uitlegkaart (leeg--tijdelijk) telt niet: die mag een kopie vervangen.
   const heeftHome = () => !!$('home').firstElementChild && !$('home').querySelector(':scope > .leeg--tijdelijk');
 
   // Zonder netwerk: wat er staat, blijft staan; anders de bewaarde kopie, met de balk "Geen verbinding".
-  async function toonBewaardeHome(zonderKopie = ['Geen verbinding met de Tempel', 'Zodra het vet weer stroomt, verschijnt hier het Heiligdom.']) {
+  async function toonBewaardeHome(zonderKopie = ['Geen verbinding met de Tempel', 'Zodra het vet weer stroomt, verschijnt hier uw dag.']) {
     if (heeftHome()) return;
     let kopie = await leesHome();
     // Werd het lid bekend na het lezen (api/ik antwoordde net), dan is kijkKopieNa al geweest: zelf nakijken.
@@ -343,7 +399,7 @@
   }
 
   function misschienVerversen() {
-    if (document.hidden || $('tempel').hidden || N.huidigeTab() !== 'heiligdom' || vellen.length || bezig) return;
+    if (document.hidden || $('tempel').hidden || N.huidigeTab() !== 'vandaag' || vellen.length || bezig) return;
     if (Date.now() - laatsteHome < I.homeVerversen) return;
     doe(laadHome);
   }
@@ -443,8 +499,10 @@
   // Open vellen, onderste eerst: { schermId, el, view }; schermId null = een eigen vel (Tempel.toonVel).
   let vellen = [];
 
-  function openVel(schermId, view) {
+  // klasse: voor een eigen vel (bijv. vel--bel), vóór het inschuift.
+  function openVel(schermId, view, { klasse } = {}) {
     const v = { schermId, el: document.createElement('section') };
+    if (klasse) v.el.classList.add(klasse);
     v.el.setAttribute('role', 'dialog');
     v.el.setAttribute('aria-modal', 'true');
     vellen.push(v);
@@ -552,6 +610,7 @@
     if (!data) return undefined;
     if (data.fouten) toonFouten(v, data.fouten);
     pasToe(data.effecten);
+    naEffecten(data);
     return undefined;
   }
 
@@ -576,20 +635,36 @@
     if (Object.keys(state).length) body.state = state;
     const r = await tik('api/actie', body);
     if (r.ok) pasToe(r.data.effecten);
-    else if (r.status === 410) { toast(r.fout); if (body.bron === 'postvak') laadPostvak(); }
     else if (r.status !== 401) toast(r.fout);
-    // Het postvak toont wat de knop ervan maakte (vervangen of weg); het kanaal hoort het via de stroom.
+    // Het postvak toont wat de knop ervan maakte (vervangen of weg; bij 410 is het bericht weg); het kanaal hoort het
+    // via de stroom.
     if (body.bron === 'postvak' && r.status !== 401) laadPostvak();
   }
 
-  // ── Voor uw ogen alleen (het postvak) ──
+  // ── Voor uw ogen alleen (het postvak): een vel achter het belletje ──
+  // Het postvak laadt alleen als het vel opengaat, of als er iets in verandert terwijl het open is (de live stroom, een
+  // knop erin): elke lading telt mee in de teller van 30 per minuut van de server, en markeert alles als gelezen.
+  // Dicht staat alleen het getal op het belletje.
   const UUR = { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' };
+  let bel = null; // het vel, of null
+  const belOpen = () => !!bel && vellen.includes(bel);
+
+  function openBel() {
+    if (belOpen()) { laadPostvak(); return; }
+    const doos = document.createElement('div');
+    doos.id = 'postvak';
+    doos.className = 'postvak';
+    bel = openVel(null, { titel: 'Voor uw ogen alleen', inhoud: doos }, { klasse: 'vel--bel' });
+    laadPostvak();
+  }
 
   async function laadPostvak() {
+    if (!belOpen()) return;
+    const v = bel;
     const r = await api('api/postvak');
     if (!r.ok) { if (r.status !== 401) toast(r.fout); return; }
     zetTeller('postvak', 0);
-    const doos = $('postvak');
+    const doos = v.el.querySelector('.postvak');
     const berichten = r.data.berichten || [];
     if (!berichten.length) {
       doos.innerHTML = leeg('De Kroket God zwijgt', 'Wat hij u alleen toevertrouwt, verschijnt hier. Nu is er niets.');
@@ -694,7 +769,7 @@
     duw({ titel: 'Op uw beginscherm', inhoud });
   }
 
-  // De installatiekaart bovenaan het Heiligdom: alleen in de browser van een telefoon, en na "Later" een poos niet.
+  // De installatiekaart bovenaan Vandaag: alleen in de browser van een telefoon, en na "Later" een poos niet.
   const INSTALLKAART = 'kg_installkaart';
   function tekenInstallkaart() {
     const plek = $('installkaart');
@@ -739,25 +814,28 @@
     for (const k of VAN_HET_LID) localStorage.removeItem(k);
     sluitStroom();
     ik = null;
+    stand = null;
+    standRonde += 1;
     laatsteHome = 0;
     laatsteHomeBlokken = null;
     menuSchermen.clear();
     for (const t of Object.keys(tellers)) zetTeller(t, 0);
     $('home').innerHTML = '';
-    $('postvak').innerHTML = '';
+    $('vandaag').innerHTML = '';
     $('ik').innerHTML = '';
     $('meldingen').innerHTML = '';
     ctx = { namen: {}, emoji: {}, emojiVersie: null };
     while (vellen.length) verwijderVel(vellen[0]);
+    bel = null;
     for (const t of document.querySelectorAll('.tab')) N.naarBegin(t.dataset.tab);
     document.dispatchEvent(new Event('tempel:uit'));
     window.Aanmelden.toon();
   }
 
   // ── De live stroom ──
-  // `postvak` zet de teller (en laadt het postvak opnieuw als het in beeld is: ook een vervangen of weggehaald bericht
-  // komt zo door); `kanaal` en elke (her)verbinding gaan als document-gebeurtenis door naar Het Kanaal (kanaal.js).
-  // Op de achtergrond gaat hij dicht.
+  // `postvak` zet de teller op het belletje (en laadt het postvak opnieuw als het vel open is: ook een vervangen of
+  // weggehaald bericht komt zo door); `kanaal` en elke (her)verbinding gaan als document-gebeurtenis door naar Het
+  // Kanaal (kanaal.js). Op de achtergrond gaat hij dicht.
   let stroom = null;
   const lees = (ev) => { try { return JSON.parse(ev.data); } catch { return null; } };
   function openStroom() {
@@ -770,7 +848,7 @@
     stroom.addEventListener('postvak', (ev) => {
       const d = lees(ev);
       if (!d) return;
-      if (N.huidigeTab() === 'postvak' && !document.hidden) laadPostvak();
+      if (belOpen() && !document.hidden) laadPostvak();
       else zetTeller('postvak', d.ongelezen);
     });
     stroom.addEventListener('kanaal', (ev) => document.dispatchEvent(new CustomEvent('tempel:kanaal', { detail: lees(ev) })));
@@ -793,31 +871,27 @@
   function bijTab(tab) {
     localStorage.setItem('kg_tab', tab);
     document.dispatchEvent(new CustomEvent('tempel:tab', { detail: tab }));
-    if (tab === 'postvak') laadPostvak();
-    else if (tab === 'ik') { tekenIk(); verversIk(); }
-    else if (tab === 'heiligdom') misschienVerversen();
+    if (tab === 'ik') { tekenIk(); verversIk(); }
+    else if (tab === 'vandaag') misschienVerversen();
   }
 
   // ── Een tik op een pushmelding ──
   // De service worker opent /app/#scherm of /app/#kanaal/<ts>, of stuurt een open Tempel { soort: 'tempel:scherm',
-  // scherm, ts }. Het Kanaal opent dan de draad ('tempel:scherm', detail { scherm, ts }). Is het lid (nog) niet
+  // scherm, ts }. N.doelUit maakt er { scherm, ts, bel } van: het Heiligdom wordt Vandaag, het postvak Vandaag met het
+  // belletje-vel. Het Kanaal opent dan de draad ('tempel:scherm', detail { scherm, ts, bel }). Is het lid (nog) niet
   // binnen, dan wacht het doel tot binnen().
-  const SCHERMEN = ['kanaal', 'heiligdom', 'postvak', 'ik'];
-  const TS = /^\d{10}\.\d{6}$/;
   let gevraagd = null;
-  function doelUit(scherm, ts) {
-    if (!SCHERMEN.includes(scherm)) return null;
-    return { scherm, ts: scherm === 'kanaal' && TS.test(ts || '') ? ts : null };
-  }
   function naarDoel() {
     const d = gevraagd;
     gevraagd = null;
     if (!d) return;
     if (N.huidigeTab() !== d.scherm) N.kiesTab(d.scherm);
+    if (d.bel) N.openBel();
     document.dispatchEvent(new CustomEvent('tempel:scherm', { detail: d }));
   }
 
-  // Binnen: wie er is, de schil, de Home en de stroom. Zonder sessie het inlogscherm; zonder netwerk de bewaarde Home.
+  // Binnen: wie er is, de schil, de Home en de stand, en de stroom. Zonder sessie het inlogscherm; zonder netwerk de
+  // bewaarde Home.
   async function binnen() {
     const r = await laadIk();
     if (r.status === 401) return;
@@ -826,9 +900,9 @@
     if (!r.ok && r.status !== 0) toast(r.fout);
     tekenInstallkaart();
     document.dispatchEvent(new Event('tempel:klaar')); // Het Kanaal laadt (ook voor het getal op zijn tab)
-    N.kiesTab((gevraagd && gevraagd.scherm) || localStorage.getItem('kg_tab') || 'heiligdom');
+    N.kiesTab((gevraagd && gevraagd.scherm) || localStorage.getItem('kg_tab') || 'vandaag');
     naarDoel();
-    await doe(laadHome);
+    await Promise.all([doe(laadHome), laadStand()]);
     openStroom();
     window.Meldingen?.synchroniseer();
     if (ik) window.Aanmelden.misschienFaceIdVragen(ik);
@@ -840,10 +914,9 @@
     if (r.status === 403) { window.Aanmelden.toon(r.fout); return; }
     if (!r.ok) return; // 401: api() toonde het inlogscherm al; 0: nog steeds geen verbinding
     tekenInstallkaart();
-    await doe(laadHome);
-    const t = N.huidigeTab();
-    if (t === 'ik') tekenIk();
-    else if (t === 'postvak') laadPostvak();
+    await Promise.all([doe(laadHome), laadStand()]);
+    if (N.huidigeTab() === 'ik') tekenIk();
+    if (belOpen()) laadPostvak();
     openStroom(); // Het Kanaal haalt bij 'tempel:verbonden' zelf op wat het miste
     window.Aanmelden.misschienFaceIdVragen(ik);
   }
@@ -851,6 +924,7 @@
   // ── Tikken ──
   const DOE = {
     terug: () => N.terug(),
+    bel: () => N.openBel(),
     'sleutel-erbij': () => doe(sleutelErbij),
     link: () => doe(maakLink),
     meldingen: duwMeldingen,
@@ -938,7 +1012,7 @@
   //   Tempel.tik(pad, body) → zoals Tempel.api, voor een tik die iets doet (een actie, /kroketgod): met een
   //       idempotentieSleutel, dezelfde bij een nieuwe poging van dezelfde tik zolang er geen eindantwoord kwam (geen
   //       verbinding, een time-out of 504, of 409 nog_bezig). Bij tijdOp
-  //       is fout "Uw verzoek is mogelijk nog onderweg. Kijk eerst in het Heiligdom." Nooit voor een kanaalbericht.
+  //       is fout "Uw verzoek is mogelijk nog onderweg. Kijk eerst bij Vandaag." Nooit voor een kanaalbericht.
   //   Tempel.fout(code, status?) → tekst: de enige vertaling van een foutcode (van de server, of een eigen zoals
   //       'geen_verbinding') naar de stem van de Kroket God. Een hele zin van de server blijft zoals hij is.
   //   Tempel.toonVel(view) → { el, inhoud, sluit() }: een vel van onderen. view: { titel, inhoud: Node } of de
@@ -947,15 +1021,20 @@
   //       terugknop en terugvegen vanaf de linkerrand. Tempel.terug() haalt het bovenste scherm weer weg.
   //   Tempel.sluitAlleVellen(): elk open vel dicht (een vel van de server hoort het ook), bv. vóór het koppelscherm.
   //   Tempel.toast(tekst): een korte melding onderaan, die vanzelf verdwijnt (of weggetikt wordt).
-  //   Tempel.zetTeller(tab, n): het rode getal op een tab ('kanaal', 'heiligdom', 'postvak', 'ik'); kanaal plus
-  //       postvak samen staat ook op het app-icoon (setAppBadge).
+  //   Tempel.zetTeller(tab, n): het rode getal op een tab ('vandaag', 'spelen', 'kanaal', 'rijk', 'ik'), of met
+  //       'postvak' op elk belletje; kanaal plus postvak samen staat ook op het app-icoon (setAppBadge).
   //   Tempel.ik: het laatste antwoord van api/ik ({ userId, naam, passkeys, stand, slackGekoppeld }), of null.
+  //   Tempel.stand: de laatst geladen stand van api/stand (lib/appstand.js), of null. Tempel.laadStand() → Promise
+  //       (de stand, of null): laadt hem opnieuw; daarna 'tempel:stand'. Gebruik het spaarzaam (zie laadStand).
+  //   Tempel.homeBlokken: de blokken van de laatste Home, of null. Tempel.zorgVoorHome() → Promise: een verse Home
+  //       als de laatste ouder is dan 25 minuten of er nog niet is (vóór een actie uit een eigen scherm).
   //   Tempel.pasToe(effecten, { plek? }): effecten van de server toepassen (melding, open, update, …); plek(kaart)
   //       zet een nieuwe melding ergens anders dan bovenaan.
   //   Tempel.ctx: { namen, emoji, emojiVersie } uit de laatste Home. Tempel.verbonden: staat de live stroom open?
   // Verder: #kanaal is de container van Het Kanaal, en de live stroom komt als document-gebeurtenissen binnen:
   // 'tempel:kanaal' (detail: { volg }) en 'tempel:verbonden' (na elk (her)verbinden: haal op wat er sindsdien is).
-  // En: 'tempel:klaar' (binnen), 'tempel:tab' (detail: de tab), 'tempel:ctx' (nieuwe ctx), 'tempel:uit' (uitgelogd).
+  // En: 'tempel:klaar' (binnen), 'tempel:tab' (detail: de tab), 'tempel:ctx' (nieuwe ctx), 'tempel:stand' (nieuwe
+  // stand), 'tempel:uit' (uitgelogd).
   function toonVel(view = {}) {
     const v = openVel(null, view);
     return { el: v.el, inhoud: v.el.querySelector('.vel-inhoud'), sluit: () => sluitVel(v) };
@@ -967,9 +1046,11 @@
   }
 
   window.Tempel = Object.freeze({
-    api, tik, fout, toonVel, duw, terug: () => N.terug(), toast, zetTeller, pasToe, sluitAlleVellen,
+    api, tik, fout, toonVel, duw, terug: () => N.terug(), toast, zetTeller, pasToe, sluitAlleVellen, laadStand, zorgVoorHome,
     get ik() { return ik; },
     get ctx() { return ctx; },
+    get stand() { return stand; },
+    get homeBlokken() { return laatsteHomeBlokken; },
     get verbonden() { return !!stroom && stroom.readyState === EventSource.OPEN; },
   });
 
@@ -977,10 +1058,13 @@
   // Deferred scripts draaien vóór DOMContentLoaded, dus dan staan Aanmelden en de rest er allemaal.
   document.addEventListener('DOMContentLoaded', () => {
     if ('serviceWorker' in navigator && !I.server) navigator.serviceWorker.register(I.serviceWorker, { scope: './' }).catch(() => {});
-    N.init({ opTab: bijTab });
+    N.init({ opTab: bijTab, opBel: openBel });
     $('home').dataset.grap = grap('laden');
-    for (const [tab, ververs] of [['heiligdom', () => doe(laadHome)], ['postvak', laadPostvak]]) {
-      N.trekOmTeVerversen(document.querySelector(`.tab[data-tab="${tab}"] .scherm`), () => ververs() || Promise.resolve());
+    // Trekken om te verversen: de Home en de stand (en op Ik ook wie u bent). Het Kanaal ververst zichzelf.
+    const verversAlles = () => Promise.all([doe(laadHome), laadStand()]);
+    for (const tab of ['vandaag', 'spelen', 'rijk', 'ik']) {
+      const ververs = tab === 'ik' ? () => Promise.all([verversAlles(), verversIk()]) : verversAlles;
+      N.trekOmTeVerversen(document.querySelector(`.tab[data-tab="${tab}"] .scherm`), ververs);
     }
     if (/\/welkom$/.test(location.pathname)) {
       const geheim = location.hash.slice(1);
@@ -994,14 +1078,14 @@
     }
     if (location.hash) {
       const [scherm, ts] = location.hash.slice(1).split('/');
-      gevraagd = doelUit(scherm, ts);
+      gevraagd = N.doelUit(scherm, ts);
       history.replaceState(null, '', location.pathname);
     }
     if ('serviceWorker' in navigator) {
       navigator.serviceWorker.addEventListener('message', (ev) => {
         const d = ev.data || {};
         if (d.soort !== 'tempel:scherm') return;
-        gevraagd = doelUit(d.scherm, d.ts);
+        gevraagd = N.doelUit(d.scherm, d.ts);
         if (!$('tempel').hidden && ik) naarDoel();
       });
     }

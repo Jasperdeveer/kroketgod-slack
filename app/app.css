@@ -303,6 +303,36 @@ body.vel-open .tempel {
 }
 @keyframes plop { from { transform: scale(.3); } }
 
+/* Het belletje rechtsboven (Vandaag, Spelen, Het Rijk, Ik): "Voor uw ogen alleen". Een raakvlak van 44 bij 44 met een
+   gouden rondje van 34 erin, en de rode teller van het postvak rechtsboven op dat rondje. */
+.bel {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  margin-right: -5px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--goud-licht);
+  cursor: pointer;
+}
+.bel::before {
+  content: '';
+  position: absolute;
+  inset: 5px;
+  border: 1px solid var(--kaart-rand);
+  border-radius: 50%;
+  background: var(--goud-zacht);
+  transition: background-color .15s;
+}
+.bel:active::before { background: rgba(232, 183, 90, .3); }
+.bel:focus-visible { outline: none; }
+.bel:focus-visible::before { box-shadow: 0 0 0 2px var(--tint); }
+.bel svg { position: relative; width: 19px; height: 19px; stroke-width: 1.8; filter: drop-shadow(0 0 5px rgba(245, 204, 112, .35)); }
+.bel .teller { top: 1px; left: auto; right: -1px; }
+
 /* De balk "Geen verbinding met de Tempel" */
 .offline {
   position: absolute;
@@ -526,8 +556,20 @@ label.rij { cursor: pointer; }
 .installkaart-tekst span { color: var(--dim); font-size: 14px; }
 .installkaart-knoppen { grid-column: 1 / -1; display: flex; justify-content: flex-end; gap: 8px; }
 
-/* ── Voor uw ogen alleen ── */
+/* ── Voor uw ogen alleen: het vel achter het belletje ── */
+.vel--bel { height: calc(100% - var(--boven) - 12px - var(--toetsenbord, 0px)); }
+.vel--bel .vel-inhoud { flex: 1; }
 .postvak { display: flex; flex-direction: column; gap: 12px; }
+.postvak:empty::before { /* zolang het postvak onderweg is */
+  content: '';
+  width: 30px;
+  height: 30px;
+  margin: 48px auto;
+  border: 3px solid var(--mosterd);
+  border-top-color: transparent;
+  border-radius: 50%;
+  animation: draai .8s linear infinite;
+}
 .postvak-item { padding: 12px 14px 14px; }
 .postvak-item--nieuw { border-color: var(--goud); box-shadow: var(--kaart-glans), 0 0 0 1px rgba(232, 183, 90, .35), 0 0 22px rgba(232, 183, 90, .14); }
 .postvak-kop { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; color: var(--dim); font-size: 13px; }

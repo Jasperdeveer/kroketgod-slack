@@ -13,16 +13,23 @@
 
 (function () {
   // ── Welke tab ──
-  // Puur, zodat Node hem kan testen (lib/appnavigatie.test.js). bestaat(naam) zegt of er zo'n tab is; een onbekende
-  // wordt het Heiligdom. Alleen een tik van het lid op de tab die al open is, is een herhaling (terug naar het begin,
-  // naar boven). Kiest de code een tab (na inloggen, bij het starten), dan wordt hij altijd getekend, ook als hij al
-  // de huidige was. vergeet() hoort bij uitloggen: daarna is er geen huidige tab meer.
-  function maakTabkeuze(bestaat, standaard = 'heiligdom') {
+  // Puur, zodat Node hem kan testen (lib/appnavigatie.test.js). De vijf tabs van De Tempel 2.0 (spec §1), in de
+  // volgorde van de tabbalk. De oude namen van vóór 2.0 (een bewaarde kg_tab, een oude link of pushmelding) gaan via
+  // TAB_ALIAS: het Heiligdom is nu Vandaag, en het postvak is het belletje op Vandaag.
+  const TABS = Object.freeze(['vandaag', 'spelen', 'kanaal', 'rijk', 'ik']);
+  const TAB_ALIAS = Object.freeze({ heiligdom: 'vandaag', postvak: 'vandaag' });
+  const alias = (naam) => (typeof naam === 'string' && Object.hasOwn(TAB_ALIAS, naam) ? TAB_ALIAS[naam] : naam);
+
+  // bestaat(naam) zegt of er zo'n tab is; een onbekende wordt Vandaag. Alleen een tik van het lid op de tab die al open
+  // is, is een herhaling (terug naar het begin, naar boven). Kiest de code een tab (na inloggen, bij het starten), dan
+  // wordt hij altijd getekend, ook als hij al de huidige was. vergeet() hoort bij uitloggen: daarna is er geen huidige
+  // tab meer.
+  function maakTabkeuze(bestaat, standaard = 'vandaag') {
     let huidig = null;
     return {
       huidig: () => huidig,
       kies(gevraagd, { tik = false } = {}) {
-        const naam = bestaat(gevraagd) ? gevraagd : standaard;
+        const naam = bestaat(alias(gevraagd)) ? alias(gevraagd) : standaard;
         if (tik && naam === huidig) return { naam, herhaal: true };
         huidig = naam;
         return { naam, herhaal: false };
@@ -30,7 +37,17 @@
       vergeet() { huidig = null; },
     };
   }
-  if (typeof window === 'undefined') { module.exports = { maakTabkeuze }; return; }
+
+  // Waar een pushmelding of link heen wil (/app/#scherm of /app/#kanaal/<ts>): { scherm, ts, bel }, of null voor iets
+  // onbekends. scherm is een tab; een ts alleen bij Het Kanaal en alleen in de vorm van Slack (dan opent de draad);
+  // bel: het postvak-vel gaat open (de oude naam postvak).
+  const TS = /^\d{10}\.\d{6}$/;
+  function doelUit(scherm, ts) {
+    const tab = alias(scherm);
+    if (!TABS.includes(tab)) return null;
+    return { scherm: tab, ts: tab === 'kanaal' && TS.test(ts || '') ? ts : null, bel: scherm === 'postvak' };
+  }
+  if (typeof window === 'undefined') { module.exports = { maakTabkeuze, TAB_ALIAS, TABS, doelUit }; return; }
 
   const I = window.TempelInstellingen;
   const $ = (id) => document.getElementById(id);
@@ -48,6 +65,7 @@
 
   // ── Tabs ──
   let opTab = () => {};
+  let opBel = () => {};
   const tabEl = (naam) => (naam ? document.querySelector(`.tab[data-tab="${naam}"]`) : null);
   const tabkeuze = maakTabkeuze((naam) => typeof naam === 'string' && !!tabEl(naam));
   // De schermen van een tab, zonder het scherm dat terug() al aan het wegschuiven is.
@@ -365,8 +383,10 @@
     });
   }
 
-  function init({ opTab: fn }) {
+  // opTab(naam) na elke getekende tab; opBel() opent het postvak-vel (het belletje rechtsboven, app.js).
+  function init({ opTab: fn, opBel: bel }) {
     opTab = fn || opTab;
+    opBel = bel || opBel;
     for (const t of document.querySelectorAll('.tab')) for (const s of schermen(t.dataset.tab)) volgTitel(s);
     volgRandveeg();
     volgTerugknop();
@@ -378,7 +398,9 @@
 
   window.Navigatie = {
     metOvergang,
-    init, kiesTab, duw, terug, toonVel, weg, trekOmTeVerversen,
+    init, kiesTab, duw, terug, toonVel, weg, trekOmTeVerversen, doelUit, TAB_ALIAS,
+    // Het belletje: "Voor uw ogen alleen" als vel van onderen. Een push of link naar postvak kiest eerst Vandaag.
+    openBel: () => opBel(),
     huidigeTab: () => tabkeuze.huidig(),
     bovenste,
     // Bij uitloggen: alleen het eerste scherm blijft, en de huidige tab is vergeten (de volgende kiesTab tekent hem).

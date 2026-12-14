@@ -26,7 +26,10 @@
     'manifest.webmanifest', 'icoon-180.png', 'icoon-512.png', 'fonts/DMSerifDisplay-Italic.ttf',
   ];
   const PAGINAS = ['', 'index.html', 'welkom']; // navigaties die de schil zijn
-  const SCHERMEN = ['kanaal', 'heiligdom', 'postvak', 'ik'];
+  // De tabs van De Tempel 2.0, plus postvak: het belletje (de app opent dan Vandaag met het postvak-vel). De server
+  // noemt de Home nog heiligdom: dat is nu Vandaag. Houd dit gelijk met TABS en TAB_ALIAS in app/navigatie.js.
+  const SCHERMEN = ['vandaag', 'spelen', 'kanaal', 'rijk', 'ik', 'postvak'];
+  const OUDE_SCHERMEN = { heiligdom: 'vandaag' };
   const TS_RE = /^\d{10}\.\d{6}$/;
   const NEUTRAAL = 'De Kroket God heeft iets voor u';
 
@@ -100,12 +103,13 @@
   }
 
   // ── Pushmeldingen ──
-  // De server stuurt { titel, tekst, soort, scherm, ts? }. Alles wordt nagekeken: een onbekend scherm wordt het
-  // Heiligdom, een ts alleen in de vorm van Slack. Persoonlijke meldingen (altijd dezelfde neutrale tekst) vervangen
-  // elkaar; winst en weekvijand blijven los staan.
+  // De server stuurt { titel, tekst, soort, scherm, ts? }. Alles wordt nagekeken: het Heiligdom en een onbekend
+  // scherm worden Vandaag, een ts alleen in de vorm van Slack. Persoonlijke meldingen (altijd dezelfde neutrale tekst)
+  // vervangen elkaar; winst en weekvijand blijven los staan.
   function melding(data) {
     const d = data && typeof data === 'object' ? data : {};
-    const scherm = SCHERMEN.includes(d.scherm) ? d.scherm : 'heiligdom';
+    const gevraagd = typeof d.scherm === 'string' && Object.hasOwn(OUDE_SCHERMEN, d.scherm) ? OUDE_SCHERMEN[d.scherm] : d.scherm;
+    const scherm = SCHERMEN.includes(gevraagd) ? gevraagd : 'vandaag';
     const soort = ['winst', 'weekvijand'].includes(d.soort) ? d.soort : 'persoonlijk';
     return {
       titel: typeof d.titel === 'string' && d.titel ? d.titel.slice(0, 60) : 'De Kroket God',
@@ -129,7 +133,7 @@
   });
 
   // Een tik: is de Tempel al open, dan naar voren met het scherm (app.js luistert naar het bericht); anders openen op
-  // /app/#scherm of /app/#kanaal/<ts> (app.js leest de hash).
+  // /app/#scherm of /app/#kanaal/<ts> (app.js leest de hash; doelUit in navigatie.js maakt van postvak het belletje).
   self.addEventListener('notificationclick', (ev) => {
     ev.notification.close();
     const { scherm, ts } = melding(ev.notification.data);
