@@ -3,9 +3,10 @@
 // (/kroketgod …) of de bestaande Home-actie, precies zoals Slack hem stuurt (verzendVorm); daarna de uitslag (uitslag.js).
 // Een { toon }-uitkomst zet het antwoord van de bot hier onder de knop, in plaats van de uitslag.
 // De toestemming voor een Home-actie blijft bij de server (schermen.magActie): eerst een verse Home (Tempel.zorgVoorHome).
-// Staat de knop er niet in, lukte die Home niet, of zegt de server 403 (niet getoond) of 410 (verlopen), dan één keer een
-// nieuwe Home en één keer opnieuw; daarna de toast NIET_NU. Nooit een lus (Review Focus 2). Weigert de bot zelf, dan is
-// dat een melding en staat die in de uitslag: de app weigert nooit zelf (Review Focus 4).
+// Staat de knop er niet in, lukte die Home niet, of zegt de server 403 'niet getoond' of 410 (verlopen), dan één keer een
+// nieuwe Home en één keer opnieuw; daarna de toast NIET_NU. Nooit een lus (Review Focus 2). Een andere 403 (poort dicht,
+// herkomst) is een echte weigering: dan de zin van de server. Weigert de bot zelf, dan is dat een melding en staat die
+// in de uitslag: de app weigert nooit zelf (Review Focus 4).
 // Het pure deel (ledenVoor, veldHtml, uitkomstVan, maakCtx, verstuur) draait ook in Node (lib/appacties.test.js).
 // Beveiliging: de HTML komt uit invoer.js of gaat door esc(); tekst van de bot door Opmaak.opmaak of de bloklaag.
 // Laadt na opmaak.js, invoer.js en acties.js; Tempel, Navigatie, Uitslag en Tempellaag pas bij gebruik.
@@ -21,7 +22,10 @@
 
   const { esc } = Opmaak;
   const NIET_NU = 'Deze actie kan nu niet. Trek de Tempel omlaag om te verversen.';
-  const HERKANS = new Set([403, 410]); // 403: de knop staat niet in de Home van de server; 410: die Home is verlopen
+  // Een nieuwe Home helpt alleen als de server de Home niet (meer) kent: 410 (verlopen, 30 min of 10 schermen verder) of
+  // 403 'niet getoond' (de knop staat niet in die Home). Elke andere 403 (poort dicht, herkomst, een buitenstaander) is
+  // een echte weigering: die fout van de server toont het scherm zoals hij is.
+  const herkansbaar = (r) => r.status === 410 || (r.status === 403 && !!r.data && r.data.fout === 'niet getoond');
 
   // De leden om uit te kiezen, uit de stand: zonder het lid zelf, tenzij het veld metZelf heeft.
   function ledenVoor(veld, stand) {
@@ -88,8 +92,9 @@
   // Van uitkomst naar antwoord van de server. weg: { zorgVoorHome() → Promise<bool>, herlaadHome() → Promise<bool>
   // (een nieuwe Home, ook als de oude nog vers is), homeBlokken() → blocks, tik(pad, body) → Promise<r> }.
   // Een commando of toon gaat meteen. Een actie: eerst een verse Home; is die er niet, staat de knop er niet in of zegt
-  // de server 403/410, dan één keer herladen en één keer opnieuw. Geeft { vorm, r }, of { fout: 'niet_in_home' } (het
-  // lukte ook na een nieuwe Home niet) of { fout: 'onbekend' }.
+  // de server 410 of 403 'niet getoond' (herkansbaar), dan één keer herladen en één keer opnieuw. Geeft { vorm, r }
+  // (ook bij een andere weigering: r.fout is dan de zin van de server), of { fout: 'niet_in_home' } (het lukte ook na een
+  // nieuwe Home niet) of { fout: 'onbekend' }.
   async function verstuur(uit, weg) {
     if (!uit || !uit.actie) {
       const vorm = Acties.verzendVorm(uit, null);
@@ -101,7 +106,7 @@
       if (vorm.fout === 'onbekend') return vorm;
       if (!vorm.fout) {
         const r = await weg.tik(vorm.pad, vorm.body);
-        if (!HERKANS.has(r.status)) return { vorm, r };
+        if (!herkansbaar(r)) return { vorm, r };
       }
     }
     return { fout: 'niet_in_home' };

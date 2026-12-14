@@ -106,8 +106,8 @@
   // na een geslaagde nieuwe lading; false als die lading mislukte (geen netwerk, te vaak, een serverfout): dan staat
   // er nog een oude Home, en een actie zou een 403 krijgen. laatste() is het tijdstip van de laatste goede Home (0: nog
   // geen). laad() deelt een lading die al loopt (maakSamenloop zonder achteraan).
-  // zorg({ opnieuw: true }) laadt ook een verse Home opnieuw (de server kende hem niet meer: 403, 410, of de knop stond
-  // er niet in) en is alleen true als juist die lading lukte; een oude, nog verse Home telt dan niet.
+  // zorg({ opnieuw: true }) laadt ook een verse Home opnieuw (de server kende hem niet meer: 410, 403 'niet getoond', of
+  // de knop stond er niet in) en is alleen true als juist die lading lukte; een oude, nog verse Home telt dan niet.
   function maakHomeZorg({ laatste, laad, houdbaar, klok = Date.now }) {
     const vers = () => {
       const t = laatste();
@@ -396,7 +396,7 @@
   // minuten) of er nog niet, dan eerst een verse (of de lading die al loopt); true als de Home daarna vers is, false
   // als het laden mislukte (dan is de fout al getoond). Niet via doe(): de actie die erop wacht, houdt dat slot al. De
   // server laadt hoogstens 10 Homes per minuut: roep dit niet in een lus aan. Met { opnieuw: true } altijd een nieuwe
-  // lading (actiescherm.js, na een 403 of 410: hoogstens één keer per tik).
+  // lading (actiescherm.js, na een 410 of 403 'niet getoond': hoogstens één keer per tik).
   const zorgVoorHome = maakHomeZorg({ laatste: () => laatsteHome, laad: laadHome, houdbaar: I.homeHoudbaar });
 
   // ── De stand (De Tempel 2.0, lib/appstand.js) ──

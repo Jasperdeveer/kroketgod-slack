@@ -78,7 +78,7 @@
   //   { actie }    → de Home-knop met die action_id: block_id en (zonder eigen value) de value komen uit de Home, want
   //                  de server neemt alleen een knop aan die in de Home staat (schermen.magActie). Een eigen value kiest
   //                  de knop met die value. Staat hij er niet: { fout: 'niet_in_home' } (de Home is verlopen of anders).
-  // Iets anders: { fout: 'onbekend' }.
+  // Een keuzelijst of ander niet-knop-element met die action_id, of iets anders: { fout: 'onbekend' }.
   function verzendVorm(uit, homeBlokken) {
     const commando = (tekst) => ({ pad: 'api/kanaal/commando', body: { tekst: `/kroketgod ${tekst}` } });
     if (uit && typeof uit.commando === 'string') return commando(uit.commando);
@@ -86,8 +86,10 @@
     const a = uit && uit.actie;
     if (!a || typeof a.action_id !== 'string') return { fout: 'onbekend' };
     const eigen = a.value != null;
-    const plek = homeElementen(homeBlokken).find(({ element: e }) => e.action_id === a.action_id
-      && (!eigen || e.type !== 'button' || String(e.value == null ? '' : e.value) === String(a.value)));
+    const daar = homeElementen(homeBlokken).filter(({ element: e }) => e.action_id === a.action_id);
+    // Een keuzelijst wil selected_option, geen value (schermen.waardenOk): tot een taak dat toevoegt, onbekend.
+    if (daar.some(({ element: e }) => e.type !== 'button')) return { fout: 'onbekend' };
+    const plek = daar.find(({ element: e }) => !eigen || String(e.value == null ? '' : e.value) === String(a.value));
     if (!plek) return { fout: 'niet_in_home' };
     const action = { action_id: a.action_id };
     const value = eigen ? a.value : plek.element.value;
