@@ -1,6 +1,7 @@
 // Rooktest: alles wat de Home in Slack toont, toont De Tempel ook (spec §6 en §8, "app = Slack"). Voor de klassieke Home en
 // Home 2.0, op een schone en op een volle dag, telt als "in de app" de som van de vijf tabs zoals de browser ze tekent:
-// Vandaag (vandaagHtml met "Ook vandaag" door de bloklaag), Spelen (alles uitgeklapt), Het Rijk en Ik. De stand is die van
+// Vandaag (vandaagHtml met "Ook vandaag" door de bloklaag), Spelen (alles uitgeklapt, met het scherm achter zijn ingang
+// Naslag: De Tempel 3, F6, naslagHtml, één tik verder in dezelfde tab), Het Rijk en Ik. De stand is die van
 // appStand(lid), de Home die van de bot, voor zes leden: zonder rol, profeet, Zwarte Korst, opperkroket, beheerder en een lid op
 // een zegendag. Een woord of knop telt als gedekt zoals hieronder staat (bedieningOntbreekt en de whitelists, elk met reden);
 // verder houdt de test controles dat een verzonnen knop of woord gemeld wordt. Ontbreekt er iets, dan noemt de melding de
@@ -66,7 +67,8 @@ harnas(async (h) => {
     const def = Acties.plekVan('cmd:opdrachten');
     const delen = [
       Vandaag.vandaagHtml(stand, { ctx, wieExtra: d.wieExtra, voet: d.voet, opdrachtenId: def ? def.id : '', meldingHtml: blok(d.melding), ookVandaagHtml: blok(d.ook) }),
-      Spelen.spelenHtml(stand, blocks, { alles: true }),
+      // Spelen met elke "meer" open en het scherm achter Naslag erbij (één tik, geen vel).
+      Spelen.spelenHtml(stand, blocks, { alles: true }) + Spelen.naslagHtml(stand, blocks),
       Rijk.rijkHtml(stand, blocks),
       IkTab.ikHtml(stand, blocks),
     ];
