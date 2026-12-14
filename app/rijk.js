@@ -1,18 +1,23 @@
 // De Tempel 2.0, Het Rijk (spec §5): een podium voor de top drie (volgorde 2-1-3, kroon op de eerste), de rest van de
-// ranglijst als rijen, de seizoenskaart, een raster Zegezaal / Galerij / Weefsel, de rijen voor de andere Rijk-acties
-// (ACTIES met tab 'rijk', alleen als zichtbaar(stand) waar is) en de Naslag: de overige opties van de Home-keuzelijsten
-// home_menu_rijk en home_menu_recht. Een naslag-optie of kaart opent het venster van de bot in één tik
-// (Actiescherm.stuurHomeKeuze); een Rijk-actie met definitie opent het actiescherm.
-// Het pure deel (podium, rijkHtml) draait ook in Node (lib/apprijk.test.js).
+// ranglijst als rijen, de seizoenskaart en de rijen voor de Rijk-acties (ACTIES met tab 'rijk', alleen als
+// zichtbaar(stand) waar is; Fluister bovenaan).
+// De Tempel 3 (F6, "Het Rijk opruimen"): alle naslag staat achter één ingang Naslag, die een scherm duwt (Tempel.duw) met
+// naslagHtml: het raster Zegezaal / Galerij / Weefsel, de kronieken en overzichten (OVERZICHTEN: de Rijk-definities die
+// alleen lezen of tonen, zoals de kroniek en het weekoverzicht), de overige opties van home_menu_rijk en die van
+// home_menu_recht. In de tab blijven de daden (fluister, decreet, zegen, beroep, begenade, en elke nieuwe Rijk-definitie
+// die geen overzicht is). Een definitie die Spelen als chip toont (Spelen.GROEPEN, nu de klacht bij Oordeel) staat hier niet.
+// Een naslag-optie of kaart opent het venster van de bot in één tik (Actiescherm.stuurHomeKeuze); een Rijk-actie met
+// definitie opent het actievel, ook vanuit het naslagscherm.
+// Het pure deel (podium, rijkHtml, naslagHtml) draait ook in Node (lib/apprijk.test.js).
 // Beveiliging: alle tekst en elk attribuut door esc(); geen style= in de HTML.
-// Laadt na opmaak.js en acties.js; Tempel en Actiescherm pas bij gebruik.
+// Laadt na opmaak.js, acties.js en spelen.js; Tempel en Actiescherm pas bij gebruik.
 (function (root, fabriek) {
   'use strict';
   const node = typeof module === 'object' && module.exports;
-  const api = node ? fabriek(require('./opmaak.js'), require('./acties.js')) : fabriek(root.Opmaak, root.Acties);
+  const api = node ? fabriek(require('./opmaak.js'), require('./acties.js'), require('./spelen.js')) : fabriek(root.Opmaak, root.Acties, root.Spelen);
   if (node) module.exports = api;
   else root.Rijk = api;
-}(typeof self !== 'undefined' ? self : this, function (Opmaak, Acties) {
+}(typeof self !== 'undefined' ? self : this, function (Opmaak, Acties, Spelen) {
   'use strict';
 
   const { esc } = Opmaak;
@@ -24,6 +29,10 @@
   const VEEG = [['zegezaal', '🏛️', 'handel'], ['galerij', '🖼️', 'rijk'], ['weefsel', '🕸️', 'strijd']];
   const MENU_RIJK = 'home_menu_rijk';
   const MENU_RECHT = 'home_menu_recht';
+  // De Rijk-definities die naslag zijn (lezen of tonen, geen daad van het lid): in het naslagscherm, in de volgorde van ACTIES.
+  const OVERZICHTEN = ['rijk', 'kerfstok', 'kroniek', 'archief', 'vetgeschrift', 'weekoverzicht'];
+  // Wat Spelen als chip toont (de klacht bij Oordeel), staat niet ook hier. Zonder Spelen (laadvolgorde) blijft alles staan.
+  const inSpelen = () => new Set(Spelen && Array.isArray(Spelen.GROEPEN) ? Spelen.GROEPEN.flatMap((g) => g.spellen || []) : []);
 
   // Een teken vooraan (🏛️ Zegezaal) wordt het beeld van de kaart (zoals in spelen.js).
   const TEKEN = /^((?:\p{Extended_Pictographic}|\p{Regional_Indicator})(?:️|‍|\p{Emoji_Modifier}|\p{Extended_Pictographic}|\p{Regional_Indicator})*)\s*/u;
@@ -98,14 +107,15 @@
   // Een zichtbaar() dat gooit (bijv. stand.rollen ontbreekt) verbergt de rij.
   const zichtbaar = (d, stand) => { try { return !!d.zichtbaar(stand); } catch (e) { return false; } };
 
-  // rijkHtml(stand, homeBlokken, { acties }): homeBlokken (Tempel.homeBlokken) levert de naslag-opties; zonder Home
-  // vallen die weg (de rest staat er dan wel).
-  function rijkHtml(stand, homeBlokken, opties) {
-    if (!stand || typeof stand !== 'object') return '';
-    const acties = (opties && opties.acties) || Acties.ACTIES;
-    const home = Array.isArray(homeBlokken) ? homeBlokken : [];
-    let html = podiumHtml(stand) + rangHtml(stand) + seizoenHtml(stand);
+  // De Rijk-definities die de stand toont, zonder de naslag-definities (sectie naslag) en zonder wat Spelen toont.
+  function rijkDefs(stand, acties) {
+    const elders = inSpelen();
+    return acties.filter((d) => d && d.tab === 'rijk' && d.sectie !== 'naslag' && !elders.has(d.id)
+      && (typeof d.zichtbaar !== 'function' || zichtbaar(d, stand)));
+  }
 
+  // De delen van de naslag: { veeg, overzichten, vensters, recht }, elk een lijst (leeg als de Home of de stand ze niet heeft).
+  function naslagDelen(stand, home, acties) {
     const rijk = Acties.menuOpties(home, MENU_RIJK);
     const veeg = VEEG.map(([sleutel, beeld, tint]) => {
       const o = rijk.find((x) => x.value === sleutel);
@@ -113,44 +123,91 @@
       const { teken, rest } = splitTeken(o.tekst);
       return { sleutel, beeld: teken || beeld, tint, titel: rest || o.tekst };
     }).filter(Boolean);
-    if (veeg.length) {
-      html += '<section class="rj-sectie" aria-label="Zegezaal, galerij en weefsel"><h2 class="tl-kop">Zegezaal &amp; galerij</h2>'
-        + `<ul class="sp-rij tl-raster">${veeg.map((k) => `<li><button type="button" class="sp-kaart sp-kaart--${esc(k.tint)}" data-rj-menu="${esc(MENU_RIJK)}" data-rj-keuze="${esc(k.sleutel)}">`
-          + `<span class="sp-icoon" aria-hidden="true">${esc(k.beeld)}</span><span class="sp-titel">${esc(k.titel)}</span></button></li>`).join('')}</ul></section>`;
-    }
+    const eigen = new Set(VEEG.map((v) => v[0]));
+    return {
+      veeg,
+      overzichten: rijkDefs(stand, acties).filter((d) => OVERZICHTEN.includes(d.id)),
+      vensters: rijk.filter((o) => !eigen.has(o.value)).map((o) => ({ menu: MENU_RIJK, ...o })),
+      recht: Acties.menuOpties(home, MENU_RECHT).map((o) => ({ menu: MENU_RECHT, ...o })),
+    };
+  }
 
-    const defs = acties.filter((d) => d && d.tab === 'rijk' && d.sectie !== 'naslag' && (typeof d.zichtbaar !== 'function' || zichtbaar(d, stand)));
+  const keuzeRijHtml = (o) => {
+    const { teken, rest } = splitTeken(o.tekst);
+    return rijHtml(`data-rj-nmenu="${esc(o.menu)}" data-rj-nkeuze="${esc(o.value)}"`, teken || '📜', rest || o.tekst);
+  };
+
+  // rijkHtml(stand, homeBlokken, { acties }): de tab. homeBlokken (Tempel.homeBlokken) levert de naslag-opties; zonder Home
+  // vallen die weg (de rest staat er dan wel).
+  function rijkHtml(stand, homeBlokken, opties) {
+    if (!stand || typeof stand !== 'object') return '';
+    const acties = (opties && opties.acties) || Acties.ACTIES;
+    const home = Array.isArray(homeBlokken) ? homeBlokken : [];
+    let html = podiumHtml(stand) + rangHtml(stand) + seizoenHtml(stand);
+
+    const defs = rijkDefs(stand, acties).filter((d) => !OVERZICHTEN.includes(d.id));
     if (defs.length) {
       html += '<section class="rj-sectie" aria-label="Acties van het rijk"><h2 class="tl-kop">Uit naam van het rijk</h2>'
         + `<ul class="rj-acties kaart">${defs.map((d) => rijHtml(`data-rj-open="${esc(d.id)}"`, d.icoon || '🏛️', d.titel || d.id)).join('')}</ul></section>`;
     }
 
-    const eigen = new Set(VEEG.map((v) => v[0]));
-    const naslag = [
-      ...rijk.filter((o) => !eigen.has(o.value)).map((o) => ({ menu: MENU_RIJK, ...o })),
-      ...Acties.menuOpties(home, MENU_RECHT).map((o) => ({ menu: MENU_RECHT, ...o })),
-    ];
-    if (naslag.length) {
-      html += '<section class="rj-sectie" aria-label="Naslag"><h2 class="tl-kop">Naslag</h2>'
-        + `<ul class="rj-acties kaart">${naslag.map((o) => {
-          const { teken, rest } = splitTeken(o.tekst);
-          return rijHtml(`data-rj-nmenu="${esc(o.menu)}" data-rj-nkeuze="${esc(o.value)}"`, teken || '📜', rest || o.tekst, o.menu === MENU_RECHT ? 'Recht & Raad' : '');
-        }).join('')}</ul></section>`;
+    // Naslag: één ingang; de ondertitel zegt hoeveel en wat erachter staat.
+    const n = naslagDelen(stand, home, acties);
+    const aantal = n.veeg.length + n.overzichten.length + n.vensters.length + n.recht.length;
+    if (aantal) {
+      const soorten = [n.overzichten.length ? 'kronieken' : '', n.veeg.length || n.vensters.length ? 'vensters' : '', n.recht.length ? 'Recht & Raad' : ''].filter(Boolean);
+      html += '<section class="rj-sectie" aria-label="Naslag"><ul class="rj-acties kaart"><li>'
+        + '<button type="button" class="rj-actie rj-naslag-ingang" data-rj-naslag="1"><span class="rj-actie-icoon" aria-hidden="true">📚</span>'
+        + `<span class="rj-actie-tx"><span class="rj-actie-titel">Naslag</span><small>${esc(`${aantal} · ${soorten.join(', ')}`)}</small></span>`
+        + '<span class="rj-pijl" aria-hidden="true">›</span></button></li></ul></section>';
     }
     return html;
   }
 
-  const api = { VEEG, podium, rijkHtml };
+  // naslagHtml(stand, homeBlokken, { acties }): het scherm achter Naslag. Het raster (kaarten met menu en keuze), de
+  // kronieken en overzichten (rijen met data-rj-open), de vensters en Recht & Raad (rijen met menu en keuze in twee
+  // attributen). Zonder iets: ''.
+  function naslagHtml(stand, homeBlokken, opties) {
+    if (!stand || typeof stand !== 'object') return '';
+    const acties = (opties && opties.acties) || Acties.ACTIES;
+    const n = naslagDelen(stand, Array.isArray(homeBlokken) ? homeBlokken : [], acties);
+    let html = '';
+    if (n.veeg.length) {
+      html += '<section class="rj-sectie" aria-label="Zegezaal, galerij en weefsel"><h2 class="tl-kop">Zegezaal &amp; galerij</h2>'
+        + `<ul class="sp-rij tl-raster">${n.veeg.map((k) => `<li><button type="button" class="sp-kaart sp-kaart--${esc(k.tint)}" data-rj-menu="${esc(MENU_RIJK)}" data-rj-keuze="${esc(k.sleutel)}">`
+          + `<span class="sp-icoon" aria-hidden="true">${esc(k.beeld)}</span><span class="sp-titel">${esc(k.titel)}</span></button></li>`).join('')}</ul></section>`;
+    }
+    if (n.overzichten.length) {
+      html += '<section class="rj-sectie" aria-label="Kronieken en overzichten"><h2 class="tl-kop">Kronieken en overzichten</h2>'
+        + `<ul class="rj-acties kaart">${n.overzichten.map((d) => rijHtml(`data-rj-open="${esc(d.id)}"`, d.icoon || '📜', d.titel || d.id)).join('')}</ul></section>`;
+    }
+    if (n.vensters.length) {
+      html += '<section class="rj-sectie" aria-label="Vensters van het Rijk"><h2 class="tl-kop">Vensters van het Rijk</h2>'
+        + `<ul class="rj-acties kaart">${n.vensters.map(keuzeRijHtml).join('')}</ul></section>`;
+    }
+    if (n.recht.length) {
+      html += '<section class="rj-sectie" aria-label="Recht en Raad"><h2 class="tl-kop">Recht &amp; Raad</h2>'
+        + `<ul class="rj-acties kaart">${n.recht.map(keuzeRijHtml).join('')}</ul></section>`;
+    }
+    return html;
+  }
+
+  const api = { VEEG, OVERZICHTEN, podium, rijkHtml, naslagHtml };
   if (typeof document === 'undefined') return api;
 
   // ── In de browser: tekenen bij een nieuwe stand of Home, en de tikken ──
   const $ = (id) => document.getElementById(id);
   let vorige = '';
+  // Het geduwde scherm Naslag (de inhoud), zolang het er is: een nieuwe stand of Home tekent mee. Verdwijnt alles uit de
+  // naslag, dan houdt het scherm zijn oude lijst (zoals de menuschermen van app.js).
+  let naslagScherm = null;
+  let naslagVorige = '';
 
-  const FOCUS = '[data-rj-open], [data-rj-nkeuze], [data-rj-keuze]';
+  const FOCUS = '[data-rj-open], [data-rj-nkeuze], [data-rj-keuze], [data-rj-naslag]';
   function focusKiezer(f) {
     const d = f.dataset;
     const q = (s) => CSS.escape(s);
+    if (d.rjNaslag != null) return '[data-rj-naslag]';
     if (d.rjOpen != null) return `[data-rj-open="${q(d.rjOpen)}"]`;
     if (d.rjNkeuze != null) return `[data-rj-nmenu="${q(d.rjNmenu || '')}"][data-rj-nkeuze="${q(d.rjNkeuze)}"]`;
     if (d.rjKeuze != null) return `[data-rj-menu="${q(d.rjMenu || '')}"][data-rj-keuze="${q(d.rjKeuze)}"]`;
@@ -176,6 +233,7 @@
     // Nog geen stand: het grapje dat wacht, of na een mislukte lading de uitleg (grapjes.js, wachtSoort).
     if (window.Grapjes && window.Grapjes.toonWacht(el, window.Grapjes.wachtSoort(T))) return;
     if (!T.stand) return;
+    tekenNaslag(T);
     const html = rijkHtml(T.stand, T.homeBlokken);
     if (html === vorige) return;
     const rol = el.closest('.rol');
@@ -189,6 +247,25 @@
     if (focus) { const n = el.querySelector(focus); if (n) n.focus({ preventScroll: true }); }
   }
 
+  function tekenNaslag(T) {
+    if (!naslagScherm || !naslagScherm.isConnected) { naslagScherm = null; return; }
+    const html = naslagHtml(T.stand, T.homeBlokken);
+    if (!html || html === naslagVorige) return;
+    naslagScherm.innerHTML = html;
+    naslagVorige = html;
+  }
+
+  // Naslag: een scherm van rechts (Tempel.duw); terug met de terugknop of terugvegen.
+  function openNaslag() {
+    const T = window.Tempel;
+    const inhoud = document.createElement('div');
+    inhoud.className = 'inhoud rijk rj-naslag-scherm';
+    naslagVorige = naslagHtml(T.stand, T.homeBlokken);
+    inhoud.innerHTML = naslagVorige;
+    T.duw({ titel: 'Naslag', inhoud });
+    naslagScherm = inhoud;
+  }
+
   function stuurKeuze(menu, keuze) {
     const T = window.Tempel;
     const ik = T.stand && T.stand.ik;
@@ -196,11 +273,14 @@
   }
 
   document.addEventListener('click', (ev) => {
-    const t = ev.target.closest('#rijk [data-rj-open], #rijk [data-rj-nkeuze], #rijk [data-rj-keuze]');
+    const t = ev.target.closest('#rijk [data-rj-open], #rijk [data-rj-naslag], .rj-naslag-scherm [data-rj-open], '
+      + '.rj-naslag-scherm [data-rj-nkeuze], .rj-naslag-scherm [data-rj-keuze]');
     if (!t || t.disabled) return;
-    if (t.dataset.rjOpen) window.Actiescherm.open(t.dataset.rjOpen, {});
-    else if (t.dataset.rjNkeuze) stuurKeuze(t.dataset.rjNmenu, t.dataset.rjNkeuze);
-    else stuurKeuze(t.dataset.rjMenu, t.dataset.rjKeuze);
+    const d = t.dataset;
+    if (d.rjOpen) window.Actiescherm.open(d.rjOpen, {});
+    else if (d.rjNaslag) openNaslag();
+    else if (d.rjNkeuze) stuurKeuze(d.rjNmenu, d.rjNkeuze);
+    else if (d.rjKeuze) stuurKeuze(d.rjMenu, d.rjKeuze);
   });
   document.addEventListener('animationstart', (ev) => {
     if (ev.animationName === 'podium-op' && ev.target.closest && ev.target.closest('#rijk')) podiumGezien = podiumNu;
@@ -218,6 +298,8 @@
   document.addEventListener('tempel:ververst', teken);
   document.addEventListener('tempel:uit', () => {
     vorige = '';
+    naslagScherm = null;
+    naslagVorige = '';
     podiumNu = null;
     podiumGezien = null;
     if ($('rijk')) $('rijk').innerHTML = '';
