@@ -167,7 +167,9 @@
   //   vorigePunten: Tempel.stand.ik.punten vóór de actie (onbekend: neutraal).
   //   aanval: true als de actie een klap op de eindbaas was (isAanval); alleen dan kan het grapje 'eindbaas-geveld' zijn.
   //   vorigeStand: Tempel.stand op het moment van de tik (standaard: de stand bij het openen).
-  //   terugNaar: 'Spelen' of { label: 'Spelen', op?: () => void }; de knop sluit en roept op() aan.
+  //   terugNaar: 'Spelen' of { label: 'Spelen', op?: () => void }. op() volgt één keer zodra het vel dicht is, op welke manier
+  //          ook (de knop, omlaag vegen, de laag, Sluiten): zo gaat het actiescherm eronder mee dicht en staat een actie die
+  //          punten kost niet één tik van een herhaling af (eindreview M4).
   //   vanaf: ms waarop de actie werd verstuurd (standaard: nu min 5 s); bot-berichten in het kanaal vanaf dan
   //          tot LUISTER_MS na het openen komen erbij.
   // Geeft { el, sluit } terug, of null als er geen uitslag is (alleen open/push-effecten).
@@ -197,7 +199,18 @@
     const terug = maak('button', 'knop knop--hoofd knop--breed uitslag-terug', label ? `Terug naar ${label}` : 'Terug');
     terug.type = 'button';
     wortel.append(d.confetti, d.kop, d.winst, d.grap, d.kaarten, d.kanaal, terug);
-    const vel = t.toonVel({ titel: 'De uitslag', inhoud: wortel });
+    // Dicht, op welke manier ook (Tempel.toonVel roept opDicht één keer): niet meer luisteren, en op() van de aanroeper.
+    let stop = null;
+    let opBerichten = null;
+    let dicht = false;
+    const opDicht = () => {
+      if (dicht) return;
+      dicht = true;
+      clearTimeout(stop);
+      if (opBerichten) document.removeEventListener('tempel:kanaal-berichten', opBerichten);
+      if (typeof op === 'function') op();
+    };
+    const vel = t.toonVel({ titel: 'De uitslag', inhoud: wortel, opDicht });
     vel.el.classList.add('vel--uitslag');
     zetToon(d, { soort: 'neutraal', verschil: 0 });
 
@@ -215,7 +228,7 @@
     werkLeegBij(false);
 
     const gezien = new Map(); // ts → bericht; een bewerking vervangt, zo staat het laatste woord er
-    const opBerichten = (ev) => {
+    opBerichten = (ev) => {
       for (const m of (ev.detail && ev.detail.berichten) || []) if (m && TS.test(String(m.ts))) gezien.set(m.ts, m);
       const lijst = kanaalVanActie([...gezien.values()], { vanaf: van, tot: start + LUISTER_MS });
       d.kanaal.textContent = '';
@@ -224,24 +237,22 @@
       werkLeegBij(false);
     };
     document.addEventListener('tempel:kanaal-berichten', opBerichten);
-    const stop = setTimeout(() => {
+    stop = setTimeout(() => {
       document.removeEventListener('tempel:kanaal-berichten', opBerichten);
       werkLeegBij(true);
     }, LUISTER_MS);
 
-    const sluit = () => {
-      clearTimeout(stop);
-      document.removeEventListener('tempel:kanaal-berichten', opBerichten);
-      vel.sluit();
-    };
-    terug.addEventListener('click', () => { sluit(); if (typeof op === 'function') op(); });
+    const sluit = () => { vel.sluit(); opDicht(); };
+    terug.addEventListener('click', sluit);
 
     // Eerst het vel, dan pas een venster van de bot erbovenop.
     if (s.overig.length) t.pasToe(s.overig);
 
-    // De toon: de punten na de actie tegen die van ervoor; het grapje: ook de weekvijand van vóór de tik.
+    // De toon: de punten na de actie tegen die van ervoor; het grapje: ook de weekvijand van vóór de tik. De stand-lading
+    // die Tempel.tik na het antwoord al begon (naEffecten) wordt gedeeld, er komt er geen achteraan (eindreview I2: de
+    // server telt standladingen); liep er geen, dan begint deze er één.
     const voor = vorigeStand !== undefined ? vorigeStand : t.stand;
-    Promise.resolve(t.laadStand()).catch(() => null).then(() => {
+    Promise.resolve(t.laadStand({ achteraan: false })).catch(() => null).then(() => {
       if (!vel.el.isConnected) return;
       const na = t.stand;
       zetToon(d, toon(vorigePunten, na && na.ik && na.ik.punten), grapje(grapSoort({ vorigePunten, voor, na, aanval })));

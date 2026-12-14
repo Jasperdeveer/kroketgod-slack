@@ -75,7 +75,7 @@
   // Puur, zodat Node hem kan testen (lib/appladen.test.js). maakSamenloop(werk) geeft laad(): loopt werk() al, dan
   // krijgt de aanroeper die lopende belofte, en (met achteraan, de standaard) komt er hoogstens één lading achteraan,
   // zodat wat intussen veranderde toch binnenkomt. Zonder achteraan delen ze alleen de lopende lading. Zo stapelen
-  // ladingen niet op de tellers van de server (30 per minuut voor stand, postvak en acties samen; 10 Homes).
+  // ladingen niet op de tellers van de server (per minuut 30 voor postvak en acties samen, 30 standen, 10 Homes).
   // laad({ achteraan: false }) deelt voor die ene aanroep alleen de lopende lading (vanzelf verversen).
   function maakSamenloop(werk, { achteraan = true } = {}) {
     let loopt = null;
@@ -496,8 +496,9 @@
   // ── De stand (De Tempel 2.0, lib/appstand.js) ──
   // Alleen lezen: wat de eigen schermen tonen. Hij laadt na inloggen (samen met de Home), na elke actie die effecten gaf
   // (naEffecten), bij trekken om te verversen en mee met elke Home die vanzelf ververst (maakVerversing, hoogstens één
-  // per I.homeVerversen); niet vaker, want stand, postvak en acties delen op de server één teller
-  // van 30 per minuut. Loopt er al een, dan komt er hoogstens één achteraan. Na elke nieuwe stand: 'tempel:stand'. Een
+  // per I.homeVerversen); niet vaker, want de server laadt hoogstens 30 standen per lid per minuut (een eigen teller,
+  // los van de 30 tikken voor acties en het postvak). Loopt er al een, dan komt er hoogstens één achteraan; de uitslag en
+  // de klap op de eindbaas delen alleen de lopende (laadStand({ achteraan: false })). Na elke nieuwe stand: 'tempel:stand'. Een
   // fout zegt niets als er al een stand is: de schermen houden de vorige. Is er nog geen, dan wordt Tempel.standFout
   // waar en komt er ook 'tempel:stand' (de tabs tonen dan hoe het opnieuw kan, geen lader die eeuwig blijft), tot een
   // lading wel lukt.
@@ -682,9 +683,14 @@
     else teken(inhoud, view.blocks, v.schermId || '');
   }
 
+  // De enige plek waar een vel uit de lijst gaat (sluitVel, sluitScherm, allesDicht, uitloggen): een eigen vel met
+  // opDicht (Tempel.toonVel) hoort hier één keer dat het weg is, op welke manier ook.
   function verwijderVel(v) {
     vellen = vellen.filter((x) => x !== v);
     N.weg(v.el);
+    const opDicht = v.opDicht;
+    v.opDicht = null;
+    if (typeof opDicht === 'function') opDicht();
   }
 
   // Sluiten mag ook tijdens een lopende actie: het vel gaat hier meteen dicht. De server hoort het pas als die actie
@@ -1190,6 +1196,7 @@
   //       'geen_verbinding') naar de stem van de Kroket God. Een hele zin van de server blijft zoals hij is.
   //   Tempel.toonVel(view) → { el, inhoud, sluit() }: een vel van onderen. view: { titel, inhoud: Node } of de
   //       Slack-vorm { title: { text }, blocks } (via blokken.js). Omlaag vegen, op de laag tikken of Sluiten sluit hem.
+  //       view.opDicht(): volgt één keer zodra het vel weg is, op welke manier ook (ook sluit()).
   //   Tempel.duw({ titel, inhoud: Node, opTerug? }) → het scherm (element), van rechts in de huidige tab, met een
   //       terugknop en terugvegen vanaf de linkerrand. Tempel.terug() haalt het bovenste scherm weer weg.
   //   Tempel.sluitAlleVellen(): elk open vel dicht (een vel van de server hoort het ook), bv. vóór het koppelscherm.
@@ -1218,6 +1225,7 @@
   // en de stand samen ververst), 'tempel:uit' (uitgelogd).
   function toonVel(view = {}) {
     const v = openVel(null, view);
+    if (typeof view.opDicht === 'function') v.opDicht = view.opDicht;
     return { el: v.el, inhoud: v.el.querySelector('.vel-inhoud'), sluit: () => sluitVel(v) };
   }
   const duw = (scherm) => N.duw(scherm);

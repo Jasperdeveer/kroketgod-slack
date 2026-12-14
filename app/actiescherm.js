@@ -176,11 +176,12 @@
   // Eén tik, van uitkomst tot uitslag (of het antwoord ter plekke). Geeft true als de server hem aannam. De uitslag hoort
   // of het een klap op de eindbaas was (Uitslag.isAanval) en krijgt de stand van vlak vóór de klap mee: alleen zo kan hij
   // zeggen dat juist deze klap de weekvijand velde. Bij een aanval wordt die stand eerst ververst (wie de app uren open
-  // liet staan, heeft een oude: de vijand kan intussen al gevallen of ontsnapt zijn).
+  // liet staan, heeft een oude: de vijand kan intussen al gevallen of ontsnapt zijn). Loopt er al een lading, dan deelt
+  // hij die (die begon ook vóór de klap); er komt er geen achteraan (eindreview I2).
   async function stuur(uit, { vorigePunten, vanaf, terugNaar, antwoord }) {
     const t = T();
     const aanval = window.Uitslag.isAanval(uit);
-    if (aanval) await Promise.resolve(t.laadStand()).catch(() => null);
+    if (aanval) await Promise.resolve(t.laadStand({ achteraan: false })).catch(() => null);
     const vorigeStand = t.stand;
     const u = await verstuur(uit, wegVia(t));
     if (u.fout) { t.toast(u.fout === 'niet_in_home' ? NIET_NU : t.fout('hapert')); return false; }
