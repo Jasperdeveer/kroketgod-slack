@@ -6,16 +6,20 @@
 // bot in één tik (Actiescherm.stuurHomeKeuze). Een kaart met een definitie opent het actiescherm. Een Overig-kaart: een commando krijgt een scherm met één tekstvak
 // (gebruik en verwacht als hint) dat als /kroketgod <naam> <tekst> gaat (Actiescherm.openDef); een Home-knop gaat zoals
 // Slack hem stuurt (stuurHomeActie); een keuzelijst toont het blok uit de Home via de bloklaag.
+// Geheime rollen (spec §2 punt 5, §9): de knoppen van de Verborgen Hand (verborgenhand_open) en de verrader (rk_sabotage_*)
+// staan alleen in "Ook vandaag" van de eigen Home. Spelen laat alles wat Ook vandaag toont uit Overig (getoondDoorVandaag),
+// altijd, ook als een aanroeper een eigen getoond meegeeft: Spelen is de tab die leden aan elkaar laten zien.
 // Het pure deel (uitgelicht, statusVan, overigKaart, spelenHtml) draait ook in Node (lib/appspelen.test.js).
 // Beveiliging: alle tekst en elk attribuut door esc(); geen style= in de HTML.
-// Laadt na opmaak.js en acties.js; Tempel, Tempellaag, Actiescherm en Navigatie pas bij gebruik.
+// Laadt na opmaak.js, acties.js en vandaag.js; Tempel, Tempellaag, Actiescherm en Navigatie pas bij gebruik.
 (function (root, fabriek) {
   'use strict';
   const node = typeof module === 'object' && module.exports;
-  const api = node ? fabriek(require('./opmaak.js'), require('./acties.js')) : fabriek(root.Opmaak, root.Acties);
+  const api = node ? fabriek(require('./opmaak.js'), require('./acties.js'), require('./vandaag.js'))
+    : fabriek(root.Opmaak, root.Acties, root.Vandaag);
   if (node) module.exports = api;
   else root.Spelen = api;
-}(typeof self !== 'undefined' ? self : this, function (Opmaak, Acties) {
+}(typeof self !== 'undefined' ? self : this, function (Opmaak, Acties, Vandaag) {
   'use strict';
 
   const { esc } = Opmaak;
@@ -59,11 +63,14 @@
   // De spellen van deze tab (tab 'spelen'), in de volgorde van ACTIES, zonder wat de stand verbergt.
   const spelDefs = (stand, acties) => acties.filter((d) => d && d.tab === 'spelen' && (typeof d.zichtbaar !== 'function' || d.zichtbaar(stand)));
 
-  // De sleutels die Vandaag zelf toont (zijn beurtkaarten, wacht-op-u-knoppen en de eindbaas): die komen niet in Overig.
-  function getoondDoorVandaag(stand) {
+  // De sleutels die Vandaag zelf toont: die komen niet in Overig. Uit de stand zijn beurtkaarten, wacht-op-u-knoppen en de
+  // eindbaas; uit de Home elke knop en menu-optie in "Ook vandaag" (Vandaag.homeDelen(home, stand).ook), dus ook het
+  // perkament van de Verborgen Hand en de sabotage van de verrader, die de stand nooit noemt.
+  function getoondDoorVandaag(stand, homeBlocks = []) {
     const uit = beurtActies(stand).map((a) => `knop:${a.action_id}`);
     for (const d of lijst(stand && stand.beurt && stand.beurt.deadlines)) for (const k of lijst(d && d.knoppen)) if (k.action_id) uit.push(`knop:${k.action_id}`);
     for (const k of lijst(stand && stand.vijand && stand.vijand.knoppen)) if (k.action_id) uit.push(`knop:${k.action_id}`);
+    uit.push(...Acties.sleutelsVanBlokken(Vandaag.homeDelen(homeBlocks, stand).ook));
     return uit;
   }
 
@@ -162,9 +169,9 @@
       + `<span class="sp-status${status === 'klaar' ? ' sp-status--klaar' : ''}">${esc(status)}</span></button>`;
   };
 
-  // spelenHtml(stand, homeBlokken, { nu, acties, getoond, alles, overigLeeg }). getoond: sleutels die Vandaag al toont
-  // (standaard: zijn beurtkaarten). alles: alle Overig-kaarten, anders de eerste twaalf. overigLeeg: het grapje als Overig
-  // leeg is (grapjes.js, 'overig-leeg'); zonder grapje dan geen Overig.
+  // spelenHtml(stand, homeBlokken, { nu, acties, getoond, alles, overigLeeg }). getoond: nog meer sleutels die elders al
+  // staan; wat Vandaag toont (getoondDoorVandaag, met Ook vandaag) blijft altijd uit Overig. alles: alle Overig-kaarten,
+  // anders de eerste twaalf. overigLeeg: het grapje als Overig leeg is (grapjes.js, 'overig-leeg'); zonder grapje dan geen Overig.
   function spelenHtml(stand, homeBlokken, opties = {}) {
     if (!stand || typeof stand !== 'object') return '';
     const o = opties || {};
@@ -207,7 +214,7 @@
         }).join('') + '</ul></section>';
     }
 
-    const alGetoond = [...(o.getoond || getoondDoorVandaag(stand)), ...naslag.flatMap((n) => [`menu:${n.value}`, `knop:naslag_${n.value}`])];
+    const alGetoond = [...lijst(o.getoond), ...getoondDoorVandaag(stand, home), ...naslag.flatMap((n) => [`menu:${n.value}`, `knop:naslag_${n.value}`])];
     const rest = Acties.overig(stand, home, { getoond: alGetoond, acties });
     if (rest.length) {
       const zicht = o.alles ? rest : rest.slice(0, OVERIG_ZICHTBAAR);

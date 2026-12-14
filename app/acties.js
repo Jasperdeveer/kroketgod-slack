@@ -631,27 +631,26 @@
     return voorvoegsel;
   }
 
+  // De sleutels van een stel Home-blokken: elke knop (knop:<action_id>) en elke optie van een menu van de Home
+  // (home_menu_*, menu:<value>), op volgorde en zonder dubbele. Op homeElementen gebouwd, dus zoals de server telt: ook
+  // de kaarten van een carousel (Home 2.0) en de blokken in een container. Spelen gebruikt dit voor de blokken van
+  // "Ook vandaag" (spelen.js, getoondDoorVandaag).
+  function sleutelsVanBlokken(blocks) {
+    const uit = new Set();
+    for (const { element: e } of homeElementen(blocks)) {
+      if (e.type === 'button') uit.add(`knop:${e.action_id}`);
+      else if (e.type === 'static_select' && String(e.action_id).startsWith('home_menu_')) {
+        for (const o of optiesVan(e)) uit.add(`menu:${o.value}`);
+      }
+    }
+    return [...uit];
+  }
+
   // Alle sleutels die de bot nu kent: commando's uit de stand, knoppen en menu-opties uit de Home-blokken.
   function sleutelsVan(stand, homeBlocks) {
     const uit = new Set();
     for (const c of (stand && stand.commandos) || []) if (c && c.woord) uit.add(`cmd:${c.woord}`);
-    const optie = (o) => { if (o && o.value != null) uit.add(`menu:${o.value}`); };
-    const loop = (lijst) => {
-      for (const b of lijst || []) {
-        if (!b || typeof b !== 'object') continue;
-        for (const e of [...(b.elements || []), ...(b.accessory ? [b.accessory] : [])]) {
-          if (!e || typeof e !== 'object') continue;
-          if (e.type === 'button' && e.action_id) uit.add(`knop:${e.action_id}`);
-          if (e.type === 'static_select' && String(e.action_id || '').startsWith('home_menu_')) {
-            (e.options || []).forEach(optie);
-            for (const g of e.option_groups || []) (g.options || []).forEach(optie);
-          }
-          if (Array.isArray(e.child_blocks)) loop(e.child_blocks);
-        }
-        loop(b.child_blocks);
-      }
-    };
-    loop(homeBlocks);
+    for (const s of sleutelsVanBlokken(homeBlocks)) uit.add(s);
     for (const s of NIET_TELLEN) uit.delete(s);
     return [...uit];
   }
@@ -766,7 +765,7 @@
     return t || def.knop || def.titel || 'Verstuur';
   }
 
-  const api = { ACTIES, MENUS, knopTekst, plekVan, sleutelsVan, overig, verzendVorm, homeElementen, menuOpties };
+  const api = { ACTIES, MENUS, knopTekst, plekVan, sleutelsVan, sleutelsVanBlokken, overig, verzendVorm, homeElementen, menuOpties };
   if (typeof window === 'undefined') { module.exports = api; return; }
   window.Acties = api;
 })();

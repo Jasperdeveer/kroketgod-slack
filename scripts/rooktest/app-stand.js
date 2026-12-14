@@ -161,4 +161,41 @@ harnas(async (h) => {
   // ── De fortuincode ──
   h.ok(geheimeCommandos('UA').some((i) => i.cmd === FORTUIN), `controle: ${FORTUIN} staat in het register`);
   h.ok(!na.includes(FORTUIN), 'de fortuincode staat niet in de stand');
+
+  // ── Geheime rollen in de app (eindreview I1): UA is nog steeds de Verborgen Hand én de verrader. Hun knoppen staan
+  // alleen in "Ook vandaag" van Vandaag, nooit als kaart in Spelen (de tab die leden aan elkaar laten zien). ──
+  // De sabotageknoppen staan er alleen in de week van de ronde, van maandag tot donderdag 14:00 (magSaboteren leest
+  // Date.now): de Home wordt gebouwd met de klok op maandag 10:00 van deze week, en de ronde hoort bij die week.
+  {
+    const Vandaag = require('../../app/vandaag.js');
+    const Spelen = require('../../app/spelen.js');
+    const { sleutelsVanBlokken, homeElementen } = require('../../app/acties.js');
+    const { tempelNaarHtml } = require('../../app/tempellaag.js');
+    const { bedieningVanHtml } = require('../../lib/apppariteit.js');
+    const { esc } = require('../../app/opmaak.js');
+    const { amsMoment, maandagVan } = require('../../lib/rottekroket.js');
+    const maandag10 = amsMoment(maandagVan(echteNu()), 10, 0);
+    rkBewaar({ ...rkStaat(), ronde: { ...rkStaat().ronde, maandag: maandagVan(maandag10) } });
+    const opMaandag = (f) => { Date.now = () => maandag10; try { return f(); } finally { Date.now = echteNu; } };
+    const geheim = (k) => k === 'knop:verborgenhand_open' || k.startsWith('knop:rk_sabotage_');
+    const stand = appStand('UA');
+    const namen = Object.fromEntries(Object.entries(h.lees('members.json')).map(([id, m]) => [id, m.bijnaam]));
+    for (const [versie, bouw] of [['klassiek', bouwAppHomeBlocks], ['2.0', bouwAppHome2Blocks]]) {
+      const blocks = opMaandag(() => bouw('UA'));
+      const inHome = sleutelsVanBlokken(blocks).filter(geheim);
+      h.ok(inHome.includes('knop:verborgenhand_open') && inHome.some((k) => k.startsWith('knop:rk_sabotage_')),
+        `geheime rol, ${versie}: controle, de Home van UA heeft het perkament en de sabotage (${inHome.join(', ')})`);
+      // Vandaag: precies zoals vandaag.js tekent, Ook vandaag door de bloklaag.
+      const ook = Vandaag.homeDelen(blocks, stand).ook;
+      const ookKnoppen = [...bedieningVanHtml(tempelNaarHtml(ook, { namen, schermId: 'home', home: true }))]
+        .filter((k) => k.startsWith('knop:')).map((k) => `knop:${k.split(':')[1]}`);
+      h.ok(inHome.every((k) => ookKnoppen.includes(k)), `geheime rol, ${versie}: Vandaag tekent ze in Ook vandaag (${inHome.filter((k) => ookKnoppen.includes(k)).join(', ')})`);
+      // Spelen: zoals spelen.js in de browser tekent (geen getoond), met Overig helemaal uitgeklapt.
+      const spelen = Spelen.spelenHtml(stand, blocks, { alles: true });
+      h.ok(!spelen.includes('verborgenhand_open') && !spelen.includes('rk_sabotage_'), `geheime rol, ${versie}: Spelen heeft geen kaart voor het perkament of de sabotage`);
+      const teksten = homeElementen(blocks).map((x) => x.element).filter((e) => geheim(`knop:${e.action_id}`))
+        .map((e) => String((e.text && e.text.text) || '').replace(/^\S+\s+/, '')).filter(Boolean);
+      h.ok(teksten.length > 0 && teksten.every((t) => !spelen.includes(esc(t))), `geheime rol, ${versie}: ook de tekst van die knoppen staat niet in Spelen (${teksten.join(' · ')})`);
+    }
+  }
 }, { env: { KROKETGOD_FORTUIN_CODE: FORTUIN } });
