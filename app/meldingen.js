@@ -1,26 +1,84 @@
-// De Tempel: pushmeldingen (Taak 12). Het scherm onder Ik › Meldingen, en het abonnement van dit toestel.
+// De Tempel: pushmeldingen (Taak 12; De Tempel 3, F3). Het scherm onder Ik › Meldingen, en het abonnement van dit toestel.
 // Toestemming vraagt de app alleen na een tik op de knop, nooit vanzelf. Op de iPhone werken meldingen alleen in De
 // Tempel op het beginscherm (iOS 16.4 of nieuwer); in Safari zelf legt dit scherm dat uit.
 // De server: api/push/sleutel, api/push/abonneer, api/push/afmelden en api/push/voorkeur (lib/apppushroutes.js). De
-// regels (drie per dag, niets tussen 22:00 en 08:00) bewaakt de server (lib/apppush.js).
+// regels (elf soorten, elk aan of uit; hoogstens 8 per dag; niets tussen 22:00 en 08:00) bewaakt de server
+// (lib/apppush.js). Per soort een schakelaar met label, één regel uitleg en een voorbeeld; een test houdt de soorten
+// gelijk aan die van de server, en de voorbeelden aan wat lib/pushteksten.js echt stuurt.
 //   Meldingen.scherm() → Node: het scherm (app.js duwt het).
 //   Meldingen.afmelden() → Promise: dit toestel afmelden, bij uitloggen en ontkoppelen (vóór de sessie weg is).
 //   Meldingen.synchroniseer() → Promise: na binnenkomen stil het abonnement van dit toestel weer aan de server geven
 //       (alleen als het lid al toestemming gaf); met een nieuwe sleutel van de server abonneert het opnieuw.
+// In Node (de tests) geeft dit bestand SOORTEN, GROEPEN, VOET, esc en schakelaarsHtml.
 
 'use strict';
 
 (function () {
-  const T = window.Tempel;
+  // Per soort: label, uitleg en een voorbeeld (de tekst, en de gegevens waarmee de server hem zo maakt).
   const SOORTEN = [
-    ['persoonlijk', 'Voor u alleen', 'Als de Kroket God u iets toevertrouwt, of iemand u in Het Kanaal noemt. De melding zegt alleen dat hij iets voor u heeft.'],
-    ['winst', 'Winst', 'Uw zakgeld, en als u de Frituurloterij of de Vetpot wint.'],
-    ['weekvijand', 'De weekvijand', 'Als de snack van de week wraak op u neemt.'],
+    { soort: 'persoonlijk', label: 'Voor u alleen (postvak, genoemd worden)',
+      uitleg: 'Iets in uw postvak, of iemand noemt u in Het Kanaal. De melding zegt alleen dat hij iets voor u heeft.',
+      voorbeeld: { tekst: 'De Kroket God heeft iets voor u', gegevens: {} } },
+    { soort: 'fluister', label: 'Gefluister',
+      uitleg: 'Iemand fluistert u iets toe. Nooit wie en nooit wat: dat leest u alleen in de Tempel.',
+      voorbeeld: { tekst: '🤫 Er is u iets toegefluisterd. Alleen voor uw ogen, in de Tempel.', gegevens: {} } },
+    { soort: 'eer', label: 'Geëerd',
+      uitleg: 'Een medelid eert u: wie, waarvoor, en wat de Raad u gaf.',
+      voorbeeld: { tekst: '🏅 Charlie eerde u (+3): “de beste bitterbal van de week”', gegevens: { van: 'Charlie', reden: 'de beste bitterbal van de week', punten: 3 } } },
+    { soort: 'aanval', label: 'Belaagd (roof, duel, gele kaart, tribunaal tegen u)',
+      uitleg: 'U wordt beroofd, uitgedaagd, voorgedragen of geroepen. Wie anoniem voordroeg, blijft anoniem.',
+      voorbeeld: { tekst: '🥷 Bravo kraakte uw frituurkluis en ging er met 4 kroketpunten vandoor. U houdt 24 uur een weerwoord.', gegevens: { dader: 'Bravo', buit: 4 } } },
+    { soort: 'troon', label: 'De troon (van de troon gestoten)',
+      uitleg: 'Iemand stoot u van de troon.',
+      voorbeeld: { tekst: '👑 Delta stootte u van de troon. Het fluweel is nog warm, de kroon niet meer van u.', gegevens: { nieuwe: 'Delta', verloren: 3 } } },
+    { soort: 'ingehaald', label: 'Ingehaald op de ranglijst',
+      uitleg: 'Een medelid gaat u voorbij op de ranglijst van de week. Staat uit tot u hem aanzet.',
+      voorbeeld: { tekst: '📉 Charlie is u voorbij; u staat nu #3.', gegevens: { wie: 'Charlie', plaats: 3 } } },
+    { soort: 'titel', label: 'Nieuwe titel of rang',
+      uitleg: 'U verovert een titel of bereikt een nieuwe rang.',
+      voorbeeld: { tekst: '🎖️ U draagt voortaan de titel Slachter der Weekvijand. De Hoge Frituurraad buigt het hoofd.', gegevens: { titel: 'Slachter der Weekvijand' } } },
+    { soort: 'seintje', label: 'Bijna te laat',
+      uitleg: 'Iets loopt binnen het uur af en u kunt er nog iets aan doen. Eén keer per zaak.',
+      voorbeeld: { tekst: '⏳ Nog 45 min: Het stembord. Wijs aan wie u verdenkt.', gegevens: { titel: 'Het stembord', tekst: 'Wijs aan wie u verdenkt.', minuten: 45 } } },
+    { soort: 'moment', label: 'Grote momenten',
+      uitleg: 'Een nieuwe of verslagen weekvijand, de Gouden Kroket, de onthulling op donderdag. De onthulling noemt nooit een naam.',
+      voorbeeld: { tekst: '🥀 De onthulling is daar. Kom kijken.', gegevens: {} } },
+    { soort: 'winst', label: 'Winst',
+      uitleg: 'Uw zakgeld, en als u de Frituurloterij of de Vetpot wint.',
+      voorbeeld: { tekst: '🎟️ U won de Frituurloterij: 24 kroketpunten!', gegevens: { pot: 24 } } },
+    { soort: 'weekvijand', label: 'Terugslag van de weekvijand',
+      uitleg: 'De snack van de week neemt wraak op u.',
+      voorbeeld: { tekst: '🗡️ De Airfryer-Kroket nam wraak op u: −1 kroketpunt naar zijn buit.', gegevens: { vijand: 'De Airfryer-Kroket' } } },
   ];
-  const VOET = 'Hoogstens drie meldingen per dag, en nooit tussen 22:00 en 08:00. Wat hij u in de nacht wilde zeggen, staat gewoon in de Tempel.';
+  const GROEPEN = [
+    { titel: 'Over u', soorten: ['persoonlijk', 'fluister', 'eer', 'aanval', 'troon', 'ingehaald', 'titel'] },
+    { titel: 'Wat afloopt', soorten: ['seintje'] },
+    { titel: 'Het genootschap', soorten: ['moment', 'winst', 'weekvijand'] },
+  ];
+  const VOET = 'Hoogstens 8 meldingen per dag, en nooit tussen 22:00 en 08:00. Wat hij u in de nacht wilde zeggen, staat gewoon in de Tempel; alleen een seintje komt na 08:00 nog, als het dan nog zin heeft.';
 
   const ESC = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };
   const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ESC[c]);
+
+  // De schakelaars, per groep. voorkeuren: { soort: true/false } van de server, of null (dan alles uit en dicht).
+  function schakelaarsHtml(voorkeuren) {
+    const per = Object.fromEntries(SOORTEN.map((s) => [s.soort, s]));
+    return GROEPEN.map((g) => `<h3 class="groep-kop">${esc(g.titel)}</h3><ul class="groep">`
+      + g.soorten.map((soort) => {
+        const s = per[soort];
+        return `<li><label class="rij"><span class="rij-tekst"><span>${esc(s.label)}</span><small>${esc(s.uitleg)}</small>`
+          + `<small>${esc(`Zo klinkt het: ${s.voorbeeld.tekst}`)}</small></span>`
+          + `<input type="checkbox" class="schakel" data-soort="${esc(soort)}"${voorkeuren && voorkeuren[soort] ? ' checked' : ''}${voorkeuren ? '' : ' disabled'}></label></li>`;
+      }).join('')
+      + '</ul>').join('');
+  }
+
+  if (typeof window === 'undefined') {
+    module.exports = { SOORTEN, GROEPEN, VOET, esc, schakelaarsHtml };
+    return;
+  }
+
+  const T = window.Tempel;
   const uitleg = (titel, tekst) => `<div class="leeg perkament"><p class="leeg-titel">${esc(titel)}</p><p>${esc(tekst)}</p></div>`;
 
   const kan = () => 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
@@ -98,7 +156,7 @@
     }
     const sub = Notification.permission === 'granted' ? await abonnement() : null;
     if (!sub) {
-      doos.innerHTML = uitleg('Laat u roepen', 'De Kroket God kan u een melding sturen, ook als De Tempel dicht is: als hij iets voor u heeft, als u wint, of als de weekvijand wraak neemt.')
+      doos.innerHTML = uitleg('Laat u roepen', 'De Kroket God kan u een melding sturen, ook als De Tempel dicht is: als hij iets voor u heeft, als u belaagd of geëerd wordt, als iets bijna afloopt, of als het genootschap iets groots meemaakt. Per soort kiest u zelf.')
         + '<ul class="groep"><li><button type="button" class="rij rij--knop rij--midden" data-melding="aan">Laat de Kroket God u roepen</button></li></ul>'
         + `<p class="groep-voet">${esc(VOET)}</p>`;
       return;
@@ -106,10 +164,8 @@
     const r = await T.api('api/push/sleutel');
     const voorkeuren = r.ok ? r.data.voorkeuren : null;
     if (!r.ok && r.status !== 401) T.toast(r.fout);
-    doos.innerHTML = '<h3 class="groep-kop">Wat mag hem laten roepen</h3><ul class="groep">'
-      + SOORTEN.map(([soort, naam, tekst]) => `<li><label class="rij"><span class="rij-tekst"><span>${esc(naam)}</span><small>${esc(tekst)}</small></span>`
-        + `<input type="checkbox" class="schakel" data-soort="${soort}"${voorkeuren && voorkeuren[soort] ? ' checked' : ''}${voorkeuren ? '' : ' disabled'}></label></li>`).join('')
-      + `</ul><p class="groep-voet">${esc(VOET)}</p>`
+    doos.innerHTML = schakelaarsHtml(voorkeuren)
+      + `<p class="groep-voet">${esc(VOET)}</p>`
       + '<ul class="groep"><li><button type="button" class="rij rij--knop rij--midden rij--gevaar" data-melding="uit">Zet meldingen op dit toestel uit</button></li></ul>';
   }
 

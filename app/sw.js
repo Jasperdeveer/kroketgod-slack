@@ -10,12 +10,12 @@
 // netwerk en komen nooit in deze cache. Alleen de laatst geladen Home bewaart de app zelf (app.js, cache
 // 'tempel-home'), en die gaat weg bij uitloggen en bij een 401; deze worker raakt hem niet aan.
 // Pushmeldingen (lib/apppush.js): de worker toont ze met het icoon, en een tik opent de Tempel op het juiste scherm.
-// In Node (de tests) geeft dit bestand alleen SCHIL en schilSleutel.
+// In Node (de tests) geeft dit bestand alleen SCHIL, schilSleutel en SOORTEN.
 
 (function () {
   'use strict';
 
-  const VERSIE = 'tempel-schil-12';
+  const VERSIE = 'tempel-schil-13';
   const WACHT_MS = 3000;
   // Relatief aan de app-map. Houd dit gelijk met app/index.html (de test kijkt of alles bestaat).
   // app/emoji-namen.json (121 KB) hoort er niet bij: Het Kanaal haalt hem na zijn eerste beeld, of de emoji-kiezer
@@ -32,6 +32,11 @@
   const OUDE_SCHERMEN = { heiligdom: 'vandaag' };
   const TS_RE = /^\d{10}\.\d{6}$/;
   const NEUTRAAL = 'De Kroket God heeft iets voor u';
+  // De soorten van de server (lib/apppush.js, De Tempel 3 F3; een test houdt ze gelijk). Een onbekende soort wordt
+  // persoonlijk, met de neutrale tekst. Een melding van een soort in VERVANGT vervangt de vorige van die soort op het
+  // vergrendelscherm (alleen de laatste telt: wie u voorbij ging, wat het eerst afloopt); de andere stapelen.
+  const SOORTEN = ['persoonlijk', 'fluister', 'eer', 'aanval', 'troon', 'ingehaald', 'titel', 'seintje', 'moment', 'winst', 'weekvijand'];
+  const VERVANGT = ['persoonlijk', 'ingehaald', 'seintje'];
 
   // De sleutel in de cache voor dit pad, of null: dan gaat het verzoek gewoon naar het netwerk.
   function schilSleutel(pad, navigatie, basis) {
@@ -42,7 +47,7 @@
   }
 
   if (typeof module === 'object' && module.exports) {
-    module.exports = { SCHIL, schilSleutel };
+    module.exports = { SCHIL, schilSleutel, SOORTEN };
     return;
   }
 
@@ -104,13 +109,13 @@
 
   // ── Pushmeldingen ──
   // De server stuurt { titel, tekst, soort, scherm, ts? }. Alles wordt nagekeken: het Heiligdom en een onbekend
-  // scherm worden Vandaag, een ts alleen in de vorm van Slack. Persoonlijke meldingen (altijd dezelfde neutrale tekst)
-  // vervangen elkaar; winst en weekvijand blijven los staan.
+  // scherm worden Vandaag, een ts alleen in de vorm van Slack, een onbekende soort persoonlijk. Persoonlijk heeft altijd
+  // de neutrale tekst; de server houdt ook een fluistering neutraal (zonder afzender of inhoud).
   function melding(data) {
     const d = data && typeof data === 'object' ? data : {};
     const gevraagd = typeof d.scherm === 'string' && Object.hasOwn(OUDE_SCHERMEN, d.scherm) ? OUDE_SCHERMEN[d.scherm] : d.scherm;
     const scherm = SCHERMEN.includes(gevraagd) ? gevraagd : 'vandaag';
-    const soort = ['winst', 'weekvijand'].includes(d.soort) ? d.soort : 'persoonlijk';
+    const soort = SOORTEN.includes(d.soort) ? d.soort : 'persoonlijk';
     return {
       titel: typeof d.titel === 'string' && d.titel ? d.titel.slice(0, 60) : 'De Kroket God',
       tekst: soort !== 'persoonlijk' && typeof d.tekst === 'string' && d.tekst ? d.tekst.slice(0, 200) : NEUTRAAL,
@@ -127,7 +132,7 @@
     ev.waitUntil(self.registration.showNotification(m.titel, {
       body: m.tekst,
       icon: new URL('icoon-180.png', self.registration.scope).href,
-      ...(m.soort === 'persoonlijk' && { tag: 'persoonlijk', renotify: true }),
+      ...(VERVANGT.includes(m.soort) && { tag: m.soort, renotify: true }),
       data: { scherm: m.scherm, ts: m.ts },
     }));
   });
