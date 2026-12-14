@@ -177,14 +177,21 @@ const { loadInstellingen, instelling, saveInstellingen, dashboardPatchFout } = r
 const { maakRegister } = require('./lib/appregister.js');
 const { startAppServer, USER_SCOPE: APP_USER_SCOPE, leesBody: leesBegrensd, maakEmojiKaart } = require('./lib/appserver.js');
 const { bouwStand } = require('./lib/appstand.js');
-const { bouwOpenstaand, volgendMoment, plusDagen, MOMENT: OPEN_MOMENT } = require('./lib/appopenstaand.js');
+const { bouwOpenstaand, volgendMomentInWeek, plusDagen, MOMENT: OPEN_MOMENT } = require('./lib/appopenstaand.js');
 const { vangtOp } = require('./lib/appclient.js');
 const { maakSchermen } = require('./lib/appschermen.js');
 const appPostvak = require('./lib/apppostvak.js');
 // Pushmeldingen voor De Tempel (lib/apppush.js): VAPID-sleutels, abonnementen en voorkeuren in apppush.json (0o600,
 // niet in git en niet in de backup). web-push 4 is een ES-module: import() werkt in elke Node 20, require niet.
 // stuurPush gooit nooit en wacht nergens op; zonder abonnement gebeurt er niets.
+// De Tempel 3 (F3): elf soorten, elk aan of uit per lid. De teksten komen uit lib/pushteksten.js (pushMelding); een
+// gebeurtenis met een eigen soort dempt de neutrale persoonlijke push van haar kanaalbericht of postvakkopie
+// (appPush.gedempt), zodat één gebeurtenis één lid hoogstens één push geeft. Nooit naar wie de gebeurtenis veroorzaakte,
+// en nooit iets wat anoniem is of geheim (Verborgen Hand, verrader, wie fluisterde of voordroeg, sabotage, stemmen).
 const { maakPush, maakTikken, koppelPersoonlijk, vapidOnderwerp } = require('./lib/apppush.js');
+const { pushTekst } = require('./lib/pushteksten.js');
+const { seintjesRonde } = require('./lib/seintjes.js');
+const { ingehaald } = require('./lib/ingehaald.js');
 const pushTikken = maakTikken();
 const appPush = maakPush({
   webpush: import('web-push'),
@@ -192,12 +199,34 @@ const appPush = maakPush({
   schrijf: (data) => writeJSON('apppush.json', data, 0o600),
   onderwerp: vapidOnderwerp(process.env.PUSH_CONTACT),
 });
-function stuurPush(userId, soort, tekst, scherm) {
-  Promise.resolve()
-    .then(() => appPush.stuur(userId, soort, tekst, scherm))
+// nietNaTik: niet als het lid net zelf iets deed (binnen 2 minuten een tik in Slack of de app); dan ziet hij het al.
+// nietNaThema: niet als dezelfde gebeurtenis hem net al een eigen push gaf (een titel of rang die uit een duel volgt).
+// appPush.stuur begint meteen (in dezelfde tik): zo staat de demping vast vóór het kanaalbericht dat erna komt.
+function stuurPush(userId, soort, tekst, scherm, { nietNaTik = false, nietNaThema = false } = {}) {
+  if (nietNaTik && pushTikken.recent(userId)) return;
+  if (nietNaThema && appPush.gedempt(userId, Date.now())) return;
+  new Promise((klaar) => klaar(appPush.stuur(userId, soort, tekst, scherm)))
     .catch((err) => console.error(`⚠️ Push (${soort}) mislukt:`, err?.message || err));
 }
-koppelPersoonlijk({ stuur: stuurPush, opslag: kanaalOpslag, postvak: appPostvak, tikken: pushTikken });
+// Een push van een soort met een tekst uit lib/pushteksten.js. Geen tekst (onbekend geval): niets, alleen een logregel.
+function pushMelding(userId, soort, geval, gegevens, scherm, opties) {
+  let tekst = null;
+  try { tekst = pushTekst(soort, geval, gegevens); } catch (err) { console.error(`⚠️ Pushtekst ${soort}/${geval}:`, err?.message || err); }
+  if (!tekst) { console.error(`⚠️ Geen pushtekst voor ${soort}/${geval}`); return; }
+  stuurPush(userId, soort, tekst, scherm, opties);
+}
+// Een groot moment voor het hele genootschap (soort moment): elk lid met een toestel, behalve ballingen, buitenstaanders
+// (wie niet in members.json staat) en wie het moment zelf veroorzaakte (`behalve`).
+function stuurMoment(geval, gegevens, scherm, { behalve = [] } = {}) {
+  try {
+    const members = loadMembers();
+    for (const id of appPush.metAbonnement()) {
+      if (!members[id] || behalve.includes(id) || isVerbannen(id)) continue;
+      pushMelding(id, 'moment', geval, gegevens, scherm);
+    }
+  } catch (err) { console.error(`⚠️ Moment-push (${geval}) mislukt:`, err?.message || err); }
+}
+koppelPersoonlijk({ stuur: stuurPush, opslag: kanaalOpslag, postvak: appPostvak, tikken: pushTikken, gedempt: appPush.gedempt });
 const { ARCHIEF_BESTAND, laadArchief, voegToeAanArchief, zoekArchief, entriesTussen, willekeurigCitaat, herschrijfArchief, archiefOmvang } = require('./lib/archief.js');
 // Een anoniem gelegde vloek blijft anoniem, ook in het archief en de kroniek.
 const { vloekGelegdTekst, anonimiseerVloekRegel, anonimiseerKroniek } = require('./lib/anoniem.js');
@@ -1754,7 +1783,7 @@ function zorgVoorZakgeld(week = getMondayOfWeek()) {
 // alleen een nieuwkomer het, dan blijft het stil — "ieder lid kreeg zakgeld" zou dan niet kloppen.
 async function deelZakgeldUit(client) {
   const ids = zorgVoorZakgeld();
-  for (const id of ids) stuurPush(id, 'winst', `U ontving uw zakgeld: ${ZAKGELD} punten`, 'heiligdom');
+  for (const id of ids) pushMelding(id, 'winst', 'zakgeld', { punten: ZAKGELD }, 'heiligdom');
   const kampeerders = Object.keys(loadMembers()).filter(id => isAfwezig(id)).length;
   if (ids.length && ids.length + kampeerders === Object.keys(loadMembers()).length) {
     await postToChannel(client, process.env.SLACK_CHANNEL_ID,
@@ -2683,6 +2712,8 @@ async function pasRoemAan(client, userId, delta) {
       `> *${bijnaam}* heeft de rang van *${nieuweRang.naam}* bereikt.\n` +
       `> Dit is verdiend. Dit is permanent. De Hoge Frituurraad buigt het hoofd.${nieuwVoorrecht}\n\n` +
       `— De Almachtige Kroket God :illuminati-kroket:`;
+    // Push (F3, soort titel/rang): niet als hij het net zelf deed, niet bovenop een push van dezelfde gebeurtenis.
+    pushMelding(userId, 'titel', 'rang', { rang: nieuweRang.naam }, 'kanaal', { nietNaTik: true, nietNaThema: true });
     try {
       await postToChannel(client, process.env.SLACK_CHANNEL_ID, tekst);
     } catch (err) {
@@ -4411,6 +4442,9 @@ async function rkPostOnthulling(client) {
     await postToChannel(client, KANAAL(), r.onthullingTekst);
     const terug = rkStaat();
     if (terug.ronde?.maandag === r.maandag) rkBewaar({ ...terug, ronde: { ...terug.ronde, onthullingGepost: true } });
+    // Push (F3, soort moment) pas als de onthulling echt staat, en ZONDER naam of afloop: "De onthulling is daar. Kom
+    // kijken." Wie in de tekst genoemd wordt, krijgt geen tweede, neutrale push (demping, ook in deze volgorde).
+    stuurMoment('onthulling', {}, 'kanaal');
     return true;
   } catch (err) {
     console.error('⚠️ Rotte Kroket: onthulling niet gepost, de volgende tik probeert het opnieuw:', err.data?.error || err.message);
@@ -6674,10 +6708,11 @@ function buildIntakeModal(triggerId) {
 // kanaal. Rechtstreeks client.chat.postEphemeral via de limiter, zoals rkFluister: niet via postEphemeral(), want
 // schoonOutput vervangt voornamen en haalt tokens weg. Geen LLM, geen logGebeurtenis (archief, kroniek, /api/stats),
 // geen auditlog: alleen metadata in fluisteringen.json, voor het dashboard van de eigenaar.
-// De kopie in het postvak van wie de app heeft, maakt de spiegel (lib/spiegel.js; in stand app de eigen client); op
-// die kopie stuurt koppelPersoonlijk (lib/apppush.js) de push: 'persoonlijk', met de neutrale tekst, naar het
-// postvak. Een eigen stuurPush erbij zou een tweede melding geven (twee van de drie per dag) met dezelfde neutrale
-// tekst, want 'persoonlijk' negeert de tekst. Een eigen pushsoort (F3) komt op de plek die hieronder "Push" heet.
+// De kopie in het postvak van wie de app heeft, maakt de spiegel (lib/spiegel.js; in stand app de eigen client).
+// De push (F3) is van de eigen soort 'fluister', naar het postvak, met een vaste neutrale zin zonder afzender en zonder
+// inhoud (lib/pushteksten.js; lib/apppush.js laat voor deze soort niets anders door). Die push dempt de neutrale
+// 'persoonlijk'-push die koppelPersoonlijk anders op de postvakkopie zou sturen: die kopie ontstaat al tijdens het
+// bezorgen, wacht vijf seconden en ziet dan de fluisterpush (lib/apppush.js, demping). Eén fluistering, één push.
 
 async function voerFluisterUit({ command, respond, client, kanaal }) {
   const zeg = (text) => respond({ text, response_type: 'ephemeral' });
@@ -6711,7 +6746,8 @@ async function voerFluisterUit({ command, respond, client, kanaal }) {
   }
   const nu = Date.now();
   saveFluisteringen({ items: fluister.bewaar(loadFluisteringen().items, fluister.nieuw({ van, aan: p.aan, anoniem: p.anoniem, tekst: p.tekst, nu }), nu) });
-  // Push: volgt vanzelf op de postvakkopie (zie boven). F3: een eigen pushsoort hier, en dan de postvakpush overslaan.
+  // Push: de eigen soort, neutraal (zie boven). Nooit naar de afzender (die kan de ontvanger niet zijn).
+  pushMelding(p.aan, 'fluister', 'gewoon', {}, 'postvak');
   await zeg(fluister.bevestiging({ naam: naamVan(p.aan), anoniem: p.anoniem, heeftApp: appSessies.heeftApp(p.aan) }));
 }
 
@@ -7967,6 +8003,8 @@ async function voerKroketCommandoUit({ command, respond, client }) {
         const scoresNa = loadScores();
         const standBlok = `\n\n⚖️ *STANDEN*\n> ${koningNaam}: *${scoresNa[koningId] ?? 0}*\n> ${uitdagerNaam}: *${scoresNa[command.user_id] ?? 0}*`;
         const troonNaspel = maakNaspel([command.user_id, koningId], command.user_id);
+        // Push (F3, soort troon) alleen naar de gevallen koning; een koning die standhoudt krijgt niets.
+        if (uitdagerWint) pushMelding(koningId, 'troon', 'gestoten', { nieuwe: uitdagerNaam, verloren: verplaatst }, 'kanaal');
         await postToChannel(client, command.channel_id,
           `${kop}\n\n> ${verhaal}${standBlok}\n\n— De Hoge Frituurraad${naspelMenties(troonNaspel)}`);
         return;
@@ -12307,6 +12345,8 @@ async function postGoudenKroket(client, channelId = process.env.SLACK_CHANNEL_ID
   // liggen en las de minuut-cron er tot de volgende maandag elke minuut de reacties van.
   saveGoudenKroket({ ts: msg.ts, kanaal: channelId, geplaatst: true, gepakt: false, geplaatstOp: Date.now() });
   console.log('🥇 Gouden Kroket geplaatst');
+  // Push (F3, soort moment), alleen voor een kroket in het eigen kanaal (niet bij een proef van de beheerder elders).
+  if (channelId === process.env.SLACK_CHANNEL_ID) stuurMoment('gouden_kroket', {}, 'kanaal');
 }
 
 // Kroon een volgeling tot grijper van de Gouden Kroket (+3). Geeft true terug als de
@@ -13350,6 +13390,8 @@ async function beslechtBamischijfOverwinning(client, channelId, raid, genadeslag
     `Je bent VERSLAGEN door de Kroket Illuminati; ${genadeslagNaam} deelde de genadeslag uit. ` +
     `Spreek je laatste woorden: dramatisch, in karakter, en geef NIET toe dat de kroket beter is. ` +
     `Maximaal 3 zinnen. Geen inleidingszin.`, 200, raid);
+  // Push (F3, soort moment) voor het genootschap, behalve wie de genadeslag gaf (die zag het vallen).
+  stuurMoment('weekvijand_verslagen', { naam: vijandNaam }, 'kanaal', { behalve: [genadeslagId] });
   await postToChannel(client, channelId, tekst);
   for (const post of uitgesteldeZegens) await post();
   // Zegezaal: een verslagen vijand komt NOOIT meer terug. Dit is wat de pool laat slinken en
@@ -13719,6 +13761,10 @@ async function voerDuel(client, userId, doelId, channelId, wapenId = null) {
     const wie = sterren.tekens.map((t) => `${members[t.id]?.bijnaam || 'Een lid'} (${t.teken}, ${t.teken === 'gunstig' ? '+10%' : '−10%'})`).join(', ');
     naspelRegel(naspel, `🔭 De sterren wogen mee: ${wie}.`);
   }
+  // Push (F3, soort aanval) naar wie werd uitgedaagd, met de afloop en de punten; vóór het vonnis (dat hem kan noemen:
+  // demping). Nooit naar de uitdager.
+  if (doelId === verliesId) pushMelding(doelId, 'aanval', talisman ? 'duel_talisman' : 'duel_verloren', { uitdager: uitdager.bijnaam, inzet }, 'kanaal');
+  else pushMelding(doelId, 'aanval', 'duel_gewonnen', { uitdager: uitdager.bijnaam, inzet }, 'kanaal');
   const hoofd = await postToChannel(client, channelId,
     duelTekst + premieBlok + vergeefBlok + standBlok
     + wekroep(nieuwWeerwoord ? verliesId : null, claimVoor) + naspelMenties(naspel));
@@ -13831,6 +13877,8 @@ async function voerRoof(client, userId, doelId, channelId) {
     const standBlok = `\n\n💰 *DE BUIT*\n\n> ${dader.bijnaam}: *${standNa[userId] ?? 0} kroketpunten* (+${buit})\n> ${doelLid.bijnaam}: *${standNa[doelId] ?? 0} kroketpunten* (−${buit})` +
       (zakgeldVeilig ? `\n> _Het zakgeld van ${doelLid.bijnaam} (${zakgeldVeilig}) bleef buiten schot — dat is tot en met woensdag onaantastbaar._` : '');
     const weerRoof = `\n\n⏳ _${doelLid.bijnaam} houdt 24 uur een weerwoord tegen ${dader.bijnaam}: één duel buiten de daglimiet, met 60% in zijn voordeel._`;
+    // Push (F3, soort aanval) naar het slachtoffer, vóór het kanaalbericht (dat hem noemt: demping). Nooit naar de dader.
+    pushMelding(doelId, 'aanval', 'roof_gelukt', { dader: dader.bijnaam, buit }, 'kanaal');
     await postToChannel(client, channelId, tekst + standBlok + weerRoof + wekroep(doelId));
     return { ok: true, tekst: `🥷 _De roof is geslaagd: ${buit} kroketpunten buitgemaakt._` };
   }
@@ -13850,6 +13898,7 @@ async function voerRoof(client, userId, doelId, channelId) {
   );
   const standNa = loadScores();
   const standBlok = `\n\n⚖️ *HET SMARTENGELD*\n\n> ${doelLid.bijnaam}: *${standNa[doelId] ?? 0} kroketpunten* (+${boete})\n> ${dader.bijnaam}: *${standNa[userId] ?? 0} kroketpunten* (−${boete})`;
+  pushMelding(doelId, 'aanval', 'roof_mislukt', { dader: dader.bijnaam, boete }, 'kanaal');
   await postToChannel(client, channelId, tekst + standBlok);
   return { ok: false, tekst: `🚨 _De roof mislukte${beschermd ? ' (het doelwit was gezegend)' : ''} — u betaalt ${boete} kroketpunten smartengeld._` };
 }
@@ -14816,6 +14865,9 @@ async function voerEer(client, geverId, ontvangerIds, reden, channelId, opties =
   // verbondstrouw) gaat dan als los bericht — postNaspel ondersteunt dat expliciet, en punten die
   // geboekt zijn moeten navolgbaar blijven, ook zonder hoofdbericht om onder te hangen.
   const aankondiging = tekst + eerRegel + naspelMenties(naspel);
+  // Push (F3, soort eer) vóór het kanaalbericht: wie eerde (dat staat ook in het kanaal), de reden ingekort en de punten.
+  // Nooit naar de gever. De noeming in het kanaalbericht geeft dan geen tweede, neutrale push (demping).
+  for (const id of eerMenties) pushMelding(id, 'eer', 'gewoon', { van: geefNaam, reden: schoneReden, punten: eerPunten[id] }, 'kanaal');
   if (opties.stil) {
     await postNaspel(client, channelId, null, naspel);
   } else {
@@ -15482,7 +15534,7 @@ planCron('2 9 * * 1', async () => {
     pasScoreAan(uitslag.winnaar, uitslag.pot);
     const bijnaam = loadMembers()[uitslag.winnaar]?.bijnaam || 'een volgeling';
     logGebeurtenis('loterij', uitslag.winnaar, `${bijnaam} won de Frituurloterij: ${uitslag.pot} punten`);
-    stuurPush(uitslag.winnaar, 'winst', `U won de Frituurloterij: ${uitslag.pot} punten`, 'kanaal');
+    pushMelding(uitslag.winnaar, 'winst', 'loterij', { pot: uitslag.pot }, 'kanaal');
     await postToChannel(app.client, KANAAL(),
       `🎟️ *TREKKING VAN DE FRITUURLOTERIJ* 🎟️\n\n` +
       `> De Kroket God steekt zijn hand in de frituurmand: ${uitslag.loten} loten van ${uitslag.deelnemers} volgelingen.\n` +
@@ -15852,7 +15904,7 @@ const UITVOERDERS = {
       bewaarRegie(uit.staat);
       writeJSON('loterij.json', { ...loterij, bonus: (loterij.bonus || 0) + n });
     }
-    return { punten: n, tekst: n > 0 ? `🎟️ De Kroket God gooit ${n} punt${n === 1 ? '' : 'en'} in de pot van de Frituurloterij: die staat nu op *${loterijStand(loadLoterij(), null, dagSleutel()).pot}*. Vrijdag om 16:00 wordt er getrokken.` : null };
+    return { punten: n, tekst: n > 0 ? `🎟️ De Kroket God gooit ${n} punt${n === 1 ? '' : 'en'} in de pot van de Frituurloterij: die staat nu op *${loterijStand(loadLoterij(), null, dagSleutel()).pot}*. Maandag om 09:02 wordt er getrokken.` : null };
   },
   // Een praatje dat geen tekst oplevert (LLM-keten plat) post niets maar wordt wel geboekt: anders probeert elke tik opnieuw.
   casinoroddel: async () => praatjeTekst(async () => casinoRoddel() || haalUitVoorraad('feitje')?.tekst || await maakKroketFeitje()),
@@ -16482,7 +16534,7 @@ async function voerRitueelUit(client, { userId, ritueel, rest, channelId, respon
 if (process.env.KROKET_ROOKTEST) module.exports = { maakBeeldBytes, herstelKaartbeelden, startStilleMissie, dagSleutel, stadKeuzes, voegToeAanArchief, regieKlok, voerOffer, voerBamischijfAanval, bouwDashboardData, voerDashboardActie, saveInstellingen, casinoOpen, regieTik, bouwRegieStand, voerIngreepUit, UITVOERDERS, regieStaat, bewaarRegie, stemZaak, sluitZaak, mogAutonoomPosten, werkdagenStil, casinoToegangReden, casinoMax, casinoPlafond, boekCasinoUitslag, sluitGeleKaartPoll, startGeleKaartPoll, voerDuel, voerEer, winkelPrijs, prijsRedenen, prijsToelichting, CRON_LABELS, geplandeCronMeta, BINGO_POOL, bouwDossierBlok, voerRitueelUit, raadpleegStaat, bewaarRaadpleeg, bouwAppHomeBlocks, bouwNaslagVenster, kapHomeBlocks, stemTribunaal, vollooiMissie, telActie, getMondayOfWeek, kiesOpdrachten, opdrachtHaalbaar, opdrachtTekst, opdrachtPool, alleOpdrachten, kenAlliantiePuntenBonus, draagBijAanSeizoen, bedelUitkomst, legDagstandVast, OPPERKROKET_ID, bouwAppHome2Blocks, publiceerHome, homeKrijgt2, homeKaart, homeBeelden, zorgVoorKaartbeelden, voerTrekkingUit, rotteKroketTik, rkStaat, rkBewaar, rkSaboteer, rotteKroketDashboard, rotteKroketAfblazen, memeVanDeDag, memeStaat, memeBewaar, memeDashboard, laadNederlandseFeestdagen, isFeestdagOp,
   emojiLijst, vergeetEmojiLijst: () => { _werkruimteEmoji = null; _emojiOnderweg = null; }, emojiGieterijDashboard, slimmeEmoji, emojiHaken: _emojiHaken, gietEmoji, spotEmoji, spotHaken: _spotHaken,
   app, kanaalOpslag, appRegister, kanaalActies, stand: STAND.stand, backfillArchiefUitSlack, backfillActiviteitUitSlack, magApp, appPush,
-  appStand, alleCommandos, geheimeCommandos }; // vergeet: een nieuwe schakel.emoji geldt meteen
+  appStand, alleCommandos, geheimeCommandos, openstaandVoor, seintjeItemsVoor, pushRonde, stuurMoment }; // vergeet: een nieuwe schakel.emoji geldt meteen
 
 // Wat het dashboard over het casino laat zien (bouwDashboardData) en kan (/api/casino).
 function casinoDashboardData(naam) {
@@ -16705,7 +16757,7 @@ async function voerOffer(client, userId, inzet, channelId) {
   logGebeurtenis('offer', userId, `${bijnaam} offerde ${inzet} aan het Vetbad → ${delta >= 0 ? '+' : ''}${delta}`);
   const naspel = maakNaspel([userId], userId);
   if (uitkomst === 'vetpot') {
-    stuurPush(userId, 'winst', `U won de Vetpot: ${delta} punten`, 'kanaal');
+    pushMelding(userId, 'winst', 'vetpot', { punten: delta }, 'kanaal');
     await telActie(client, userId, 'jackpot', 1, naspel);
   }
   const nieuweStand = loadScores()[userId] || 0;
@@ -17761,6 +17813,9 @@ async function kenTitelToe(client, key, nieuweHouderId, reden, channelId = proce
 
   data[key] = { houderId: nieuweHouderId, sinds: Date.now(), verdedigingen: 0, voorganger: vorige };
   saveTitels(data);
+  // Push (F3, soort titel) vóór de roem: een rang die uit deze +2 volgt, geeft dan geen tweede push (nietNaThema).
+  // Niet als de drager het net zelf deed (hij ziet het al), en niet bovenop een push van dezelfde gebeurtenis (duel).
+  pushMelding(nieuweHouderId, 'titel', 'titel', { titel: def.naam }, 'kanaal', { nietNaTik: true, nietNaThema: true });
   // Een titel is eeuwige prestige, dus roem (niet weekpunten): +2 bij het veroveren.
   await pasRoemAan(client, nieuweHouderId, 2);
   const vorigeNaam = vorige ? (members[vorige]?.bijnaam || 'een vergeten volgeling') : null;
@@ -18570,6 +18625,58 @@ planCron(`*/${STATUS_MELD_MINUTEN} * * * *`, async () => {
   }
 }, { timezone: 'Europe/Amsterdam' });
 
+// ── Seintjes en ingehaald (De Tempel 3, F3) ──────────────────────────────────────
+// Elke vijf minuten, alleen voor leden met een pushabonnement (en niet verbannen):
+//   - seintjes (lib/seintjes.js): wat binnen het uur afloopt en waar het lid nog iets aan kan doen, uit "Wat openstaat"
+//     (F4). seintjes.json: per lid de sleutels die al gemeld zijn, tot hun moment voorbij is.
+//   - ingehaald (lib/ingehaald.js): wie werd sinds de vorige ronde voorbijgegaan op de weekranglijst (soort ingehaald,
+//     standaard uit). ingehaald.json: de stand van de vorige ronde; de eerste ronde bewaart alleen. Wie in die vijf
+//     minuten al een eigen push kreeg (een roof, een duel: vaak precies de reden van het inhalen), krijgt er geen
+//     tweede bij: één gebeurtenis, één push.
+const PUSH_RONDE_MS = 5 * 60_000;
+// Wat openstaat, met kanHandelen bij een deadline met knoppen: een deadline met één knop heeft al een actie, een met
+// meer (de veiling: +1 of +3; een claim: vergeven, vergelden, laten liggen) niet, maar ook daar kan het lid iets doen.
+function seintjeItemsVoor(userId, nu) {
+  const speelt = !!loadMembers()[userId] && !isVerbannen(userId);
+  const d = speelt ? uwBeurtDelen(userId, nu) : { info: [], acties: [], status: {}, deadlines: [] };
+  const metKnoppen = new Set(d.deadlines.filter((x) => (x.knoppen || []).length).map((x) => x.sleutel));
+  return openstaandVoor(userId, nu, { speelt, d })
+    .map((x) => (!x.actie && metKnoppen.has(x.sleutel) ? { ...x, kanHandelen: true } : x));
+}
+registreerFeature({ naam: 'pushseintjes', state: ['seintjes.json', 'ingehaald.json'] });
+async function pushRonde(nu = Date.now()) {
+  const members = loadMembers();
+  const leden = appPush.metAbonnement().filter((id) => members[id] && !isVerbannen(id));
+  const r = await seintjesRonde({
+    leden,
+    openstaandVan: (id) => seintjeItemsVoor(id, nu),
+    // Staat de soort uit, dan niet eens proberen: zo dempt een seintje dat niet komt ook geen persoonlijke push.
+    stuur: (id, tekst) => (appPush.voorkeuren(id).seintje ? appPush.stuur(id, 'seintje', tekst, 'heiligdom') : 'uit'),
+    staat: readJSON('seintjes.json', {}),
+    nu,
+  });
+  writeJSON('seintjes.json', r.staat);
+
+  const vorige = readJSON('ingehaald.json', null);
+  const stand = loadScores();
+  writeJSON('ingehaald.json', { ts: nu, stand });
+  const verstuurd = [];
+  if (vorige?.stand) {
+    const ids = Object.keys(members);
+    const naam = (id) => members[id]?.bijnaam || 'een volgeling';
+    for (const x of ingehaald({ ids, vorig: vorige.stand, nu: stand })) {
+      if (!leden.includes(x.userId) || !appPush.voorkeuren(x.userId).ingehaald || appPush.gedempt(x.userId, nu, PUSH_RONDE_MS)) continue;
+      const gegevens = { wie: naam(x.door[0]), plaats: x.plaats, meer: x.door.length - 1 };
+      pushMelding(x.userId, 'ingehaald', x.door.length === 1 ? 'gewoon' : 'meer', gegevens, 'heiligdom');
+      verstuurd.push(x.userId);
+    }
+  }
+  return { seintjes: r.verstuurd, ingehaald: verstuurd };
+}
+planCron('*/5 * * * *', async () => {
+  try { await pushRonde(); } catch (err) { console.error('⚠️ Seintjes/ingehaald mislukt:', err?.message || err); }
+}, { timezone: 'Europe/Amsterdam' });
+
 // De recent gemelde wijzigingen van één lid, voor de App Home. Dit is het vangnet onder de
 // ephemerals: die verdwijnen bij een client-herlaad, deze lijst niet.
 function recenteStatusmeldingen(userId, maxLeeftijdUren = 48) {
@@ -19019,6 +19126,9 @@ async function startGeleKaartPoll(client, doelwitId, aanklagerId, reden, channel
   // GEEN naam van de aanklager erin. `actorId` blijft wel staan: dat is een structureel veld dat
   // nergens wordt weergegeven, en het maakt misbruik (iemand die blijft voordragen) naspeurbaar.
   const duurMin = Math.round((sluitTs - poll.gestart) / 60_000);
+  // Push (F3, soort aanval) naar wie werd voorgedragen: alleen de duur, NOOIT wie voordroeg (lib/pushteksten.js leest
+  // hier niets anders dan de minuten). Nooit naar de aanklager (die kan het doelwit niet zijn, zie boven).
+  pushMelding(doelwitId, 'aanval', 'gele_kaart', { minuten: duurMin }, 'kanaal');
   logGebeurtenis('gelekaart', doelwitId,
     `${lid.bijnaam} werd ${doorGod ? 'door de Kroket God' : 'anoniem'} voorgedragen voor een gele kaart${reden ? `: ${doorGod ? ontsnapMrkdwn(poll.reden) : reden}` : ''} — stemming ${duurMin} min`, null, aanklagerId);
   return { ok: true, tekst: `_Uw voordracht tegen ${lid.bijnaam} staat in het kanaal. De Raad stemt ${duurMin} minuten._` };
@@ -19615,6 +19725,8 @@ async function startTribunaal(client, doelwitId, aanklagerId = null) {
       : `> *Eén teken van leven blaast dit af* — één bericht of één daad in de frituur is genoeg.\n`) +
     `> Bent u simpelweg weg? Meld het met \`/kroketgod afwezig 14\`.\n\n— De Hoge Frituurraad`
   );
+  // Push (F3, soort aanval) naar de beschuldigde, vóór de oproep (die hem noemt: demping). Nooit wie het aandroeg.
+  pushMelding(doelwitId, 'aanval', 'tribunaal', { uren: TRIBUNAAL_GENADE_UREN }, 'kanaal');
   await postToChannel(client, t.kanaal, `<@${doelwitId}>\n\n${tekst}`);
   return { ok: true, tekst: `_Het tribunaal tegen ${naam} is in gang gezet. De stemming opent over ${TRIBUNAAL_GENADE_UREN} uur._` };
 }
@@ -20707,8 +20819,9 @@ function uwBeurtDelen(userId, nu = Date.now()) {
     const kort = `*${veilingNu.artefact?.naam || 'artefact'}* — ` +
       (hoogste ? `hoogste bod *${hoogste.bod}* door ${naam(hoogste.userId)}${hoogste.userId === userId ? ' (u!)' : ''}` : 'nog geen biedingen');
     items.push({ tekst: `🔨 *Grote Veiling:* ${kort}`,
-      // Geen sluitTs (een oude veiling): de hamer van de cron, vrijdag 14:45.
-      sleutel: `veiling:${veilingNu.weekStart}`, soort: 'deadline', titel: 'Grote Veiling', kort, tot: veilingNu.sluitTs || volgendMoment(OPEN_MOMENT.veiling, nu),
+      // Geen sluitTs (een oude veiling): de hamer van de cron, vrijdag 14:45 van haar eigen week. Is die al voorbij (de
+      // cron loopt nog), dan geen datum: niet die van volgende week.
+      sleutel: `veiling:${veilingNu.weekStart}`, soort: 'deadline', titel: 'Grote Veiling', kort, tot: veilingNu.sluitTs || volgendMomentInWeek(OPEN_MOMENT.veiling, nu, veilingNu.weekStart),
       knoppen: [knop('💰 Bied +1', 'veiling_bied_1', { style: 'primary' }), knop('💎 Bied +3', 'veiling_bied_3')] });
   }
   const uitdaging = s.effecten.find((e) => e.soort === 'uitdaging' && e.tot > nu && !e.data?.gebruikt && e.data?.koploper === userId);
@@ -20788,6 +20901,38 @@ function weekvijandBlokken(userId, verbannen) {
 // omgezet door lib/appstand.js. Geen eigen spellogica: elk veld komt uit een bestaande functie of uit dezelfde
 // regel als in de Home. Geheime rollen (de Verborgen Hand, de verrader) staan er nooit in, ook niet voor het lid zelf:
 // hun kaarten komen alleen uit de eigen Home. Een veld dat nergens uit volgt, blijft weg.
+// Wat openstaat (Tempel 3, F4): de ruwe feiten voor lib/appopenstaand.js. Alleen wat dit lid zelf aangaat en openbaar
+// is: nooit de Verborgen Hand, de verrader of zijn sabotage, de vloek of een verrassing (zie de kop van die module).
+// Een actie alleen als de Home de knop nu echt toont (de app stuurt hem als Home-actie). Los van appStand voor de
+// seintjes (F3): die vragen dit elke vijf minuten, zonder de rest van de stand (en zonder opdrachtOverzicht, dat een
+// vervanging kan vastleggen). appStand geeft zijn al berekende speelt, d en w mee.
+function openstaandVoor(userId, nu = Date.now(), vooraf = {}) {
+  const verbannen = isVerbannen(userId);
+  // Zoals de Home: een verbannen lid en een niet-lid hebben geen beurt.
+  const speelt = vooraf.speelt ?? (!!loadMembers()[userId] && !verbannen);
+  const d = vooraf.d ?? (speelt ? uwBeurtDelen(userId, nu) : { info: [], acties: [], status: {}, deadlines: [] });
+  const w = vooraf.w !== undefined ? vooraf.w : weekvijandDelen(userId, verbannen);
+  const knop = (k) => ({ action_id: k.action_id, tekst: k.text?.text ?? '', ...(k.value !== undefined && { value: k.value }) });
+  const raid = readJSON('bamischijf.json', {});
+  const vandaagKey = new Intl.DateTimeFormat('nl-NL', { timeZone: 'Europe/Amsterdam' }).format(new Date(nu));
+  const aanvallenOver = Math.max(0, aanvalsLimiet(raid, vandaagKey) - aanvallenGedaan(raid.strijders?.[userId], vandaagKey));
+  const vandaagDag = dagSleutel(new Date(nu));
+  const rk = rkStaat();
+  const gok = loadGokpauze()[userId];
+  const lot = loterijStand(loadLoterij(), userId, vandaagDag);
+  return bouwOpenstaand({
+    speelt,
+    deadlines: d.deadlines.map((x) => ({ sleutel: x.sleutel, soort: x.soort, titel: x.titel, kort: x.kort, tekst: x.tekst, tot: x.tot, knoppen: x.knoppen.map(knop) })),
+    vijand: speelt && w ? { naam: raid.vijand?.naam || 'De Bamischijf der Duisternis', hp: Math.max(0, raid.hp), maxHp: raid.maxHp, aanvallenOver,
+      deadlineTs: raid.deadlineTs, laatsteBeurt: raid.laatsteBeurt, aanvalKnop: w.knoppen.some((k) => k.action_id === 'bamischijf_aanval') } : null,
+    loterij: speelt ? { mijnLoten: lot.mijnLoten, pot: lot.pot,
+      kanKopen: !lot.vandaagGekocht && !opGokpauze(userId) && (loadScores()[userId] || 0) >= LOT_PRIJS && d.acties.some((k) => k.action_id === 'open_casino') } : null,
+    zakgeld: speelt && !isAfwezig(userId) ? { bedrag: ZAKGELD } : null,
+    stembord: speelt && rkLoopt(rk) && rk.ronde.stembord ? { maandag: rk.ronde.maandag, gestemd: !!rk.ronde.stemmen?.[userId] } : null,
+    gokpauze: speelt && gok?.gemeld && opRustdag(gok, vandaagDag) ? { tot: rustEinde(gok) } : null,
+  }, nu);
+}
+
 function appStand(userId) {
   const nu = Date.now();
   const members = loadMembers();
@@ -20819,23 +20964,7 @@ function appStand(userId) {
   const vandaagDag = dagSleutel(new Date(nu));
   const gisteren = amsDelen(nu).weekdag === 1 ? null : readJSON('puntenhistorie.json', {}).dagen?.[plusDagen(vandaagDag, -1)] || null;
 
-  // Wat openstaat (Tempel 3, F4): de ruwe feiten voor lib/appopenstaand.js. Alleen wat dit lid zelf aangaat en openbaar
-  // is: nooit de Verborgen Hand, de verrader of zijn sabotage, de vloek of een verrassing (zie de kop van die module).
-  // Een actie alleen als de Home de knop nu echt toont (de app stuurt hem als Home-actie).
-  const rk = rkStaat();
-  const gok = loadGokpauze()[userId];
-  const lot = loterijStand(loadLoterij(), userId, vandaagDag);
-  const openstaand = bouwOpenstaand({
-    speelt,
-    deadlines: d.deadlines.map((x) => ({ sleutel: x.sleutel, soort: x.soort, titel: x.titel, kort: x.kort, tekst: x.tekst, tot: x.tot, knoppen: x.knoppen.map(knop) })),
-    vijand: speelt && w ? { naam: vijandNaam, hp: Math.max(0, raid.hp), maxHp: raid.maxHp, aanvallenOver, deadlineTs: raid.deadlineTs,
-      laatsteBeurt: raid.laatsteBeurt, aanvalKnop: w.knoppen.some((k) => k.action_id === 'bamischijf_aanval') } : null,
-    loterij: speelt ? { mijnLoten: lot.mijnLoten, pot: lot.pot,
-      kanKopen: !lot.vandaagGekocht && !opGokpauze(userId) && (loadScores()[userId] || 0) >= LOT_PRIJS && d.acties.some((k) => k.action_id === 'open_casino') } : null,
-    zakgeld: speelt && !isAfwezig(userId) ? { bedrag: ZAKGELD } : null,
-    stembord: speelt && rkLoopt(rk) && rk.ronde.stembord ? { maandag: rk.ronde.maandag, gestemd: !!rk.ronde.stemmen?.[userId] } : null,
-    gokpauze: speelt && gok?.gemeld && opRustdag(gok, vandaagDag) ? { tot: rustEinde(gok) } : null,
-  }, nu);
+  const openstaand = openstaandVoor(userId, nu, { speelt, d, w });
 
   // VANDAAG: de regels uit vandaagBlokken, los, zonder de kop (die laat Home 2.0 ook weg) en zonder het citaatteken.
   const vandaag = vandaagBlokken(userId)
@@ -22230,6 +22359,8 @@ async function spawnWeekvijand(urenTotDeadline = null) {
   };
   writeJSON('bamischijf.json', raidState);
   console.log(`👹 Weekvijand: ${vijand.naam} (${maxHp} HP${wrok ? `, wrok ${wrok}` : ''}${terugkeer ? ', GROTE TERUGKEER' : ''}, avatar ${avatarOk ? 'ok' : 'emoji'}).`);
+  // Push (F3, soort moment): een nieuwe weekvijand, voor het hele genootschap.
+  stuurMoment('weekvijand_nieuw', { naam: vijand.naam }, 'kanaal');
 
   // De vijand kondigt zich ZELF aan, onder eigen naam en gezicht. Dat is het hele punt: het is
   // geen decreet van de Kroket God maar een vijand die het kanaal binnenkomt.
@@ -22528,7 +22659,7 @@ async function weekvijandBeurt(client) {
   writeJSON('bamischijf.json', raid);
   if (!feit) return null; // volle HP en niemand gemist, of niemand met punten om te beroven
   logGebeurtenis('bamischijf', beurt.doelwitten[0] || null, feit.replace(/\*/g, '').replace(/\n> /g, ' '));
-  for (const uid of beurt.doelwitten) stuurPush(uid, 'weekvijand', `${vijandNaam} nam wraak op u: −1 kroketpunt naar zijn buit.`, 'kanaal');
+  for (const uid of beurt.doelwitten) pushMelding(uid, 'weekvijand', 'terugslag', { vijand: vijandNaam }, 'kanaal');
   await updateRaidBericht(client, raid);
   const kanaal = raid.kanaal || process.env.SLACK_CHANNEL_ID;
   if (!(await vijandSpreekt(client, kanaal, opdracht, 160, null, `\n\n> ${feit}`))) {

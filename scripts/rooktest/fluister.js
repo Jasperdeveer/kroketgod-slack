@@ -4,7 +4,8 @@
 //   auditlog of de serverlog hem kan zien; fluisteringen.json heeft alleen metadata, nooit tekst.
 // - Aan uzelf, de bot, een buitenstaander, een onbekende naam, zonder tekst of te lang: geweigerd, niets verstuurd.
 // - De daglimiet (3, waarvan 1 anoniem), een leeg saldo, een mislukte bezorging (alles terug), een balling, een DM.
-// - Een lid met de app krijgt een kopie in zijn postvak, en daarop volgt een neutrale push naar het postvak.
+// - Een lid met de app krijgt een kopie in zijn postvak, en één push van de soort fluister (F3), neutraal en zonder
+//   afzender, naar het postvak; de postvakkopie geeft er geen tweede, persoonlijke push bij (demping).
 // - Het dashboard-endpoint geeft 401 zonder token en de anonieme afzender alleen met token.
 // Draaien: `node scripts/rooktest/fluister.js` (vanuit de repo-root).
 'use strict';
@@ -15,12 +16,17 @@ function voorStart({ schrijf }) {
   // UB heeft de app (een gekoppelde user token); UC niet.
   schrijf('appsleutels.json', { leden: { UB: { token: 'xoxp-nep-ub', gekoppeld: Date.now() } } });
   schrijf('instellingen.json', { weekendRust: false, stilModus: false });
+  // De week is al begonnen en het zakgeld uitgedeeld: anders geeft de opstart iedereen een winstpush, en die dempt
+  // een minuut lang de persoonlijke push (dan bewijst "geen tweede push" hieronder niets).
+  const { getMondayOfWeek } = require('../../lib/tijd.js');
+  schrijf('weekreset.json', { week: getMondayOfWeek() });
+  schrijf('zakgeld.json', { week: getMondayOfWeek(), ontvangen: ['UA', 'UB', 'UC', 'UD', 'UE', 'UF'] });
 }
 
 require('./harnas.js')(async (h) => {
   const repo = path.join(__dirname, '..', '..');
-  const appPostvak = require(path.join(repo, 'lib', 'apppostvak.js'));
-  const { koppelPersoonlijk, NEUTRAAL } = require(path.join(repo, 'lib', 'apppush.js'));
+  const { WACHT_MS } = require(path.join(repo, 'lib', 'apppush.js'));
+  const { FLUISTER } = require(path.join(repo, 'lib', 'pushteksten.js'));
   const leesOf = (f, standaard) => { try { return h.lees(f); } catch { return standaard; } };
   const postvak = (id) => leesOf('appberichten.json', {})[id] || [];
   const fluisteringen = () => leesOf('fluisteringen.json', { items: [] }).items || [];
@@ -38,9 +44,13 @@ require('./harnas.js')(async (h) => {
       orig(...a);
     };
   }
-  // Dezelfde koppeling als index.js (postvak → persoonlijke push), met een nep-stuur, om de push te zien.
+  // Elke push van index.js vastleggen; het origineel draait (het legt de demping vast) en stuurt zonder abonnement niets.
   const pushes = [];
-  koppelPersoonlijk({ stuur: (...a) => pushes.push(a), opslag: { op: () => () => {} }, postvak: appPostvak, tikken: { recent: () => false } });
+  const stuurOrigineel = h.index.appPush.stuur;
+  h.index.appPush.stuur = (...a) => { pushes.push(a); return stuurOrigineel(...a); };
+  const pushesVoor = (id) => pushes.filter((p) => p[0] === id);
+  const vooraf = ['UB', 'UC'].filter((id) => h.index.appPush.gedempt(id, Date.now()));
+  h.ok(vooraf.length === 0, `niemand is vooraf gedempt (${vooraf.join(', ') || 'niemand'})`);
 
   h.schrijf('scores.json', { UA: 10, UB: 10, UC: 10, UD: 10, UE: 0, UF: 10 });
   h.schrijf('daglimieten.json', {});
@@ -59,8 +69,13 @@ require('./harnas.js')(async (h) => {
   h.ok(h.antwoorden.at(-1)?.response_type === 'ephemeral', 'de bevestiging is alleen voor de afzender');
   h.ok(!aan('UA').some((e) => /groene kroket|verzoek is ontvangen/.test(e.text)), 'geen "Uw verzoek is ontvangen"-echo met de tekst voor de afzender');
   h.ok(postvak('UB').length === 1 && postvak('UB')[0].text === zin, `een kopie in het postvak van de ontvanger met de app (${postvak('UB').length})`);
-  h.ok(pushes.length === 1 && pushes[0][0] === 'UB' && pushes[0][1] === 'persoonlijk' && pushes[0][2] === NEUTRAAL && pushes[0][3] === 'postvak',
-    `daarop een push: persoonlijk, neutraal ("${NEUTRAAL}"), naar het postvak (${JSON.stringify(pushes)})`);
+  await h.wacht(WACHT_MS + 1000); // de postvakkopie wacht vijf seconden of er een eigen push komt
+  const b = pushesVoor('UB');
+  h.ok(b.length === 1 && b[0][1] === 'fluister' && FLUISTER.includes(b[0][2]) && b[0][3] === 'postvak',
+    `daarop één push: soort fluister, een vaste neutrale zin, naar het postvak (${JSON.stringify(b)})`);
+  h.ok(!b.some((p) => p[1] === 'persoonlijk'), 'geen tweede, persoonlijke push op de postvakkopie');
+  h.ok(!/Alfa|groene/i.test(b[0]?.[2] || ''), 'zonder afzender en zonder inhoud');
+  h.ok(pushesVoor('UA').length === 0, 'de afzender kreeg geen push');
   let f = fluisteringen();
   h.ok(f.length === 1 && f[0].van === 'UA' && f[0].aan === 'UB' && f[0].anoniem === false && f[0].lengte === [...'val de groene kroket @channel aan & snel @Charlie'].length,
     `fluisteringen.json: metadata (${JSON.stringify(f[0])})`);
@@ -79,6 +94,9 @@ require('./harnas.js')(async (h) => {
   h.ok(/kostte u 1 kroketpunt/.test(laatsteAntwoord()) && /naam blijft verborgen/.test(laatsteAntwoord()), 'de bevestiging noemt de kosten');
   h.ok(/alleen in Slack/.test(laatsteAntwoord()), 'en zegt eerlijk dat Charlie zonder app het alleen in Slack ziet');
   h.ok(postvak('UC').length === 0, 'geen postvak voor wie geen app heeft');
+  const c = pushesVoor('UC');
+  h.ok(c.length === 1 && c[0][1] === 'fluister' && FLUISTER.includes(c[0][2]) && !/Alfa|frituur deed/.test(c[0][2]),
+    `de anonieme fluistering: één neutrale fluisterpush, zonder afzender (${JSON.stringify(c)})`);
   f = fluisteringen();
   h.ok(f.length === 2 && f[0].van === 'UA' && f[0].aan === 'UC' && f[0].anoniem === true, 'fluisteringen.json: de anonieme afzender staat er (alleen voor de eigenaar)');
 
