@@ -56,6 +56,13 @@
     zondebok: 'Zondebok',
   };
   const chipNaam = (d) => (d && Object.hasOwn(KORT, d.id) ? KORT[d.id] : String((d && (d.titel || d.id)) || ''));
+  // Daden waarvan de afzender verborgen blijft (index.js): Spelen is de tab die leden aan elkaar laten zien, dus daar geen
+  // uitkomstregel en geen "gedaan" voor deze definities (ook niet als uitgelichte kaart of achter meer). Uitkomst.js bewaart
+  // ze wel op het eigen toestel; alleen Spelen toont ze niet.
+  // klacht: "Een anonieme klacht" (de bot noemt de aanklager niet). gelekaart: een anonieme voordracht (startGeleKaartPoll
+  // noemt de aanklager nergens in het kanaal). tribunaal: de voordracht noemt nooit wie hem aandroeg (startTribunaal).
+  // zondebok: de Kroket God wijst aan "uit eigen goddelijke wil", wie het vroeg blijft geheim.
+  const ANONIEM = new Set(['klacht', 'gelekaart', 'tribunaal', 'zondebok']);
   const MENU_SPEL = 'home_menu_spel'; // 🎮 Spellen (index.js MENU_VENSTERS)
   const OVERIG_ZICHTBAAR = 12;
   const lijst = (l) => (Array.isArray(l) ? l.filter((x) => x != null) : []);
@@ -295,8 +302,11 @@
     if (!stand || typeof stand !== 'object') return '';
     const o = opties || {};
     const uitkomsten = o.uitkomsten && typeof o.uitkomsten === 'object' ? o.uitkomsten : {};
-    const uitkomstVan = (k) => (Object.hasOwn(uitkomsten, k) ? uitkomsten[k] : undefined);
     const acties = o.acties || Acties.ACTIES;
+    // Geen spoor van een anonieme daad (ANONIEM): niet op de chip, niet uitgelicht, en ook niet als Overig-kaart van een
+    // van hun sleutels.
+    const anoniem = new Set([...ANONIEM, ...acties.filter((d) => d && ANONIEM.has(d.id)).flatMap((d) => lijst(d.sleutels))]);
+    const uitkomstVan = (k) => (!anoniem.has(k) && Object.hasOwn(uitkomsten, k) ? uitkomsten[k] : undefined);
     const home = Array.isArray(homeBlokken) ? homeBlokken : [];
     const nu = o.nu == null ? Date.now() : o.nu;
     const meerOpen = new Set(lijst(o.meer).map(String));
@@ -344,7 +354,7 @@
     return html;
   }
 
-  const api = { GROEPEN, chipNaam, uitgelicht, statusVan, overigKaart, getoondDoorVandaag, groepenVan, spelenHtml, naslagHtml, statusHtml };
+  const api = { GROEPEN, ANONIEM, chipNaam, uitgelicht, statusVan, overigKaart, getoondDoorVandaag, groepenVan, spelenHtml, naslagHtml, statusHtml };
   if (typeof document === 'undefined') return api;
 
   // ── In de browser: tekenen bij een nieuwe stand of Home, en de tikken ──
