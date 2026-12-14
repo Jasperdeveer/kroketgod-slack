@@ -1,4 +1,4 @@
-// De bouwstenen voor invoer van De Tempel 2.0 (spec §4): geen keuzelijsten, maar een ledenraster, veegkaarten, een
+// De bouwstenen voor invoer van De Tempel 2.0 (spec §4): geen keuzelijsten, maar een ledenraster, ledenkaarten, een
 // grote plus-min-kiezer, 2 tot 4 grote keuzeknoppen, een lijst om aan te tikken en een tekstvak. Allemaal puur: HTML
 // als string, geen DOM. Alleen koppel() en leesWaarden() raken de DOM, en alleen in de browser (window.Invoer, na
 // opmaak.js). De vensters van de bot gebruiken dezelfde bouwstenen (app/blokken.js, spec §7).
@@ -65,10 +65,10 @@
       + (leden || []).map((l) => ledenKnop(l, g, false)).join('') + '</div>';
   }
 
-  // Veegkaarten met rang en punten, zoals het Duel (mockup C). Het vegen doet scroll-snap in de CSS. Altijd één lid.
+  // Kaarten met rang en punten, als raster van twee, zoals het Duel. Altijd één lid.
   function lidKaarten(leden, { naam, gekozen = [], label } = {}) {
     const g = lijstVan(gekozen);
-    return `<div class="inv inv-kaarten" role="group" aria-label="${esc(label || naam)}" data-naam="${esc(naam)}" data-soort="een">`
+    return `<div class="inv inv-kaarten tl-raster" role="group" aria-label="${esc(label || naam)}" data-naam="${esc(naam)}" data-soort="een">`
       + (leden || []).map((l) => ledenKnop(l, g, true)).join('') + '</div>';
   }
 

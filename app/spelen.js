@@ -1,5 +1,5 @@
 // De Tempel 2.0, Spelen (spec §5): de tab met de spellen. Bovenaan één uitgelichte kaart (op vrijdagmiddag de veiling,
-// anders het casino, anders het eerste gevecht), daaronder veegrijen met kaarten per sectie (Strijd, Geluk, Handel) in de
+// anders het casino, anders het eerste gevecht), daaronder rasters met kaarten per sectie (Strijd, Geluk, Handel) in de
 // volgorde van ACTIES, en de rij Overig: elke functie van de bot zonder eigen scherm (het vangnet dat app en Slack gelijk
 // houdt, acties.js overig()). Elke kaart toont de statusregel van de bot, anders "klaar" of "—".
 // Daartussen "Naslag": de opties van de keuzelijst home_menu_spel als rijen (zoals in rijk.js); een tik opent het venster van de

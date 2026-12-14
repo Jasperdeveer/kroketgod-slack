@@ -1,5 +1,5 @@
 // De Tempel 2.0, Ik (spec §5): uw portret met de roemring naar de volgende rang, drie cijfertegels (punten, positie,
-// roem), uw titels als veegrij (nog niet behaalde gedimd), de rijen "Van u" (de opties van de Home-keuzelijsten
+// roem), uw titels als raster (nog niet behaalde gedimd), de rijen "Van u" (de opties van de Home-keuzelijsten
 // home_menu_status en home_menu_commandos, plus de ACTIES met tab 'ik') en de rij Instellingen, die het bestaande Ik-scherm
 // (meldingen, Face ID, uitloggen, in app.js) erin duwt. De sectie Beheer (ACTIES met tab 'ik' en sectie 'beheer') staat er
 // alleen voor de beheerder; staat er nog niets in, dan een rustige regel. Een Home-optie opent het venster van de bot in
@@ -89,7 +89,7 @@
       + `<small>${t.behaald ? 'behaald' : 'nog niet'}</small></li>`;
     return '<section class="ik-sectie" aria-label="Uw titels">'
       + `<h2 class="tl-kop">Titels <span class="ik-aantal">${aan.length} van ${titels.length}</span></h2>`
-      + `<ul class="ik-titels" tabindex="0" aria-label="Titels, veeg opzij">${[...aan, ...uit].map(kaart).join('')}</ul></section>`;
+      + `<ul class="ik-titels tl-raster" aria-label="Titels">${[...aan, ...uit].map(kaart).join('')}</ul></section>`;
   }
 
   // ikHtml(stand, homeBlokken, { acties }): homeBlokken (Tempel.homeBlokken) levert de rijen uit de Home-keuzelijsten;
@@ -130,8 +130,6 @@
   // ── In de browser: tekenen bij een nieuwe stand of Home, en de tikken ──
   const $ = (id) => document.getElementById(id);
   let vorige = '';
-  let vinger = false; // een vinger op de titels: dan niet onder hem weg tekenen
-  let later = false;
 
   const FOCUS = '[data-ik-open], [data-ik-keuze], [data-doe="instellingen"]';
   function focusKiezer(f) {
@@ -159,18 +157,15 @@
     // Nog geen stand: het grapje dat wacht, of na een mislukte lading de uitleg (grapjes.js, wachtSoort).
     if (window.Grapjes && window.Grapjes.toonWacht(el, window.Grapjes.wachtSoort(T))) return;
     if (!T.stand) return;
-    if (vinger) { later = true; return; }
     const html = ikHtml(T.stand, T.homeBlokken);
     if (html === vorige) return;
     const rol = el.closest('.rol');
     const boven = rol ? rol.scrollTop : 0;
-    const opzij = [...el.querySelectorAll('.ik-titels')].map((c) => c.scrollLeft);
     const f = document.activeElement && el.contains(document.activeElement) && document.activeElement.matches(FOCUS) ? document.activeElement : null;
     const focus = f ? focusKiezer(f) : null;
     el.innerHTML = html;
     vorige = html;
     ringIn(el);
-    el.querySelectorAll('.ik-titels').forEach((c, i) => { if (opzij[i]) c.scrollLeft = opzij[i]; });
     if (rol && rol.scrollTop !== boven) rol.scrollTop = boven;
     if (focus) { const n = el.querySelector(focus); if (n) n.focus({ preventScroll: true }); }
   }
@@ -188,15 +183,6 @@
   document.addEventListener('animationend', (ev) => {
     if (ev.animationName === 'ik-ring-in' && ev.target.classList) ev.target.classList.remove('ik-ring-boog--in');
   });
-  const opRij = (ev) => !!(ev.target && ev.target.closest && ev.target.closest('#ik .ik-titels'));
-  document.addEventListener('touchstart', (ev) => { if (opRij(ev)) vinger = true; }, { passive: true });
-  const los = () => {
-    if (!vinger) return;
-    vinger = false;
-    if (later) { later = false; setTimeout(teken, 350); } // even wachten tot hij uitgegleden is
-  };
-  document.addEventListener('touchend', los, { passive: true });
-  document.addEventListener('touchcancel', los, { passive: true });
 
   const bijNieuws = () => { if (!(window.Tempel && window.Tempel.verversing)) teken(); };
   document.addEventListener('tempel:stand', bijNieuws);
@@ -204,8 +190,6 @@
   document.addEventListener('tempel:ververst', teken);
   document.addEventListener('tempel:uit', () => {
     vorige = '';
-    vinger = false;
-    later = false;
     ringGezien = null;
     if ($('ik')) $('ik').innerHTML = '';
     teken(); // het wachten, voor wie straks weer inlogt

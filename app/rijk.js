@@ -1,7 +1,7 @@
 // De Tempel 2.0, Het Rijk (spec §5): een podium voor de top drie (volgorde 2-1-3, kroon op de eerste), de rest van de
-// ranglijst als rijen, de seizoenskaart, een veegrij Zegezaal / Galerij / Weefsel, de rijen voor de andere Rijk-acties
+// ranglijst als rijen, de seizoenskaart, een raster Zegezaal / Galerij / Weefsel, de rijen voor de andere Rijk-acties
 // (ACTIES met tab 'rijk', alleen als zichtbaar(stand) waar is) en de Naslag: de overige opties van de Home-keuzelijsten
-// home_menu_rijk en home_menu_recht. Een naslag-optie of veegkaart opent het venster van de bot in één tik
+// home_menu_rijk en home_menu_recht. Een naslag-optie of kaart opent het venster van de bot in één tik
 // (Actiescherm.stuurHomeKeuze); een Rijk-actie met definitie opent het actiescherm.
 // Het pure deel (podium, rijkHtml) draait ook in Node (lib/apprijk.test.js).
 // Beveiliging: alle tekst en elk attribuut door esc(); geen style= in de HTML.
@@ -20,7 +20,7 @@
   const getal = (n) => (Number.isFinite(Number(n)) ? Number(n) : 0);
   const initialen = (naam) => String(naam == null ? '' : naam).trim().split(/\s+/).map((w) => Array.from(w)[0] || '').join('').slice(0, 2).toUpperCase() || '?';
 
-  // De veegrij: de opties van home_menu_rijk die een eigen kaart krijgen, met beeld en tint.
+  // Het raster: de opties van home_menu_rijk die een eigen kaart krijgen, met beeld en tint.
   const VEEG = [['zegezaal', '🏛️', 'handel'], ['galerij', '🖼️', 'rijk'], ['weefsel', '🕸️', 'strijd']];
   const MENU_RIJK = 'home_menu_rijk';
   const MENU_RECHT = 'home_menu_recht';
