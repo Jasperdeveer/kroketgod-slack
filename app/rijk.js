@@ -119,7 +119,7 @@
           + `<span class="sp-icoon" aria-hidden="true">${esc(k.beeld)}</span><span class="sp-titel">${esc(k.titel)}</span></button></li>`).join('')}</ul></section>`;
     }
 
-    const defs = acties.filter((d) => d && d.tab === 'rijk' && (typeof d.zichtbaar !== 'function' || zichtbaar(d, stand)));
+    const defs = acties.filter((d) => d && d.tab === 'rijk' && d.sectie !== 'naslag' && (typeof d.zichtbaar !== 'function' || zichtbaar(d, stand)));
     if (defs.length) {
       html += '<section class="rj-sectie" aria-label="Acties van het rijk"><h2 class="tl-kop">Uit naam van het rijk</h2>'
         + `<ul class="rj-acties kaart">${defs.map((d) => rijHtml(`data-rj-open="${esc(d.id)}"`, d.icoon || '🏛️', d.titel || d.id)).join('')}</ul></section>`;

@@ -106,7 +106,7 @@
         eigen.push(rijHtml(`data-ik-menu="${esc(menu)}" data-ik-keuze="${esc(o.value)}"`, teken || standaard, rest || o.tekst));
       }
     }
-    const defs = acties.filter((d) => d && d.tab === 'ik' && d.sectie !== 'beheer' && zichtbaar(d, stand));
+    const defs = acties.filter((d) => d && d.tab === 'ik' && d.sectie !== 'beheer' && d.sectie !== 'naslag' && zichtbaar(d, stand));
     for (const d of defs) eigen.push(rijHtml(`data-ik-open="${esc(d.id)}"`, d.icoon || '🔧', d.titel || d.id));
     eigen.push(rijHtml('data-doe="instellingen"', '⚙️', 'Instellingen', 'meldingen · Face ID · uitloggen'));
     html += `<section class="ik-sectie" aria-label="Van u"><h2 class="tl-kop">Van u</h2><ul class="ik-rijen kaart">${eigen.join('')}</ul></section>`;

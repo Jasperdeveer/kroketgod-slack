@@ -86,7 +86,14 @@ harnas(async (h) => {
     h.schrijf('missie.json', { status: 'actief', type: 'woord', userId: 'UA', deelnemers: ['UA'], beschrijving: 'x', sleutelwoord: 'korststructuur', verloopt: Date.now() + 3_600_000 });
 
     const uitleg = (t) => t.replace(/\s+/g, ' ').slice(0, 70);
+    // De foutmeldingen die de bot tijdens een commando schrijft (console.error): zonder netwerk eindigt een commando dat de LLM nodig heeft in
+    // dezelfde algemene melding als de valbak, maar de stack zegt welke tak draaide.
+    let fouten0 = '';
+    const origineleFout = console.error;
+    console.error = (...a) => { fouten0 += `${a.map((x) => (x && x.stack) || String(x)).join(' ')}\n`; };
+    process.on('exit', () => { console.error = origineleFout; });
     const vraag = async (user, tekst) => {
+      fouten0 = '';
       // Een antwoord is een respond, een kanaalpost of een efemeer bericht (raadpleeg antwoordt met een post).
       // Een venster (casino, invite) opent met views.open: ook dat is een antwoord.
       const stand0 = h.antwoorden.length + h.posts.length + h.ephemeral.length + h.views.length;
@@ -137,6 +144,37 @@ harnas(async (h) => {
       ['invite', 'UA', { soort: 'bekend' }, 'invite bekend'],
       ['paneer', 'UA', { zin: 'dit gaat naar HR' }, 'paneer dit gaat naar HR'],
       ['paneer', 'UB', {}, 'paneer'],
+      // Het Rijk, Ik en Beheer (Taak 14)
+      ['ranglijst', 'UA', {}, 'ranglijst'],
+      ['rijk', 'UA', {}, 'rijk'],
+      ['seizoen', 'UA', {}, 'seizoen'],
+      ['zegezaal', 'UA', {}, 'zegezaal'],
+      ['galerij', 'UA', {}, 'galerij'],
+      ['weefsel', 'UA', {}, 'weefsel'],
+      ['kroniek', 'UA', {}, 'kroniek'],
+      ['kroniek', 'UB', { nummer: 3 }, 'kroniek 3'],
+      ['archief', 'UA', {}, 'archief'],
+      ['archief', 'UB', { zoekterm: 'bamischijf' }, 'archief bamischijf'],
+      ['bladzijde', 'UA', {}, 'bladzijde'],
+      ['kerfstok', 'UA', {}, 'kerfstok'],
+      ['titels', 'UA', {}, 'titels'],
+      ['vetgeschrift', 'UA', { blad: 'codex' }, 'vetgeschrift'],
+      ['vetgeschrift', 'UB', { blad: 'rangen' }, 'vetgeschrift rangen'],
+      ['decreet', 'UA', { wis: 'ja' }, 'decreet wis'],
+      ['decreet', 'UB', { wis: 'nee', tekst: 'vandaag spreekt de Kroket God in haiku' }, 'decreet vandaag spreekt de Kroket God in haiku'],
+      ['zegen', 'UA', { lid: 'UC' }, 'zegen Te Lang Gefrituurde Kroket', /kent geen volgeling/],
+      ['weekoverzicht', 'UA', {}, 'weekoverzicht', null, () => /stuurWeekSamenvatting/.test(fouten0)],
+      ['klacht', 'UD', { lid: 'UB', beschrijving: 'at de laatste kroket op' }, 'klacht Mr. Kroketinho at de laatste kroket op', /geen volgeling/, () => (h.lees('tellers.json').UD || {}).klacht > 0],
+      ['beroep', 'UA', {}, 'beroep'],
+      ['beroep', 'UB', { smoes: 'het was een misverstand' }, 'beroep het was een misverstand'],
+      ['begenade', 'UA', { lid: 'UC' }, 'begenade Te Lang Gefrituurde Kroket', /geen volgeling/],
+      ['afwezig', 'UF', { dagen: 14 }, 'afwezig 14'],
+      ['status', 'UA', {}, 'status'],
+      ['dossier', 'UA', {}, 'dossier'],
+      ['dossier', 'UA', { lid: 'UC' }, 'dossier Te Lang Gefrituurde Kroket', /kent geen dossier/],
+      ['streaks', 'UA', {}, 'streaks'],
+      ['uitbreken', 'UA', {}, 'uitbreken'],
+      ['aanmelden', 'UA', {}, 'aanmelden'],
     ];
     for (const [id, user, waarden, slack, nee, bewijs] of monsters) {
       const d = ACTIES.find((x) => x.id === id);
@@ -148,6 +186,26 @@ harnas(async (h) => {
       const doorLlm = r.antwoord === valbak && r.antwoord !== '' && !(bewijs && bewijs());
       tel(r.respond > 0 && !/Onbekend commando/i.test(r.antwoord) && !doorLlm && !(nee && nee.test(r.antwoord)),
         `gelijk aan Slack: ${id} wordt herkend door de bot (${r.respond} uitvoer, geen onbekend commando, niet de LLM-valbak, naam gevonden)`);
+    }
+    // Beheer: die commando's doet alleen de eigenaar (BEHEERDER_ID in index.js), en tests gebruiken alleen de seedleden UA..UF. Daarom
+    // niet via de bot, maar tegen het register van de bot (geheimeCommandos): de tekst begint met de vaste woorden van een admin-regel, en
+    // elke admin-regel heeft een definitie.
+    {
+      const register = h.index.geheimeCommandos('UA').filter((r) => r.admin === true);
+      tel(register.length >= 9, `gelijk aan Slack: het register heeft ${register.length} admin-regels`);
+      const beheer = [['missie_starten', {}], ['quiz_starten', {}], ['quiz_onthul', {}], ['kroket_van_de_dag', {}], ['rolwissel', { lid: 'UB', rol: 'Frituurmeester' }],
+        ['uitlichten', { functie: 'gasten' }], ['onthoud', { tekst: 'de frituur is van Jan' }], ['vergeet', { zoekterm: 'Jan' }], ['kennisbank', {}]];
+      for (const r of register) {
+        const vast = r.cmd.split('[')[0].trim();
+        const d = ACTIES.find((x) => x.sectie === 'beheer' && x.sleutels.includes(`cmd:${vast}`));
+        tel(!!d, `gelijk aan Slack: de admin-regel "${r.cmd}" heeft een definitie in Beheer`);
+        if (!d) continue;
+        const uit = d.naar((beheer.find(([id]) => id === d.id) || [, {}])[1], ctx);
+        const tekst = uit && (uit.commando != null ? uit.commando : uit.toon);
+        tel(typeof tekst === 'string' && (tekst === vast || tekst.startsWith(`${vast} `)), `gelijk aan Slack: ${d.id} stuurt "${uitleg(String(tekst))}", de vaste woorden van "${r.cmd}"`);
+        tel(typeof d.zichtbaar === 'function' && d.zichtbaar({ rollen: { beheerder: true } }) && !d.zichtbaar({ rollen: { opperkroket: true } }), `gelijk aan Slack: ${d.id} is alleen voor de beheerder`);
+      }
+      for (const [id] of beheer) tel(register.some((r) => (ACTIES.find((x) => x.id === id).sleutels || []).includes(`cmd:${r.cmd.split('[')[0].trim()}`)), `gelijk aan Slack: de definitie ${id} hoort bij een admin-regel in het register`);
     }
     // De Home-acties van Spelen (veiling_bied_*, de opties van het menu Spellen): de uitkomst moet een knop of keuze zijn die in
     // de echte Home staat, in de klassieke Home en in Home 2.0 (daar heeft elke optie een knop naslag_<optie>, geen keuzelijst).
@@ -196,6 +254,15 @@ harnas(async (h) => {
             for (const o of opties) {
               const v = verzendVorm({ actie: { action_id: menu, keuze: o.value } }, blocks);
               tel(!v.fout, `gelijk aan Slack: ${dag}, ${versie}: ${menu} keuze ${o.value} gaat (${v.fout || v.body.action.action_id})`);
+              // Het Rijk, Recht & Raad, Mijn status en Alle commando's (Taak 14): de definitie van de optie opent hetzelfde venster. De opties van
+              // het menu Spellen zijn bij Taak 13 getoetst (daar is bingokaart een commando).
+              if (menu !== 'home_menu_spel') {
+                const d = require('../../app/acties.js').plekVan(`menu:${o.value}`);
+                const knop = versie === '2.0' ? { action_id: `naslag_${o.value}` } : null;
+                const w = d && verzendVorm(d.naar({}, maakCtx({ namen, knop })), blocks);
+                const doel = w && !w.fout && (versie === '2.0' ? w.body.action.action_id === `naslag_${o.value}` : w.body.action.selected_option.value === o.value);
+                tel(!!doel, `gelijk aan Slack: ${dag}, ${versie}: de definitie ${d && d.id} opent ${menu} ${o.value} (${w && (w.fout || 'ok')})`);
+              }
             }
           }
           if (versie === '2.0') {
@@ -207,7 +274,7 @@ harnas(async (h) => {
     }
     // Elk commando in de definities van Vandaag en Spelen moet de bot kennen (de stand van UA somt ze op).
     const bekend = new Set(((await appStand('UA')).commandos || []).map((c) => c.woord));
-    for (const d of ACTIES.filter((x) => x.tab === 'vandaag' || x.tab === 'spelen')) {
+    for (const d of ACTIES.filter((x) => x.sectie !== 'beheer')) {
       for (const sl of d.sleutels.filter((k) => k.startsWith('cmd:'))) tel(bekend.has(sl.slice(4)), `gelijk aan Slack: ${sl} staat in de commandolijst van de bot`);
     }
     console.log(`gelijk aan Slack: ${ok} ✔, ${slecht} ✖`);

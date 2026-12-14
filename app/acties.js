@@ -1,5 +1,5 @@
 // De Tempel 2.0: het register van schermen (één definitie per commando of Home-knop) en het vangnet dat laat zien wat
-// nog geen eigen scherm heeft. De definities van Vandaag (Taak 12) en Spelen (Taak 13) staan hieronder; Het Rijk en Ik komen in Taak 14.
+// nog geen eigen scherm heeft. De definities van Vandaag (Taak 12), Spelen (Taak 13) en Het Rijk, Ik en Beheer (Taak 14) staan hieronder.
 // Een definitie: { id, titel, icoon, tab, sectie, sleutels: ['cmd:duel', 'knop:open_duel', 'menu:casino'], velden: [...],
 //   naar(waarden, ctx) → { commando } | { actie: { action_id, value? } } | { toon }, zichtbaar?(stand) }.
 //   ctx (actiescherm.js, maakCtx): { naam(id) → de bijnaam, stand }. naar mag gooien (bijv. Error('reden')): de knop
@@ -117,6 +117,7 @@
     // dezelfde keuze.
     {
       id: 'bede', titel: 'De bede', icoon: '🕳️', tab: 'vandaag', knop: 'Bede leggen',
+      zichtbaar: (s) => !!s.rollen.zwarteKorst, // alleen de drager van de Zwarte Korst (index.js:8557)
       sleutels: ['cmd:bede', 'knop:open_bede'],
       velden: [{ naam: 'soort', soort: 'keuze', label: 'Wat vraagt u?', opties: [
         { waarde: 'punt', tekst: '🤲 Sta mij één kroketpunt af' },
@@ -147,11 +148,12 @@
   // De opties van de keuzelijst home_menu_spel (MENU_VENSTERS, index.js:20349) openen het venster van de bot via
   // de keuze (index.js:21263 openNaslag). In Home 2.0 is dat de knop naslag_<optie>; kwam het scherm daarvandaan (ctx.knop),
   // dan gaat die knop zelf.
-  const naarVenster = (optie) => (w, ctx) => {
+  // menu: de keuzelijst waar de optie in zit (standaard home_menu_spel; Taak 14 gebruikt ook home_menu_rijk, _recht, _status en _commandos).
+  const naarVenster = (optie, menu = 'home_menu_spel') => (w, ctx) => {
     const k = ctx && ctx.knop;
     return k && k.action_id === `naslag_${optie}`
       ? { actie: { action_id: k.action_id } }
-      : { actie: { action_id: 'home_menu_spel', keuze: optie } };
+      : { actie: { action_id: menu, keuze: optie } };
   };
 
   ACTIES.push(
@@ -384,6 +386,237 @@
     { id: 'veiling', titel: 'De Grote Veiling', icoon: '🔨', tab: 'spelen', sectie: 'naslag', knop: 'Openen', sleutels: ['menu:veiling', 'knop:naslag_veiling'], naar: naarVenster('veiling') },
     { id: 'kvdd', titel: 'Kroket van de Dag', icoon: '🥖', tab: 'spelen', sectie: 'naslag', knop: 'Openen', sleutels: ['menu:kvdd', 'knop:naslag_kvdd'], naar: naarVenster('kvdd') },
   );
+
+  // ── Het Rijk, Ik en Beheer (Taak 14). Elke grammatica is bevestigd in index.js (regelnummers bij het commando). ──
+  // toon alleen voor wat de bot zonder bijwerking en zonder kosten laat zien; wat in het kanaal post, een LLM-aanroep kost of
+  // iets verandert is een commando met een tik. Geen grens uit de bot wordt hier nagebouwd (Review Focus 4).
+  // De overzichten die Het Rijk of Ik al op het scherm hebben (ranglijst, seizoen, zegezaal, galerij, weefsel, bladzijde, titels)
+  // staan in sectie 'naslag': de tab tekent ze niet als extra rij, maar het commando heeft zo wel een definitie.
+  const OPPERKROKET = (s) => !!s.rollen.opperkroket;
+  const BEHEERDER = (s) => !!s.rollen.beheerder;
+
+  ACTIES.push(
+    // ── Het Rijk ──
+    // ranglijst: index.js:7396, alleen lezen (ephemeral), geen LLM.
+    { id: 'ranglijst', titel: 'De ranglijst', icoon: '📊', tab: 'rijk', sectie: 'naslag', sleutels: ['cmd:ranglijst'], naar: () => ({ toon: 'ranglijst' }) },
+
+    // rijk: index.js:8633, "rijk" (ook "wereld" en "staat") toont het wereldbord en ververst het gepinde bord in het kanaal: dus een tik.
+    { id: 'rijk', titel: 'De staat van het Rijk', icoon: '🌍', tab: 'rijk', knop: 'De staat van het Rijk', sleutels: ['cmd:rijk'], naar: () => ({ commando: 'rijk' }) },
+
+    // seizoen: index.js:8481, zorgVoorSeizoen kan een nieuw seizoen aanmaken (geen zuivere lezing): een tik.
+    { id: 'seizoen', titel: 'Het seizoen', icoon: '🗓️', tab: 'rijk', sectie: 'naslag', knop: 'Het seizoen tonen', sleutels: ['cmd:seizoen'], naar: () => ({ commando: 'seizoen' }) },
+
+    // zegezaal (index.js:8279), galerij (index.js:7971), weefsel (index.js:8288), bladzijde (index.js:7516), kerfstok (index.js:8511)
+    // en titels (index.js:8615): alleen lezen, ephemeral, zonder LLM. De vensters achter het menu hebben knoppen of een andere
+    // vorm: die zijn de eigen definities hieronder (*_naslag).
+    { id: 'zegezaal', titel: 'De Zegezaal', icoon: '🏛️', tab: 'rijk', sectie: 'naslag', sleutels: ['cmd:zegezaal'], naar: () => ({ toon: 'zegezaal' }) },
+    { id: 'galerij', titel: 'De galerij der visioenen', icoon: '🖼️', tab: 'rijk', sectie: 'naslag', sleutels: ['cmd:galerij'], naar: () => ({ toon: 'galerij' }) },
+    { id: 'weefsel', titel: 'Het Sociale Weefsel', icoon: '🕸️', tab: 'rijk', sectie: 'naslag', sleutels: ['cmd:weefsel'], naar: () => ({ toon: 'weefsel' }) },
+    { id: 'bladzijde', titel: 'De bladzijde', icoon: '📄', tab: 'rijk', sectie: 'naslag', sleutels: ['cmd:bladzijde'], naar: () => ({ toon: 'bladzijde' }) },
+    { id: 'kerfstok', titel: 'De kerfstok', icoon: '🪵', tab: 'rijk', sleutels: ['cmd:kerfstok'], naar: () => ({ toon: 'kerfstok' }) },
+    { id: 'titels', titel: 'De titels van het Rijk', icoon: '👑', tab: 'rijk', sectie: 'naslag', sleutels: ['cmd:titels'], naar: () => ({ toon: 'titels' }) },
+
+    // kroniek: index.js:8307, "kroniek" is de nieuwste aflevering, "kroniek <nummer>" een oudere. Nul is hier "geen nummer".
+    {
+      id: 'kroniek', titel: 'De Kroketkroniek', icoon: '📖', tab: 'rijk', knop: 'Lezen',
+      sleutels: ['cmd:kroniek'],
+      velden: [{ naam: 'nummer', soort: 'getal', label: 'Welke aflevering?', min: 0, waarde: 0, uitleg: 'Nul: de nieuwste aflevering.' }],
+      naar: (w) => ({ toon: typeof w.nummer === 'number' && Number.isFinite(w.nummer) && w.nummer > 0 ? `kroniek ${w.nummer}` : 'kroniek' }),
+    },
+
+    // archief: index.js:8345, zonder zoekterm de omvang van het archief, met een zoekterm de treffers (alleen lezen).
+    {
+      id: 'archief', titel: 'Het Grote Archief', icoon: '📚', tab: 'rijk', knop: 'Zoeken',
+      sleutels: ['cmd:archief'],
+      velden: [{ naam: 'zoekterm', soort: 'tekst', label: 'Waarnaar zoekt u?', optioneel: true, max: 100, hint: 'Bijvoorbeeld bamischijf. Leeg laten: hoeveel het archief bevat.' }],
+      naar: (w) => ({ toon: heeft(w.zoekterm) ? `archief ${eenRegel(w.zoekterm)}` : 'archief' }),
+    },
+
+    // vetgeschrift: index.js:8574, "vetgeschrift" is het boek met het vers van vandaag, "vetgeschrift rangen" blad I. Alleen lezen.
+    {
+      id: 'vetgeschrift', titel: 'Het Vetgeschrift', icoon: '📜', tab: 'rijk', knop: 'Lezen',
+      sleutels: ['cmd:vetgeschrift'],
+      velden: [{ naam: 'blad', soort: 'keuze', label: 'Welk blad?', waarde: 'codex', opties: [
+        { waarde: 'codex', tekst: '📜 Het boek en het vers van vandaag' }, { waarde: 'rangen', tekst: '🪜 Blad I: de rangen' }] }],
+      naar(w) {
+        if (w.blad === 'codex') return { toon: 'vetgeschrift' };
+        if (w.blad === 'rangen') return { toon: 'vetgeschrift rangen' };
+        throw new Error('blad');
+      },
+    },
+
+    // decreet: index.js:8667, "decreet <tekst>" vaardigt anoniem uit, "decreet wis" (ook leeg of geen) trekt in. Alleen de Opperkroket (rang-recht;
+    // de bot toetst het zelf en geeft anders een weigering). wis is een keuze: ja wist het decreet, nee vaardigt de tekst uit.
+    {
+      id: 'decreet', titel: 'Het Decreet van de Dag', icoon: '🔱', tab: 'rijk', knop: 'Vaardig uit', zichtbaar: OPPERKROKET,
+      sleutels: ['cmd:decreet'],
+      velden: [
+        { naam: 'wis', soort: 'keuze', label: 'Wat doet u?', waarde: 'nee', opties: [
+          { waarde: 'nee', tekst: '🔱 Een decreet uitvaardigen' }, { waarde: 'ja', tekst: '🧹 Het decreet intrekken' }] },
+        { naam: 'tekst', soort: 'tekst', label: 'Het decreet', optioneel: true, max: 300, hint: 'Anoniem: niemand ziet dat het van u komt. Alleen bij uitvaardigen.' },
+      ],
+      naar(w) {
+        if (w.wis === true || w.wis === 'ja') return { commando: 'decreet wis' };
+        if (!heeft(w.tekst)) throw new Error('tekst');
+        return { commando: `decreet ${eenRegel(w.tekst)}` };
+      },
+    },
+
+    // zegen: index.js:7686, "zegen <naam>": +1 punt van de Profeet van de Week (of van iedereen op een zegendag; de bot toetst).
+    {
+      id: 'zegen', titel: 'De profetenzegen', icoon: '🕊️', tab: 'rijk', knop: 'Zegenen', zichtbaar: (s) => !!s.rollen.profeet,
+      sleutels: ['cmd:zegen'],
+      velden: [{ naam: 'lid', soort: 'lid', label: 'Wie zegent u?', weergave: 'kaarten' }],
+      naar(w, ctx) {
+        if (!w.lid) throw new Error('lid');
+        return { commando: `zegen ${ctx.naam(w.lid)}` };
+      },
+    },
+
+    // weekoverzicht: index.js:7274, stuurWeekSamenvatting(reset: false) plaatst het overzicht in het kanaal: een tik.
+    { id: 'weekoverzicht', titel: 'Het weekoverzicht', icoon: '🗞️', tab: 'rijk', knop: 'Tonen in het kanaal', sleutels: ['cmd:weekoverzicht'], naar: () => ({ commando: 'weekoverzicht' }) },
+
+    // klacht: index.js:8090, "klacht <naam> <beschrijving>" (parseerNaamEnReden zoekt de langste naam vooraan). De beschrijving is voor de bot
+    // optioneel. De klacht is anoniem, al is dat niet gegarandeerd (de bot onthult soms de aanklager).
+    {
+      id: 'klacht', titel: 'Een anonieme klacht', icoon: '📣', tab: 'rijk', knop: 'Klacht indienen',
+      sleutels: ['cmd:klacht'],
+      velden: [
+        { naam: 'lid', soort: 'lid', label: 'Over wie klaagt u?', weergave: 'kaarten' },
+        { naam: 'beschrijving', soort: 'tekst', label: 'Wat is er gebeurd?', optioneel: true, max: 300, hint: 'Anoniem, maar de anonimiteit is niet gegarandeerd.' },
+      ],
+      naar(w, ctx) {
+        if (!w.lid) throw new Error('lid');
+        return { commando: ['klacht', ctx.naam(w.lid), eenRegel(w.beschrijving)].filter(Boolean).join(' ') };
+      },
+    },
+
+    // beroep: index.js:7331, "beroep [smoes]" vraagt herziening van een verbanning (één keer per verbanning; de bot toetst).
+    {
+      id: 'beroep', titel: 'Beroep aantekenen', icoon: '⚖️', tab: 'rijk', knop: 'Beroep aantekenen',
+      sleutels: ['cmd:beroep'],
+      velden: [{ naam: 'smoes', soort: 'tekst', label: 'Uw smoes', optioneel: true, max: 300, hint: 'Hoe beter het klinkt, hoe harder de Kroket God het ontleedt.' }],
+      naar: (w) => ({ commando: heeft(w.smoes) ? `beroep ${eenRegel(w.smoes)}` : 'beroep' }),
+    },
+
+    // begenade: index.js:8019, "begenade <naam>": gratie voor een balling, kost de vrager punten (de bot toetst).
+    {
+      id: 'begenade', titel: 'Gratie voor een balling', icoon: '🤲', tab: 'rijk', knop: 'Gratie vragen',
+      sleutels: ['cmd:begenade'],
+      velden: [{ naam: 'lid', soort: 'lid', label: 'Voor wie vraagt u gratie?', weergave: 'kaarten' }],
+      naar(w, ctx) {
+        if (!w.lid) throw new Error('lid');
+        return { commando: `begenade ${ctx.naam(w.lid)}` };
+      },
+    },
+
+    // ── Ik ──
+    // afwezig: index.js:8375, "afwezig <dagen>" meldt de vakantiestand (de bot kapt af op AFWEZIG_MAX_DAGEN), "afwezig 0" of "aanwezig" heft hem op.
+    {
+      id: 'afwezig', titel: 'Afwezig melden', icoon: '🏖️', tab: 'ik', knop: 'Afwezig melden',
+      sleutels: ['cmd:afwezig'],
+      velden: [{ naam: 'dagen', soort: 'getal', label: 'Hoeveel dagen bent u weg?', min: 0, waarde: 14, uitleg: 'Nul: u bent weer aanwezig. Zolang u weg bent, raakt geen tribunaal u.' }],
+      naar: (w) => ({ commando: `afwezig ${getalTekst(w.dagen, 'dagen')}` }),
+    },
+
+    // status: index.js:7280, de staat van het genootschap met een aanhef van de LLM (kost een aanroep), dus een tik.
+    { id: 'status', titel: 'De staat van het genootschap', icoon: '📋', tab: 'ik', knop: 'Tonen', sleutels: ['cmd:status'], naar: () => ({ commando: 'status' }) },
+
+    // dossier: index.js:7420, "dossier" is uw eigen dossier, "dossier <naam>" dat van een ander (getMemberByNaam zoekt op de volle bijnaam). Alleen lezen.
+    {
+      id: 'dossier', titel: 'Een dossier', icoon: '🗂️', tab: 'ik', knop: 'Dossier openen',
+      sleutels: ['cmd:dossier'],
+      velden: [{ naam: 'lid', soort: 'lid', label: 'Van wie wilt u het dossier?', optioneel: true, metZelf: true }],
+      naar: (w, ctx) => ({ toon: w.lid ? `dossier ${ctx.naam(w.lid)}` : 'dossier' }),
+    },
+
+    // streaks: index.js:7306 plaatst de vrijdagstreaks in het kanaal (postToChannel): een tik.
+    { id: 'streaks', titel: 'De vrijdagstreaks', icoon: '🔥', tab: 'ik', knop: 'Tonen in het kanaal', sleutels: ['cmd:streaks'], naar: () => ({ commando: 'streaks' }) },
+
+    // uitbreken: index.js:7125, een poging om het ballingschap te verlaten (risico, eens per uur): een tik.
+    { id: 'uitbreken', titel: 'Uitbreken', icoon: '⛓️', tab: 'ik', knop: 'Uitbreken', sleutels: ['cmd:uitbreken'], naar: () => ({ commando: 'uitbreken' }) },
+
+    // aanmelden: index.js:6767 opent het intakevenster van de bot (magAanmelden); een lid kan dat niet meer. Alleen voor het vangnet.
+    { id: 'aanmelden', titel: 'Aanmelden', icoon: '🪪', tab: 'ik', sectie: 'naslag', knop: 'Aanmelden', sleutels: ['cmd:aanmelden'], naar: () => ({ commando: 'aanmelden' }) },
+
+    // ── Beheer: alleen de beheerder (de eigenaar, index.js:3699). De bot toetst op zijn gebruikers-id; ik ook (rollen.beheerder). ──
+    // De sleutel is de vaste tekst van het register (lib/commandoregister.js, admin: true), want 'quiz' en 'missie' bestaan ook als eigen woord.
+    // missie starten (index.js:7247), quiz starten (6818), quiz onthul (6825) en kroket-van-de-dag (6842) posten in het kanaal.
+    { id: 'missie_starten', titel: 'Een stille missie starten', icoon: '🤫', tab: 'ik', sectie: 'beheer', knop: 'Missie starten', zichtbaar: BEHEERDER, sleutels: ['cmd:missie starten'], naar: () => ({ commando: 'missie starten' }) },
+    { id: 'quiz_starten', titel: 'Een quiz starten', icoon: '🧠', tab: 'ik', sectie: 'beheer', knop: 'Quiz starten', zichtbaar: BEHEERDER, sleutels: ['cmd:quiz starten'], naar: () => ({ commando: 'quiz starten' }) },
+    { id: 'quiz_onthul', titel: 'Het quizantwoord onthullen', icoon: '💡', tab: 'ik', sectie: 'beheer', knop: 'Onthullen', zichtbaar: BEHEERDER, sleutels: ['cmd:quiz onthul'], naar: () => ({ commando: 'quiz onthul' }) },
+    { id: 'kroket_van_de_dag', titel: 'De Kroket van de Dag oproepen', icoon: '🥖', tab: 'ik', sectie: 'beheer', knop: 'Oproepen', zichtbaar: BEHEERDER, sleutels: ['cmd:kroket-van-de-dag'], naar: () => ({ commando: 'kroket-van-de-dag' }) },
+
+    // rolwissel: index.js:6899, "rolwissel <naam> | <nieuwe rol>": de bot zoekt het eerste lid waarvan de bijnaam de naam bevat en kondigt het aan in het kanaal.
+    // Een pijp in de rol zou de rest afkappen, dus die wordt een schuine streep.
+    {
+      id: 'rolwissel', titel: 'Een rol wisselen', icoon: '🔄', tab: 'ik', sectie: 'beheer', knop: 'Rol wisselen', zichtbaar: BEHEERDER,
+      sleutels: ['cmd:rolwissel'],
+      velden: [
+        { naam: 'lid', soort: 'lid', label: 'Wie krijgt een nieuwe rol?' },
+        { naam: 'rol', soort: 'tekst', label: 'De nieuwe rol', max: 100, hint: 'Bijvoorbeeld Frituurmeester.' },
+      ],
+      naar(w, ctx) {
+        if (!w.lid) throw new Error('lid');
+        const rol = eenRegel(w.rol).replace(/\s*\|\s*/g, ' / ');
+        if (!rol) throw new Error('rol');
+        return { commando: `rolwissel ${ctx.naam(w.lid)} | ${rol}` };
+      },
+    },
+
+    // uitlichten: index.js:6847, "uitlichten <functie>" (FUNCTIES in lib/nieuwtjes.js): de Kroket God kondigt de functie aan in het kanaal.
+    {
+      id: 'uitlichten', titel: 'Een functie uitlichten', icoon: '🔦', tab: 'ik', sectie: 'beheer', knop: 'Aankondigen', zichtbaar: BEHEERDER,
+      sleutels: ['cmd:uitlichten'],
+      velden: [{ naam: 'functie', soort: 'keuze', label: 'Welke functie?', opties: [
+        { waarde: 'gasten', tekst: '🚪 Gasten' }, { waarde: 'wapens', tekst: '🗡️ Wapens' }, { waarde: 'raadpleeg', tekst: '🔮 Raadpleeg' }] }],
+      naar(w) {
+        if (!['gasten', 'wapens', 'raadpleeg'].includes(w.functie)) throw new Error('functie');
+        return { commando: `uitlichten ${w.functie}` };
+      },
+    },
+
+    // onthoud (index.js:6866) schrijft een regel in de kennisbank, vergeet (index.js:6874) wist elke regel die de zoekterm bevat (zonder woord valt
+    // "vergeet" bij de vrije tekst, dus leeg mag niet), kennisbank (index.js:6887) leest alleen en kan dus een toon zijn.
+    {
+      id: 'onthoud', titel: 'Iets onthouden', icoon: '📝', tab: 'ik', sectie: 'beheer', knop: 'Onthouden', zichtbaar: BEHEERDER,
+      sleutels: ['cmd:onthoud'],
+      velden: [{ naam: 'tekst', soort: 'tekst', label: 'Wat moet het archief onthouden?', max: 300 }],
+      naar(w) {
+        if (!heeft(w.tekst)) throw new Error('tekst');
+        return { commando: `onthoud ${eenRegel(w.tekst)}` };
+      },
+    },
+    {
+      id: 'vergeet', titel: 'Iets vergeten', icoon: '🗑️', tab: 'ik', sectie: 'beheer', knop: 'Vergeten', zichtbaar: BEHEERDER,
+      sleutels: ['cmd:vergeet'],
+      velden: [{ naam: 'zoekterm', soort: 'tekst', label: 'Wat moet het archief vergeten?', max: 100, hint: 'Elke regel die dit woord bevat, wordt gewist.' }],
+      naar(w) {
+        if (!heeft(w.zoekterm)) throw new Error('zoekterm');
+        return { commando: `vergeet ${eenRegel(w.zoekterm)}` };
+      },
+    },
+    { id: 'kennisbank', titel: 'De kennisbank', icoon: '📚', tab: 'ik', sectie: 'beheer', zichtbaar: BEHEERDER, sleutels: ['cmd:kennisbank'], naar: () => ({ toon: 'kennisbank' }) },
+  );
+
+  // ── De vensters achter de menu's Het Rijk, Recht & Raad, Mijn status en Alle commando's (MENU_VENSTERS, index.js:20349). ──
+  // Elk venster heeft knoppen of een andere vorm dan het commando met dezelfde naam (bijvoorbeeld de duelknoppen onder de ranglijst), dus
+  // het zijn eigen definities naast de commando's hierboven. Menu's van Het Rijk en Recht & Raad horen bij tab rijk, Mijn status en Alle commando's
+  // bij tab ik; sectie naslag: de tabs tonen die opties zelf (menuOpties), dus niet nog eens als rij.
+  const MENU_VENSTER_DEFS = [
+    ['home_menu_rijk', 'rijk', [['ranglijst', '📊', 'Ranglijst: het venster'], ['seizoen', '🗓️', 'Seizoen: het venster'], ['zegezaal', '🏛️', 'Zegezaal: het venster'],
+      ['galerij', '🖼️', 'Galerij: het venster'], ['weefsel', '🕸️', 'Weefsel: het venster']]],
+    ['home_menu_recht', 'rijk', [['bladzijde', '📄', 'Bladzijde: het venster'], ['wrok', '🪵', 'Wrok: het venster'], ['tribunaal', '⚖️', 'Tribunaal: het venster'],
+      ['premie', '🎯', 'Premie: het venster'], ['verbonden', '🤝', 'Verbonden: het venster']]],
+    ['home_menu_status', 'ik', [['actief', '✨', 'Actief op u: het venster'], ['sinds', '📬', 'Sinds uw laatste bezoek: het venster'], ['voorrechten', '📖', 'Voorrechten: het venster'],
+      ['relikwieen', '🏆', 'Relikwieën: het venster'], ['titels', '👑', 'Titels: het venster']]],
+    ['home_menu_commandos', 'ik', [['commandos', '📜', 'Alle commando\'s: het venster']]],
+  ];
+  for (const [menu, tab, opties] of MENU_VENSTER_DEFS) {
+    for (const [optie, icoon, titel] of opties) {
+      ACTIES.push({ id: `${optie}_naslag`, titel, icoon, tab, sectie: 'naslag', knop: 'Openen', sleutels: [`menu:${optie}`, `knop:naslag_${optie}`], naar: naarVenster(optie, menu) });
+    }
+  }
 
   const NIET_TELLEN = new Set(['knop:home_verversen']);
 
