@@ -115,7 +115,7 @@
     }).filter(Boolean);
     if (veeg.length) {
       html += '<section class="rj-sectie" aria-label="Zegezaal, galerij en weefsel"><h2 class="tl-kop">Zegezaal &amp; galerij</h2>'
-        + `<ul class="sp-rij">${veeg.map((k) => `<li><button type="button" class="sp-kaart sp-kaart--${esc(k.tint)}" data-rj-menu="${esc(MENU_RIJK)}" data-rj-keuze="${esc(k.sleutel)}">`
+        + `<ul class="sp-rij tl-raster">${veeg.map((k) => `<li><button type="button" class="sp-kaart sp-kaart--${esc(k.tint)}" data-rj-menu="${esc(MENU_RIJK)}" data-rj-keuze="${esc(k.sleutel)}">`
           + `<span class="sp-icoon" aria-hidden="true">${esc(k.beeld)}</span><span class="sp-titel">${esc(k.titel)}</span></button></li>`).join('')}</ul></section>`;
     }
 
@@ -146,8 +146,6 @@
   // ── In de browser: tekenen bij een nieuwe stand of Home, en de tikken ──
   const $ = (id) => document.getElementById(id);
   let vorige = '';
-  let vinger = false; // een vinger op de veegrij: dan niet onder hem weg tekenen
-  let later = false;
 
   const FOCUS = '[data-rj-open], [data-rj-nkeuze], [data-rj-keuze]';
   function focusKiezer(f) {
@@ -178,18 +176,15 @@
     // Nog geen stand: het grapje dat wacht, of na een mislukte lading de uitleg (grapjes.js, wachtSoort).
     if (window.Grapjes && window.Grapjes.toonWacht(el, window.Grapjes.wachtSoort(T))) return;
     if (!T.stand) return;
-    if (vinger) { later = true; return; }
     const html = rijkHtml(T.stand, T.homeBlokken);
     if (html === vorige) return;
     const rol = el.closest('.rol');
     const boven = rol ? rol.scrollTop : 0;
-    const opzij = [...el.querySelectorAll('.sp-rij')].map((c) => c.scrollLeft);
     const f = document.activeElement && el.contains(document.activeElement) && document.activeElement.matches(FOCUS) ? document.activeElement : null;
     const focus = f ? focusKiezer(f) : null;
     el.innerHTML = html;
     vorige = html;
     podiumOp(el, T.stand);
-    el.querySelectorAll('.sp-rij').forEach((c, i) => { if (opzij[i]) c.scrollLeft = opzij[i]; });
     if (rol && rol.scrollTop !== boven) rol.scrollTop = boven;
     if (focus) { const n = el.querySelector(focus); if (n) n.focus({ preventScroll: true }); }
   }
@@ -216,15 +211,6 @@
     const ol = ev.target.closest('.rj-podium');
     if (ol) ol.classList.remove('rj-podium--op');
   });
-  const opRij = (ev) => !!(ev.target && ev.target.closest && ev.target.closest('#rijk .sp-rij'));
-  document.addEventListener('touchstart', (ev) => { if (opRij(ev)) vinger = true; }, { passive: true });
-  const los = () => {
-    if (!vinger) return;
-    vinger = false;
-    if (later) { later = false; setTimeout(teken, 350); } // even wachten tot hij uitgegleden is
-  };
-  document.addEventListener('touchend', los, { passive: true });
-  document.addEventListener('touchcancel', los, { passive: true });
 
   const bijNieuws = () => { if (!(window.Tempel && window.Tempel.verversing)) teken(); };
   document.addEventListener('tempel:stand', bijNieuws);
@@ -232,8 +218,6 @@
   document.addEventListener('tempel:ververst', teken);
   document.addEventListener('tempel:uit', () => {
     vorige = '';
-    vinger = false;
-    later = false;
     podiumNu = null;
     podiumGezien = null;
     if ($('rijk')) $('rijk').innerHTML = '';

@@ -198,7 +198,7 @@
         && ((d.tab === 'spelen' && d.sectie === sleutel) || lijst(d.ook).some((x) => x && x.tab === 'spelen' && x.sectie === sleutel)));
       if (!rij.length) continue;
       html += `<section class="sp-sectie" aria-label="${esc(titel)}"><h2 class="tl-kop">${esc(titel)}</h2>`
-        + `<ul class="sp-rij" data-sp-sectie="${esc(sleutel)}">${rij.map((d) => `<li>${kaartHtml(d, stand, home, '', sleutel)}</li>`).join('')}</ul></section>`;
+        + `<ul class="sp-rij tl-raster" data-sp-sectie="${esc(sleutel)}">${rij.map((d) => `<li>${kaartHtml(d, stand, home, '', sleutel)}</li>`).join('')}</ul></section>`;
     }
 
     // Naslag: de opties van home_menu_spel als rijen (de menu's van Het Rijk en Ik laten hun eigen tab zien).
@@ -221,7 +221,7 @@
       html += '<section class="sp-sectie sp-overig" aria-label="Overig"><div class="vd-sectiekop"><h2 class="tl-kop">Overig</h2>'
         + (rest.length > OVERIG_ZICHTBAAR ? `<button type="button" class="vd-alles" data-sp-alles="1" aria-expanded="${o.alles ? 'true' : 'false'}">${o.alles ? 'minder' : `toon alles (${rest.length})`}</button>` : '')
         + '</div>'
-        + `<ul class="sp-rij${o.alles ? ' sp-rij--raster' : ''}" data-sp-sectie="overig">${zicht.map((s) => {
+        + `<ul class="sp-rij tl-raster" data-sp-sectie="overig">${zicht.map((s) => {
           const k = overigKaart(s, stand, home);
           return `<li><button type="button" class="sp-kaart sp-kaart--overig" data-sp-overig="${esc(s)}">`
             + `<span class="sp-icoon" aria-hidden="true">${esc(k.icoon)}</span>`
@@ -241,11 +241,9 @@
   // ── In de browser: tekenen bij een nieuwe stand of Home, en de tikken ──
   const $ = (id) => document.getElementById(id);
   let vorige = '';
-  let vinger = false; // een vinger op een rij: dan niet onder hem weg tekenen
-  let later = false;
   let alles = false;
   let overigGrap = ''; // één keer gekozen, zodat een verversing hetzelfde tekent (en dus niets opnieuw doet)
-  // kaart-veer (app.css): de rijen veren binnen tot de beweging één keer begon. De tab tekent meestal nog verborgen
+  // kaart-veer (app.css): de tegels veren binnen tot de beweging één keer begon. De tab tekent meestal nog verborgen
   // (display: none houdt een animatie tegen): dan speelt hij bij het eerste bezoek. Daarna gaat de klasse eraf, anders
   // speelt hij bij elk tabbezoek en elke verversing opnieuw.
   let veerGespeeld = false;
@@ -257,13 +255,11 @@
     // Nog geen stand: het grapje dat wacht, of na een mislukte lading de uitleg (grapjes.js, wachtSoort).
     if (window.Grapjes && window.Grapjes.toonWacht(el, window.Grapjes.wachtSoort(T))) return;
     if (!T.stand) return;
-    if (vinger) { later = true; return; }
     if (!overigGrap && window.Grapjes) overigGrap = window.Grapjes.kies('overig-leeg');
     const html = spelenHtml(T.stand, T.homeBlokken, { nu: Date.now(), alles, overigLeeg: overigGrap });
     if (html === vorige) return;
     const rol = el.closest('.rol');
     const boven = rol ? rol.scrollTop : 0;
-    const opzij = [...el.querySelectorAll('.sp-rij')].map((c) => c.scrollLeft);
     const f = document.activeElement && el.contains(document.activeElement) ? document.activeElement : null;
     const focus = !f ? null
       : f.dataset.spOpen ? `[data-sp-open="${CSS.escape(f.dataset.spOpen)}"]`
@@ -272,7 +268,6 @@
     el.innerHTML = html;
     vorige = html;
     if (!veerGespeeld) el.querySelectorAll('.sp-rij').forEach((r) => r.classList.add('veer-in'));
-    el.querySelectorAll('.sp-rij').forEach((c, i) => { if (opzij[i]) c.scrollLeft = opzij[i]; });
     if (rol && rol.scrollTop !== boven) rol.scrollTop = boven;
     if (focus) { const n = el.querySelector(focus); if (n) n.focus({ preventScroll: true }); }
   }
@@ -320,15 +315,6 @@
     else if (t.dataset.spOverig) tikOverig(t.dataset.spOverig);
     else { alles = !alles; teken(); }
   });
-  const opRij = (ev) => !!(ev.target && ev.target.closest && ev.target.closest('#spelen .sp-rij'));
-  document.addEventListener('touchstart', (ev) => { if (opRij(ev)) vinger = true; }, { passive: true });
-  const los = () => {
-    if (!vinger) return;
-    vinger = false;
-    if (later) { later = false; setTimeout(teken, 350); } // even wachten tot hij uitgegleden is
-  };
-  document.addEventListener('touchend', los, { passive: true });
-  document.addEventListener('touchcancel', los, { passive: true });
 
   const bijNieuws = () => { if (!(window.Tempel && window.Tempel.verversing)) teken(); };
   document.addEventListener('tempel:stand', bijNieuws);
@@ -336,8 +322,6 @@
   document.addEventListener('tempel:ververst', teken);
   document.addEventListener('tempel:uit', () => {
     vorige = '';
-    vinger = false;
-    later = false;
     alles = false;
     overigGrap = '';
     veerGespeeld = false;
