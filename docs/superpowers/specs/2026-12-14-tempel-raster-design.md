@@ -31,7 +31,7 @@ Tegels van de bloklaag (`.tl-tegels`) zijn al een raster en blijven zoals ze zij
 
 - Viewport: `maximum-scale=1, user-scalable=no` naast wat er al staat.
 - `touch-action: manipulation` op de hele app (html/body), en overal waar nu `pan-x pan-y` staat voor een veegrij vervalt die regel; `.rol` (pan-y) en `.vel-kop` (none) blijven.
-- In de geïnstalleerde app (standalone) een vangnet tegen knijpen in WebKit: `gesturestart` (en `gesturechange`) met `preventDefault`, passief waar het mag.
+- Een vangnet tegen knijpen in WebKit, overal (de viewport zet zoom ook overal uit): `gesturestart`, `gesturechange` en `gestureend` met `preventDefault`, dus met `passive: false`. Ook de scrollhouders buiten de tabs (`.vel-inhoud`, `.aanmelden`) krijgen `touch-action: manipulation`.
 - Tekstvelden staan al op minstens 16 px (`app/app.css:90`); dat blijft zo en krijgt een test.
 
 ## Hoe (één verstandige manier, eigen keuze)
