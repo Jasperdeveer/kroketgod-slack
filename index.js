@@ -6854,9 +6854,11 @@ async function voerKroketCommandoUit({ command, respond, client }) {
     // injectietoets hieronder zou hem weigeren én de eerste 100 tekens als belediging loggen (weekgebeurtenissen,
     // archief): daarom overslaan. De tak zelf staat na de DM-, kanaal-, weekend- en verbanningstoets.
     const isFluister = /^fluister(?:\s|$)/i.test(String(command.text || '').trim());
+    // Kroketpunt (KROK): een wallet-adres is vrije tekst, maar gaat nooit naar de LLM. Zelfde reden als hierboven.
+    const isWallet = /^wallet(?:\s|$)/i.test(String(command.text || '').trim());
 
     // Prompt-injectie detectie — vrije tekst in slash commands gaat ook de LLM-prompt in
-    if (input && !isFluister && isPromptInjectie(input)) {
+    if (input && !isFluister && !isWallet && isPromptInjectie(input)) {
       console.warn(`🚨 Prompt-injectie via slash command: "${input.substring(0, 80)}"`);
       logGebeurtenis('belediging', command.user_id, `prompt-injectie poging via slash command`, input.substring(0, 100));
       await respond({ text: schoonOutput(willekeurigeInjectieAfwijzing()), response_type: 'ephemeral' });
@@ -7074,7 +7076,7 @@ async function voerKroketCommandoUit({ command, respond, client }) {
     // ── Verbanning check — verbannen leden kunnen geen publieke commando's uitvoeren
     //    Passieve commando's (ranglijst, dossier, help, prompts) zijn wel toegestaan
     const PASSIEVE_COMMANDO_S = ['ranglijst', 'dossier', 'help', 'prompts', 'kroketprompts', 'beroep', 'uitbreken',
-      'vetgeschrift'];
+      'vetgeschrift', 'wallet'];
     if (isVerbannen(command.user_id) && !PASSIEVE_COMMANDO_S.includes(eersteWoord) && !isTestKanaalCmd) {
       const banData = loadVerbanning()[command.user_id];
       const terugTijd = banData ? new Date(banData.tot).toLocaleString('nl-NL', {
@@ -7097,6 +7099,12 @@ async function voerKroketCommandoUit({ command, respond, client }) {
     //    de app; vanuit een testkanaal blijft het daar.
     if (isFluister) {
       await voerFluisterUit({ command, respond, client, kanaal: isTestKanaalCmd ? command.channel_id : KANAAL() });
+      return;
+    }
+
+    // ── Kroketpunt (KROK): de eigen wallet bekijken, koppelen of ontkoppelen. Met de ruwe tekst (adres ongemoeid).
+    if (isWallet) {
+      await voerWalletUit({ command, respond });
       return;
     }
 
@@ -10591,6 +10599,7 @@ const CRON_LABELS = {
   '2 9 * * 1':       { label: 'Frituurloterij (trekking)' },
   '20 9 * * 1':      { label: 'Kroketkroniek' },
   '30 15 * * 1-5':   { label: 'Meme van de Dag' },
+  '10 5 * * *':      { label: 'Kroketpunt (KROK) op de blockchain' },
 };
 const geplandeCronMeta = []; // { key, label, vast, taak, toonTaak }
 
@@ -11751,6 +11760,134 @@ function memeDashboard() {
 
 planCron('30 15 * * 1-5', () => memeVanDeDag(app.client, { modus: 'cron' })
   .catch((err) => console.error('⚠️ Meme van de Dag mislukt:', err.message)), { timezone: 'Europe/Amsterdam' });
+
+// ══════════════════════════════════════════════════════════════════════════════
+// KROKETPUNT (KROK) — de kroketpunten als memecoin op het testnetwerk van Base
+// (docs/superpowers/specs/2026-12-15-kroketmunt-design.md). scores.json blijft de enige bron: elke nacht om 05:10
+// zet de bot de saldi op de keten gelijk aan de ranglijst. lib/munt.js is puur (taal, adressen, alle ledenteksten),
+// lib/muntketen.js praat met de keten, lib/muntsync.js is de nachtrun. De zaadzin (MUNT_ZAADZIN) staat alleen in de
+// .env en komt nooit in een log, bericht, stand of dashboard. Een mislukte run raakt het spel nooit.
+// ══════════════════════════════════════════════════════════════════════════════
+const munt = require('./lib/munt.js');
+const muntSync = require('./lib/muntsync.js');
+const muntketen = require('./lib/muntketen.js');
+const MUNT_BESTAND = 'munt.json';
+const muntStaat = () => ({ ...munt.LEGE_STAAT, ...readJSON(MUNT_BESTAND, munt.LEGE_STAAT) });
+const muntBewaar = (s) => writeJSON(MUNT_BESTAND, s);
+registreerFeature({
+  naam: 'kroketpunt',
+  state: [MUNT_BESTAND],
+  help: [
+    { gebruik: '/kroketgod wallet', verwacht: 'uw kroketpunten als Kroketpunt (KROK) op de blockchain: saldo, adres en link (alleen voor u)' },
+    { gebruik: '/kroketgod wallet koppel [adres]', verwacht: 'koppel uw eigen wallet (bijvoorbeeld MetaMask); vannacht staan uw kroketpunten daar' },
+    { gebruik: '/kroketgod wallet ontkoppel', verwacht: 'terug naar de botwallet die de Kroket God voor u bewaart' },
+  ],
+});
+
+// (nummer) => botwallet-adres van een lid, met .botAdres; null zonder (geldige) zaadzin. Eén keer afgeleid per proces.
+let _muntAdressen;
+function muntLedenAdres() {
+  if (_muntAdressen === undefined) {
+    _muntAdressen = null;
+    if (process.env.MUNT_ZAADZIN) {
+      try { _muntAdressen = muntketen.adresDeriveerder(process.env.MUNT_ZAADZIN); } catch { console.error('⚠️ Kroketpunt: MUNT_ZAADZIN is ongeldig.'); }
+    }
+  }
+  return _muntAdressen;
+}
+
+function muntVoorLid(userId, staat = muntStaat()) {
+  return munt.muntVoorLid(staat, userId, { aan: !!instelling('muntAan'), scoreNu: loadScores()[userId] || 0, ledenAdres: muntLedenAdres() });
+}
+
+async function voerWalletUit({ command, respond }) {
+  const userId = command.user_id;
+  const delen = String(command.text || '').trim().split(/\s+/);
+  const sub = (delen[1] || '').toLowerCase();
+  const antwoord = (text) => respond({ text, response_type: 'ephemeral' });
+  if (!loadMembers()[userId]) return antwoord(munt.GEEN_LID);
+
+  const ledenAdres = muntLedenAdres();
+  let staat = muntStaat();
+  const actief = !!instelling('muntAan') && !!staat.contract && !!ledenAdres;
+  if (actief) {
+    // Elk lid (en de vrager) een vast nummer, zodat het adres al te zien is voor de eerste nacht.
+    const nieuw = munt.wijsNummersToe(staat, [...new Set([...Object.keys(ledenScores()), userId])]);
+    if (nieuw !== staat) { muntBewaar(nieuw); staat = nieuw; }
+  }
+  if (!sub) return antwoord(munt.walletTekst(muntVoorLid(userId, staat)));
+  if (sub === 'koppel') {
+    if (!actief) return antwoord(munt.koppelTekst({ fout: 'uit' }));
+    const uitkomst = munt.toetsKoppeling(staat, userId, delen.slice(2).join(' '), { botAdres: ledenAdres.botAdres, contractAdres: staat.contract, ledenAdres });
+    if (uitkomst.adres) {
+      muntBewaar({ ...staat, leden: { ...staat.leden, [userId]: { ...staat.leden[userId], eigen: uitkomst.adres } } });
+      console.log(`🪙 Kroketpunt: ${loadMembers()[userId]?.bijnaam || userId} koppelde een eigen wallet.`);
+    }
+    return antwoord(munt.koppelTekst(uitkomst));
+  }
+  if (sub === 'ontkoppel') {
+    if (!actief) return antwoord(munt.ontkoppelTekst({ fout: 'uit' }));
+    if (!staat.leden[userId]?.eigen) return antwoord(munt.ontkoppelTekst({ fout: 'geen' }));
+    muntBewaar({ ...staat, leden: { ...staat.leden, [userId]: { ...staat.leden[userId], eigen: null } } });
+    return antwoord(munt.ontkoppelTekst({ ok: true }));
+  }
+  return antwoord(munt.WALLET_GEBRUIK);
+}
+
+// Eén run tegelijk. Bewaart de uitkomst samengevoegd met de staat van NU (een koppeling tijdens de run blijft staan).
+let _muntBezig = false;
+async function muntSyncNu(bron) {
+  if (_muntBezig) return munt.syncTekst({ status: 'bezig' });
+  const ledenAdres = muntLedenAdres();
+  const staat = muntStaat();
+  let keten = null;
+  if (ledenAdres && staat.contract) {
+    try { keten = muntketen.maakKeten({ zaadzin: process.env.MUNT_ZAADZIN, rpc: process.env.MUNT_RPC || munt.NETWERK.rpc, contractAdres: staat.contract }); } catch { keten = null; }
+  }
+  if (!keten) return munt.syncTekst({ status: 'geen-keten' });
+  _muntBezig = true;
+  try {
+    const u = await muntSync.synchroniseer({ keten, staat, ledenScores: ledenScores(), ledenAdres });
+    muntBewaar(muntSync.voegSyncSamen(muntStaat(), u.staat));
+    const tekst = munt.syncTekst(u);
+    console.log(`🪙 Kroketpunt (${bron}): ${tekst}`);
+    return tekst;
+  } catch (err) {
+    const tekst = munt.syncTekst({ status: 'fout', reden: muntSync.schoon(err), txs: [] });
+    console.error(`⚠️ Kroketpunt (${bron}): ${tekst}`);
+    return tekst;
+  } finally {
+    _muntBezig = false;
+  }
+}
+
+planCron('10 5 * * *', async () => {
+  if (!instelling('muntAan')) return;
+  await muntSyncNu('nacht');
+}, { timezone: 'Europe/Amsterdam' });
+
+// Voor de dashboardkaart, zonder netwerkverzoek: alles uit munt.json. De zaadzin alleen als ja/nee.
+function muntDashboard() {
+  const s = muntStaat();
+  const ledenAdres = muntLedenAdres();
+  const botAdres = ledenAdres ? ledenAdres.botAdres : null;
+  const laatsteTx = s.laatsteSync?.txs?.at(-1) || null;
+  return {
+    aan: !!instelling('muntAan'),
+    zaadzin: !!ledenAdres,
+    contract: s.contract,
+    contractUrl: s.contract ? `${munt.NETWERK.verkenner}/token/${s.contract}` : null,
+    botAdres,
+    botUrl: botAdres ? `${munt.NETWERK.verkenner}/address/${botAdres}` : null,
+    eigenaarKlopt: !s.eigenaar || !botAdres || s.eigenaar.toLowerCase() === botAdres.toLowerCase(),
+    gas: s.laatsteSync?.gas ?? null,
+    laatsteSync: s.laatsteSync ? { tijd: s.laatsteSync.tijd, transacties: s.laatsteSync.txs.length, txUrl: laatsteTx ? `${munt.NETWERK.verkenner}/tx/${laatsteTx}` : null } : null,
+    laatsteRun: s.laatsteRun,
+    gekoppeld: Object.values(s.leden).filter((l) => l.eigen).length,
+    wallets: Object.keys(s.leden).length,
+    bezig: _muntBezig,
+  };
+}
 
 // ══════════════════════════════════════════════════════════════════════════════
 // EMOJIGIETERIJ — /kroketgod paneer <zin>: de Kroket God giet een zin in een Slack-emoji (`emoji` werkt stil)
@@ -21027,6 +21164,7 @@ function appStand(userId) {
     },
     gisteren,
     openstaand,
+    munt: muntVoorLid(userId), // Kroketpunt (KROK): alleen de eigen munt van dit lid
     vijand: w ? {
       naam: vijandNaam,
       emoji: raid.vijand?.emoji || '🐉',
@@ -24030,6 +24168,7 @@ async function bouwDashboardData() {
     },
     rotteKroket: rotteKroketDashboard(),
     meme: memeDashboard(),
+    munt: muntDashboard(),
     emojiGieterij: await emojiGieterijDashboard(app.client), // wacht hoogstens EMOJI_WACHT_MS op Slack
     regie: regieDash,
     nuBezig: bouwNuBezig(nu, regieDash, spel.casino.gokpauze.filter((g) => g.rustdag).length),
@@ -24304,6 +24443,14 @@ async function voerDashboardActie(actie, body = {}) {
     }
     case 'rotteKroketAfblazen':
       return rotteKroketAfblazen(app.client);
+    // Kroketpunt (KROK): nu synchroniseren. Niet wachten (een transactie duurt even); de kaart toont de uitkomst.
+    case 'muntSync': {
+      const staat = muntStaat();
+      if (!muntLedenAdres() || !staat.contract) return munt.syncTekst({ status: 'geen-keten' });
+      if (_muntBezig) return munt.syncTekst({ status: 'bezig' });
+      muntSyncNu('dashboard').then((t) => logAudit('munt', t)).catch((err) => console.error('⚠️ Kroketpunt (dashboard):', muntSync.schoon(err)));
+      return 'Synchronisatie gestart. Ververs de kaart over een minuut voor de uitkomst.';
+    }
     // De Meme van de Dag nu maken: in het hoofdkanaal (telt als de meme van vandaag) of als proef in
     // het testkanaal (claimt niets). Niet wachten: tekenen en plaatsen duurt even, de kaart toont de uitkomst.
     case 'memeNu':
