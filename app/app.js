@@ -986,7 +986,7 @@
   // Slack-login die nog loopt; aanmelden.js wist hem zelf).
   // kg_laatste (de laatste keuze per actie) en kg_uitkomst (de uitkomst in de tegel) zeggen wie u uitdaagde en hoe het
   // afliep: ook die gaan weg, anders ziet een volgend lid op dit toestel ze.
-  const VAN_HET_LID = ['kg_tab', INSTALLKAART, 'kg_faceid_vraag', 'kg_emoji_recent', 'kg_laatste', 'kg_uitkomst'];
+  const VAN_HET_LID = ['kg_tab', INSTALLKAART, 'kg_faceid_vraag', 'kg_emoji_recent', 'kg_laatste', 'kg_uitkomst', 'kg_cmd_recent'];
 
   // Na uitloggen, ontkoppelen of een 401: niets van dit lid blijft achter op het toestel.
   function uitgelogd() {
