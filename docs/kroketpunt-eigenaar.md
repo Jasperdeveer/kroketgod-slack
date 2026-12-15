@@ -26,9 +26,13 @@ Alle commando's draaien op de server (`ssh jspr@100.101.216.108`).
    docker restart kroketgod
    ```
 
-2. Test-ETH naar de botwallet laten sturen. Zoek op "Base Sepolia faucet"; er zijn er meerdere, onder andere van
-   Coinbase en Alchemy. De meeste vragen een CAPTCHA of een login, dus dit is handwerk. Plak het adres uit stap 1.
-   0,01 test-ETH is ruim genoeg: het contract en de nachtelijke transacties kosten op dit netwerk heel weinig gas.
+2. Test-ETH naar de botwallet laten sturen, met de faucet van Coinbase (de maker van Base): log in op
+   https://portal.cdp.coinbase.com, open links in het menu "Onchain Tools" en daaronder "Faucet" (of meteen
+   https://portal.cdp.coinbase.com/onchain-tools/faucet), kies Base Sepolia en ETH, plak het adres uit stap 1 en klik
+   op claimen. Inloggen en een eventuele CAPTCHA zijn handwerk. Elke claim geeft 0,0001 test-ETH; dat is genoeg om te
+   beginnen (in december 2026 kostte het contract ongeveer 0,000007), en het dashboard toont later hoeveel er nog is.
+   Lukt Coinbase niet, dan werkt https://faucet.chainstack.com (inloggen, één keer per 24 uur). De faucets van
+   Alchemy en QuickNode werken hier niet: die eisen dat het adres al echte ETH op het hoofdnetwerk heeft.
 
 3. Het contract op het testnetwerk zetten:
 
