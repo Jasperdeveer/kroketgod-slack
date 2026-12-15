@@ -95,7 +95,7 @@ naam, een symbool en een lijst houders.
 
 ### Eigen wallet koppelen
 
-- Een lid kan in plaats van zijn botwallet een eigen adres koppelen: in De Tempel (Ik → Mijn KROK → "Koppel je
+- Een lid kan in plaats van zijn botwallet een eigen adres koppelen: in De Tempel (Ik → kaart "Kroketpunt (KROK)" → "Koppel uw
   eigen wallet", adres plakken) of in Slack met `/kroketgod wallet koppel [adres]`. `/kroketgod wallet
   ontkoppel` (of de knop in De Tempel) zet hem terug op zijn botwallet.
 - Het adres moet een geldig EVM-adres zijn (met controlecijfers gecontroleerd). Geweigerd: het nuladres, het
@@ -111,7 +111,7 @@ naam, een symbool en een lijst houders.
   kopieerknop (in Slack als code om te kopiëren): netwerknaam `Base Sepolia`, RPC `https://sepolia.base.org`,
   netwerknummer `84532`, valuta `ETH`, verkenner `https://sepolia.basescan.org`, en voor de munt het
   contractadres, symbool `KROK` en `0` decimalen. Plus één regel tip: gebruik hier een nieuwe, aparte wallet,
-  anders kan iemand je adres aan je andere crypto koppelen.
+  anders kan iemand uw adres aan uw andere crypto koppelen.
 - Gecontroleerd op 15 dec 2026: MetaMask op iOS kan een eigen netwerk toevoegen en een munt importeren via het
   contractadres. Een adres alleen bekijken (watch-only) kan MetaMask op de telefoon niet; daarom koppelen met
   een eigen wallet.
@@ -130,7 +130,7 @@ naam, een symbool en een lijst houders.
 
 ### Wat leden zien
 
-- **De Tempel, tab Ik:** een kaart "Mijn KROK" met het saldo zoals het nu op de keten staat (en wanneer
+- **De Tempel, tab Ik:** een kaart "Kroketpunt (KROK)" met het saldo zoals het nu op de keten staat (en wanneer
   dat was), het wallet-adres (botwallet of eigen wallet), een knop "Bekijk op de blockchain" naar de verkenner
   en het koppelen/ontkoppelen van een eigen wallet. Leden zien alleen hun eigen wallet.
 - **Slack:** `/kroketgod wallet` geeft (alleen voor jou) hetzelfde, in de toon van de Kroket God, plus
@@ -160,6 +160,24 @@ naam, een symbool en een lijst houders.
   Tests gebruiken een vaste, openbaar bekende testzaadzin of een nepketen.
 - Wordt de zaadzin ooit gelekt, dan is de schade een testmunt zonder waarde; een nieuwe zaadzin en een nieuw
   contract lossen het op.
+
+## Taal (eis van Jasper: "1 kroketpunt, 2 kroketpunten. zorg dat taalgebruik allemaal klopt")
+
+- **Enkelvoud en meervoud:** een bedrag in een zin is altijd "1 kroketpunt", "0 kroketpunten", "2 kroketpunten",
+  ook in Slack, in De Tempel, op het dashboard en in logregels die een lid kan zien. Eén functie in
+  `lib/munt.js` maakt die tekst (bijv. `kroketpuntenTekst(n)`), getest met 0, 1, 2 en een groot getal; Slack en
+  De Tempel krijgen hun teksten van de server, dus nergens een tweede variant.
+- **Naam en symbool:** de munt heet "Kroketpunt", het symbool is "KROK" (hoofdletters, onveranderlijk: "5 KROK",
+  nooit "KROKs"). In onze eigen zinnen schrijven we het bedrag als kroketpunten; het symbool staat in titels en
+  bij de gegevens voor de wallet-app. Op de keten heet het contract `Kroketpunt` met symbool `KROK`; de
+  wallet-app toont daar zelf "5 KROK" van.
+- **Aanspreekvorm:** De Tempel en de Kroket God spreken leden aan met "u" en "uw" (zoals "Zet De Tempel op uw
+  beginscherm"). Dus "Koppel uw eigen wallet", "uw adres", nooit "je" of "jouw".
+- **Woorden:** "wallet", "blockchain" en "contractadres" blijven zo (zo heten ze ook in MetaMask). Verder gewoon
+  Nederlands, correct gespeld, zonder Engelse tussenwoorden waar een Nederlands woord bestaat.
+- **Controle:** alle nieuwe teksten voor leden staan bij elkaar in `lib/munt.js` (of één apart tekstbestand),
+  zodat ze in één keer na te lezen zijn. Een test controleert de meervoudsvormen, en de eindreview leest
+  spelling, enkelvoud/meervoud en u/uw na.
 
 ## Aan de bouwer
 
