@@ -1,0 +1,88 @@
+# Kroketpunt (KROK)
+
+De kroketpunten van het genootschap staan elke nacht om 05:10 ook als munt op een testnetwerk: Kroketpunt, symbool
+KROK, op Base Sepolia. De munt heeft geen waarde en is niet te kopen of te verkopen. `scores.json` blijft de bron:
+de keten volgt de ranglijst, ook bij de weekreset (maandagnacht staat alles op 0, het zakgeld van maandag
+verschijnt in de nacht van dinsdag).
+
+Elk lid krijgt een botwallet die de Kroket God beheert. Wie de munt in een eigen wallet-app wil zien, koppelt een
+eigen adres. Doorsturen kan in een wallet-app, maar de bot zet elke nacht alles terug naar de stand van de
+ranglijst.
+
+## Eenmalig door de eigenaar
+
+Alle commando's draaien op de server (`ssh jspr@100.101.216.108`).
+
+1. Zaadzin voor de botwallet maken en in de `.env` zetten:
+
+   ```bash
+   docker exec kroketgod node scripts/munt-sleutel.js
+   ```
+
+   Het script toont alleen het adres van de botwallet, nooit de zin. Staat er al een `MUNT_ZAADZIN` in de `.env`,
+   dan doet het niets. Herstart daarna de bot, zodat hij de zin inleest:
+
+   ```bash
+   docker restart kroketgod
+   ```
+
+2. Test-ETH naar de botwallet laten sturen. Zoek op "Base Sepolia faucet"; er zijn er meerdere, onder andere van
+   Coinbase en Alchemy. De meeste vragen een CAPTCHA of een login, dus dit is handwerk. Plak het adres uit stap 1.
+   0,01 test-ETH is ruim genoeg: het contract en de nachtelijke transacties kosten op dit netwerk heel weinig gas.
+
+3. Het contract op het testnetwerk zetten:
+
+   ```bash
+   docker exec kroketgod node scripts/munt-uitrol.js
+   ```
+
+   Het script controleert eerst of er test-ETH is, zet het contract neer met de botwallet als eigenaar, doet een
+   zelftest (1 kroketpunt op de botwallet en weer terug naar 0) en schrijft het contractadres in `munt.json`.
+   Daarna toont het een link naar de munt op de verkenner.
+
+4. Op het dashboard, kaart Kroketpunt (KROK): het vinkje aanzetten en eenmaal op "Nu synchroniseren" drukken.
+   Ververs de kaart na een minuut; onder "Laatste poging" staat dan de uitkomst.
+
+### Opnieuw beginnen
+
+Is de zaadzin kwijt of op straat geraakt, dan is de schade een testmunt zonder waarde. Haal de regel
+`MUNT_ZAADZIN` uit de `.env`, doe stap 1 en 2 opnieuw, en daarna:
+
+```bash
+docker exec kroketgod node scripts/munt-uitrol.js --opnieuw
+```
+
+Gekoppelde wallets en de nummers van de botwallets blijven staan. Leden die KROK in hun wallet-app hebben, moeten de
+munt daar opnieuw importeren met het nieuwe contractadres.
+
+### Als het misgaat
+
+- Op het dashboard staat "Het contract hoort niet bij deze botwallet": het contract in `munt.json` hoort niet bij
+  de huidige zaadzin. Rol opnieuw uit met `--opnieuw`.
+- Gas op: de nachtrun mislukt en probeert het de volgende nacht opnieuw. Stuur nieuw test-ETH naar de botwallet.
+- Netwerk plat: idem. Het spel merkt er niets van.
+
+De zaadzin staat alleen in de `.env` op de server: niet in git, logs, het dashboard of berichten.
+
+## Voor leden: KROK in MetaMask op de iPhone
+
+De menu's in MetaMask kunnen per versie iets anders heten. De kaart Kroketpunt (KROK) op de tab Ik in De Tempel
+heeft bij elk gegeven een kopieerknop.
+
+1. Installeer MetaMask uit de App Store en maak een nieuwe wallet aan. Gebruik liever een aparte wallet en niet een
+   die u al voor andere crypto gebruikt: wie uw adres kent, kan het anders aan die andere crypto koppelen. Schrijf
+   de herstelzin op papier en deel hem met niemand, ook niet met de Kroket God.
+2. Kopieer het adres van de wallet: tik bovenaan op de naam van de rekening. Het adres begint met 0x.
+3. Koppel het adres. In De Tempel: tab Ik, kaart Kroketpunt (KROK), "Koppel uw eigen wallet", en plak het adres. In
+   Slack kan het ook: `/kroketgod wallet koppel 0x...`.
+4. Voeg in MetaMask het netwerk toe (Netwerken, Netwerk toevoegen, handmatig):
+   - Netwerknaam: Base Sepolia
+   - RPC-URL: https://sepolia.base.org
+   - Netwerknummer (chain ID): 84532
+   - Valuta: ETH
+   - Blokverkenner: https://sepolia.basescan.org
+5. Kies het netwerk Base Sepolia en importeer de munt (Tokens, Token importeren) met het contractadres van de
+   kaart. Symbool KROK en 0 decimalen vult MetaMask meestal zelf in.
+
+Na de eerstvolgende nacht (05:10) staan uw kroketpunten als KROK in MetaMask. Terug naar de botwallet kan altijd:
+"Terug naar de botwallet" in De Tempel, of `/kroketgod wallet ontkoppel`.
