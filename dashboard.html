@@ -572,7 +572,8 @@ regisseur:`<div class="kpis" id="kp-regisseur"></div>
 ${panel('Niveau en effecten','hoe vaak hij ingrijpt en wat er loopt','<div id="r-effecten"></div>','h-effecten')}
 ${panel('De Rotte Kroket','trekking, afblazen en eerdere rondes','<div id="f-rotte"></div><div id="r-rotte"></div>')}
 ${panel('Meme van de Dag','werkdagen 15:30, uit het gesprek van vandaag','<div id="f-meme"></div><div id="r-meme"></div>','h-meme')}
-${panel('Emojigieterij','emoji van leden: voorstellen en de eigen lijst','<div id="f-emoji"></div><div id="r-emoji"></div>','h-emoji')}`,
+${panel('Emojigieterij','emoji van leden: voorstellen en de eigen lijst','<div id="f-emoji"></div><div id="r-emoji"></div>','h-emoji')}
+${panel('Kroketpunt (KROK)','de kroketpunten als munt op een testnetwerk, elke nacht 05:10','<div id="f-munt"></div><div id="r-munt"></div>','h-munt')}`,
 
 weekvijand:`<div class="kpis" id="kp-weekvijand"></div>
 <div class="grid">
@@ -908,6 +909,23 @@ function lijsten(d){
       ${kaart(m.laatste,'Laatste dag')}${kaart(m.proef,'Laatste proef')}<div class="h4">Deze week</div><div class="list">${week||'<div class="muted">nog geen memes</div>'}</div>`})(),
     'h-meme':(()=>{const m=d.meme||{};return m.bezig?'bezig':m.laatste?esc(m.laatste.status):(m.aan?'aan':'uit')})(),
     'r-emoji':emojiPaneel(d.emojiGieterij||{}),
+    'r-munt':(()=>{const m=d.munt||{};const kort=a=>esc(String(a).slice(0,6)+'…'+String(a).slice(-4));
+      const link=(u,t)=>typeof u==='string'&&u.startsWith('https://')?`<a href="${esc(u)}" target="_blank" rel="noopener noreferrer">${t}</a>`:t;
+      const tx=n=>+n===1?'1 transactie':fmtN(+n)+' transacties';const ST={klaar:'✅ klaar',overgeslagen:'⏭️ overgeslagen',fout:'❌ fout'};
+      const rij=(kop,waarde)=>`<div class="li"><b class="grow">${kop}</b><small>${waarde}</small></div>`;
+      const r=m.laatsteRun;const ls=m.laatsteSync;
+      return`<p class="hint">${m.aan?'Staat aan':'Staat uit'}${m.bezig?' · er loopt nu een synchronisatie':''}. Elke nacht om 05:10 zet de Kroket God de kroketpunten van elk lid op de blockchain (Base Sepolia, een testnetwerk). De munt heeft geen waarde en is niet te kopen of te verkopen.</p>`
+        +(!m.zaadzin?'<p class="hint"><b class="bad">Er staat nog geen MUNT_ZAADZIN in de .env van de server. Zie docs/kroketpunt-eigenaar.md.</b></p>':'')
+        +(m.eigenaarKlopt===false?'<p class="hint"><b class="bad">Het contract hoort niet bij deze botwallet: synchroniseren lukt niet. Sla de munt opnieuw met scripts/munt-uitrol.js --opnieuw.</b></p>':'')
+        +`<div class="list">${rij('Contract',m.contract?link(m.contractUrl,kort(m.contract)):'nog niet geslagen')}`
+        +rij('Botwallet',m.botAdres?link(m.botUrl,kort(m.botAdres)):'–')
+        +rij('Gas (test-ETH)',m.gas!=null?esc(m.gas)+' ETH':'nog onbekend')
+        +rij('Laatste sync',ls?esc(datum(ls.tijd))+' · '+(ls.txUrl?link(ls.txUrl,tx(ls.transacties)):tx(ls.transacties)):'nog nooit')
+        +rij('Laatste poging',r?esc(ST[r.status]||r.status)+' · '+esc(datum(r.tijd))+(r.reden?' · '+esc(r.reden):''):'nog nooit')
+        +rij('Wallets',+m.wallets===1?'1 lid':fmtN(+m.wallets||0)+' leden')
+        +rij('Eigen wallet gekoppeld',+m.gekoppeld===1?'1 lid':fmtN(+m.gekoppeld||0)+' leden')
+        +`</div><div class="row" style="margin-top:12px"><button class="btn gold" data-actie="muntSync">🪙 Nu synchroniseren</button></div>`})(),
+    'h-munt':(()=>{const m=d.munt||{};return m.bezig?'bezig':!m.aan?'uit':!m.contract?'niet geslagen':m.laatsteRun&&m.laatsteRun.status==='fout'?'fout':'aan'})(),
     'h-emoji':(()=>{const g=d.emojiGieterij||{};const n=(g.voorstellen||[]).filter(v=>v.status==='gevonden').length;return n?n+' klaar om op te nemen':(g.aan===false?'uit':(g.voorIedereen?'aan':'proef'))})(),
     'r-effecten':`<div class="row" style="margin-bottom:12px"><span class="muted">Niveau</span><div class="seg" role="group">${['uit','laag','normaal','wild'].map(n=>`<button type="button" class="${n===rg.niveau?'on':''}" data-do="niveau" data-v="${n}">${n}</button>`).join('')}</div><span class="muted">Schatkist <b style="color:var(--txt)">${fmtN(rg.schatkist||0)} pt</b></span></div>`
       +(effecten.length?effectChips(effecten):'<div class="muted">geen lopende effecten</div>'),
@@ -972,6 +990,7 @@ function formulieren(d){
 <div class="row" style="margin-top:14px"><button class="btn gold" data-save>💾 Opslaan</button><button class="btn" data-actie="resetCooldowns">♻️ Reset cooldowns</button><button class="btn" data-actie="ververseQuota">📊 Ververs quota</button><button class="btn" data-actie="statusMeldingen">📬 Statusmeldingen nu sturen</button><button class="btn" data-actie="appHomeVerversen">🏠 App Home verversen</button></div>`,
     'f-rotte':`<div class="fgrid"><div>${chk('i_rotteKroket',(d.rotteKroket||{}).aan,'De Rotte Kroket aan','Om de week sluipt er een verrader tussen de leden. Elk vinkje hier slaat zichzelf meteen op.')}
       <label class="field"><span>Eerste ronde: een maandag${tip('De rondes lopen om de week vanaf deze maandag. Leeg = de klok trekt nooit; dan kan het alleen met de knop Nu trekken.')}</span><input type="date" id="i_rotteKroketAnker" value="${esc((d.rotteKroket||{}).anker||'')}"></label></div></div>`,
+    'f-munt':`<div class="fgrid"><div>${chk('i_muntAan',!!(d.munt||{}).aan,'Kroketpunt (KROK) aan','Aan: elke nacht om 05:10 zet de Kroket God de kroketpunten van elk lid als KROK op de blockchain, en leden zien hun wallet met /kroketgod wallet en in De Tempel. Uit: geen synchronisatie en geen koppelen; de ranglijst blijft gewoon werken. Slaat zichzelf meteen op.')}</div></div>`,
     'f-meme':`<div class="fgrid"><div>${chk('i_memeVanDeDag',(d.meme||{}).aan!==false,'Meme van de Dag aan','Elke werkdag om 15:30 kiest de Kroket God een moment uit het gesprek van vandaag en plaatst er een geanimeerde meme van, met de emoji-versie in de draad. Niet in het weekend, op feestdagen of op een stille dag. Elk vinkje hier slaat zichzelf meteen op.')}</div>
   <label class="field"><span>Drempel${tip('De keurmeester geeft elke meme een cijfer van 1 tot 10 (een gewone dag is 4 tot 6). Alleen met minstens dit cijfer komt hij in het kanaal; anders slaat de Kroket God de dag over. De knop Meme nu maken en de proef negeren de drempel.')}</span><select id="i_memeDrempel">${[['soepel','soepel (6+)'],['normaal','normaal (7+)'],['streng','streng (8+)']].map(([v,t])=>`<option value="${v}"${(s.memeDrempel||'normaal')===v?' selected':''}>${t}</option>`).join('')}</select></label>
   <label class="field"><span>Hooguit per week${tip('Zoveel memes per week (maandag tot en met zondag), ook als er meer grappig genoeg zijn. Een meme via de knop telt mee, een proef niet.')}</span><select id="i_memePerWeek">${[[1,'1'],[2,'2'],[3,'3'],[5,'5 (elke werkdag)']].map(([v,t])=>`<option value="${v}"${+(s.memePerWeek||3)===v?' selected':''}>${t}</option>`).join('')}</select></label></div></div>`,
@@ -1097,7 +1116,7 @@ const later=ms=>()=>setTimeout(tick,ms||800);
 const ZELF_OPSLAAN={i_stil:'stilModus',i_weekend:'weekendRust',i_dm:'statusMeldingen',i_menties:'menties',i_test:'alleenTestkanaal',
   i_spaar:'spaarstand',i_allianties:'alliantiesActief',i_straattaal:'straattaal',i_emojiRegels:'emojiRegels',i_emojiSlim:'emojiSlim',
   i_casinoAan:'casinoAan',i_rotteKroket:'rotteKroket',i_memeVanDeDag:'memeVanDeDag',i_emojiGieterij:'emojiGieterij',
-  i_emojiVoorIedereen:'emojiVoorIedereen',i_emojiTekening:'emojiTekening',i_emojiSpot:'emojiSpot',i_emojiZelfkritiek:'emojiZelfkritiek',i_tempelUitnodiging:'tempelUitnodiging'};
+  i_emojiVoorIedereen:'emojiVoorIedereen',i_emojiTekening:'emojiTekening',i_emojiSpot:'emojiSpot',i_emojiZelfkritiek:'emojiZelfkritiek',i_tempelUitnodiging:'tempelUitnodiging',i_muntAan:'muntAan'};
 document.addEventListener('change',e=>{const t=e.target;if(!t||t.type!=='checkbox')return;
   if(t.hasAttribute('data-prov')){post('/api/instellingen',{providerUit:providersUit()},'Opgeslagen').then(later(300));return;}
   const k=ZELF_OPSLAAN[t.id];if(k)post('/api/instellingen',{[k]:t.checked},'Opgeslagen').then(later(300));});
