@@ -177,7 +177,7 @@
     for (const l of [...begint, ...bevat]) {
       const invoeg = (uit.noeming ? '@' : '') + l.naam + (meer ? ' ' : '');
       if (invoeg === s.slice(p)) continue;
-      uit.lid({ soort: 'keuze', rol: 'lid', label: l.naam, invoeg, van: p, ...(uit.noeming && { noeming: { naam: l.naam, id: l.id } }) });
+      uit.lid({ soort: 'keuze', rol: 'lid', label: l.naam, id: l.id, invoeg, van: p, ...(uit.noeming && { noeming: { naam: l.naam, id: l.id } }) });
     }
   }
 

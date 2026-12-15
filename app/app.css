@@ -1373,6 +1373,21 @@ html.typt .naar-onder { bottom: calc(max(6px, var(--toetsenbord, 0px)) + var(--i
 .noem:active, .noem:focus-visible { background: var(--vlak-2); }
 .noem-avatar { width: 28px; height: 28px; border-radius: 50%; font-size: 11px; object-fit: cover; }
 
+/* De commandohulp (commandohulp.js, kanaal-invoer.js): dezelfde lijst als de @-lijst, met twee regels per suggestie */
+.invoer-commandoknop { color: var(--tint); }
+.invoer-commandoknop svg { width: 25px; height: 25px; }
+.noemlijst--hulp { max-height: 248px; }
+.hulp { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 44px; padding: 5px 10px; border: 0; border-radius: 8px; background: none; color: var(--tekst); text-align: left; cursor: pointer; }
+.hulp:active, .hulp:focus-visible { background: var(--vlak-2); }
+.hulp[aria-selected="true"] { background: var(--goud-zacht); box-shadow: inset 0 0 0 1px var(--kaart-rand); }
+.hulp-tekst { display: flex; flex: 1; flex-direction: column; gap: 1px; min-width: 0; }
+.hulp-label { font-size: 16px; line-height: 1.3; overflow-wrap: anywhere; }
+.hulp-code { font: 600 15px/1.3 ui-monospace, Menlo, monospace; }
+.hulp-veld { color: var(--zacht); font-weight: 400; font-style: italic; }
+.hulp-uitleg { overflow: hidden; color: var(--dim); font-size: 13px; line-height: 1.3; white-space: nowrap; text-overflow: ellipsis; }
+.hulp-kop { padding: 8px 10px 3px; color: var(--goud); font-size: 11.5px; font-weight: 700; letter-spacing: 1.2px; text-transform: uppercase; }
+.hulp-hint { padding: 10px; color: var(--dim); font-size: 14px; font-style: italic; }
+
 /* Een draad: een hoog vel met zijn eigen invoerveld onderaan */
 .vel--draad { height: calc(100% - var(--boven) - 12px - var(--toetsenbord, 0px)); }
 .vel--draad .vel-inhoud { flex: 1; padding: 4px 0 12px; }

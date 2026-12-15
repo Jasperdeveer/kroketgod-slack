@@ -47,6 +47,7 @@
 <script src="meldingen.js" defer></script>
 <script src="aanmelden.js" defer></script>
 <script src="emojikiezer.js" defer></script>
+<script src="commandohulp.js" defer></script>
 <script src="kanaal-invoer.js" defer></script>
 <script src="kanaal.js" defer></script>
 </head>
@@ -204,7 +205,8 @@
     <div class="invoer-rij">
       <button type="button" class="invoer-knop invoer-fotoknop" aria-label="Foto toevoegen"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="6" width="18" height="14" rx="3"/><path d="M8.5 6 10 3.5h4L15.5 6"/><circle cx="12" cy="13" r="3.6"/></svg></button>
       <input type="file" class="invoer-bestand" accept="image/*" hidden>
-      <textarea class="invoer invoer-tekst" rows="1" placeholder="Spreek tot Het Kanaal" aria-label="Bericht" enterkeyhint="send" autocomplete="off"></textarea>
+      <button type="button" class="invoer-knop invoer-commandoknop" aria-label="Commando voor de Kroket God"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="3.5" width="17" height="17" rx="5"/><path d="M14.2 7.2 9.8 16.8"/></svg></button>
+      <textarea class="invoer invoer-tekst" rows="1" placeholder="Spreek tot Het Kanaal" aria-label="Bericht" aria-autocomplete="list" enterkeyhint="send" autocomplete="off"></textarea>
       <button type="button" class="invoer-knop invoer-stuur" aria-label="Verstuur" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 19V5M5.5 11.5 12 5l6.5 6.5"/></svg></button>
     </div>
     <div class="invoer-koppel" hidden>

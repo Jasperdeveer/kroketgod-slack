@@ -7,6 +7,11 @@
 // - bewerken van een eigen bericht gebeurt hier ook (kanaal.js roept bewerk(m) aan)
 // - in stand slack zonder Slack-koppeling staat er "Koppel Slack om mee te praten", plus een knop voor alleen
 //   /kroketgod: spelen mag wel
+// - de commandohulp: de /-knop zet "/kroketgod " neer, en zolang de tekst met / begint, toont de lijst boven het veld
+//   wat er op de plek van de cursor past (commandohulp.js rekent, dit bestand tekent). Een tik vult in en toont meteen de
+//   volgende stap; versturen doet het lid altijd zelf. De lijst en de knop houden de focus in het tekstvak
+//   (mousedown → preventDefault), zodat het toetsenbord open blijft. Op een computer: pijltjes, Tab vult aan, Enter
+//   kiest alleen een suggestie die met de pijltjes gekozen is, Escape sluit.
 // Geen innerHTML: alles is DOM uit het sjabloon in index.html.
 
 'use strict';
@@ -15,6 +20,8 @@
   const T = () => window.Tempel;
   const I = window.TempelInstellingen;
   const O = window.Opmaak;
+  const H = window.CommandoHulp;
+  let lijstTeller = 0; // een eigen id per lijst: het kanaal en elke draad hebben een invoerveld
   const MAX_TEKENS = 4000;
   const MAX_FOTO = 10 * 1024 * 1024;
   const COMMANDO = /^\/kroketgod(\s|$)/i;
@@ -69,13 +76,20 @@
     const bestandVeld = $('.invoer-bestand');
     const lijst = $('.noemlijst');
     const status = $('.invoer-status');
+    const commandoKnop = $('.invoer-commandoknop');
     if (draad) ta.placeholder = 'Antwoord in deze draad';
+    lijstTeller += 1;
+    lijst.id = `invoerlijst-${lijstTeller}`;
+    ta.setAttribute('aria-controls', lijst.id);
+    ta.setAttribute('aria-expanded', 'false');
 
-    let gekozen = []; // [{ naam, id }]: de mentions uit de @-lijst
+    let gekozen = []; // [{ naam, id }]: de mentions uit de @-lijst (en een noeming uit de commandohulp bij fluister)
     let foto = null; // het gekozen bestand
     let bewerkTs = null; // in bewerkmodus: de ts van het eigen bericht
     let alleenCommando = false; // stand slack zonder koppeling: alleen /kroketgod
     let bezig = false;
+    let modus = null; // zolang de lijst open is: 'noem' (de @-lijst) of 'hulp' (de commandohulp)
+    let hulp = { keuzes: [], actief: -1 }; // de keuzes in de commandohulp en welke met de pijltjes gekozen is
 
     // ── Hoe de balk eruitziet ──
     function zetStand() {
@@ -83,6 +97,7 @@
       $('.invoer-koppel').hidden = praten || alleenCommando;
       $('.invoer-rij').hidden = !praten && !alleenCommando;
       fotoKnop.hidden = !praten || !!bewerkTs;
+      commandoKnop.hidden = !!bewerkTs; // een bewerkt bericht wordt nooit een commando
       if (!praten && alleenCommando) ta.placeholder = '/kroketgod …';
       werkKnoppenBij();
       opGrootte();
@@ -91,6 +106,7 @@
     function werkKnoppenBij() {
       stuur.disabled = bezig || (!ta.value.trim() && !foto);
       fotoKnop.disabled = bezig;
+      commandoKnop.disabled = bezig || !!foto; // met een foto erbij gaat de tekst als onderschrift, niet als commando
       ta.readOnly = bezig;
     }
 
@@ -117,8 +133,33 @@
       werkKnoppenBij();
     }
 
-    // ── @-lijst ──
-    function sluitLijst() { lijst.hidden = true; lijst.textContent = ''; opGrootte(); }
+    // ── De lijst boven het veld: de @-lijst of de commandohulp ──
+    function sluitLijst() {
+      lijst.hidden = true;
+      lijst.textContent = '';
+      lijst.classList.remove('noemlijst--hulp');
+      modus = null;
+      hulp = { keuzes: [], actief: -1 };
+      ta.setAttribute('aria-expanded', 'false');
+      ta.removeAttribute('aria-activedescendant');
+      opGrootte();
+    }
+
+    function openLijst(soort) {
+      modus = soort;
+      lijst.classList.toggle('noemlijst--hulp', soort === 'hulp');
+      lijst.setAttribute('aria-label', soort === 'hulp' ? 'Commando voor de Kroket God' : 'Noem een lid');
+      lijst.hidden = false;
+      ta.setAttribute('aria-expanded', 'true');
+      opGrootte();
+    }
+
+    // Een tekst die met / begint, krijgt de commandohulp; anders de @-lijst (niet in een commando: daar gaf een gekozen
+    // lid <@ID>, en de handlers zoeken op naam). Niet bij een bewerking of een foto: dat wordt nooit een commando.
+    function werkLijstBij() {
+      if (H && ta.value.startsWith('/') && !bewerkTs && !foto) return toonHulp();
+      return zoekNoem();
+    }
 
     function zoekNoem() {
       const voor = ta.value.slice(0, ta.selectionStart);
@@ -145,9 +186,140 @@
         li.append(b);
         lijst.append(li);
       }
-      lijst.hidden = false;
-      opGrootte();
+      openLijst('noem');
       return undefined;
+    }
+
+    // ── De commandohulp ──
+    // De regels en de leden komen uit de stand: de bijnamen, die de handlers vinden; het lid zelf niet. De avatar uit de
+    // ledenlijst van het kanaal, als die er een heeft.
+    function hulpRegels() {
+      const s = T().stand;
+      return s && Array.isArray(s.commandoregels) ? s.commandoregels : [];
+    }
+    function hulpLeden() {
+      const s = T().stand;
+      if (!s || !Array.isArray(s.leden)) return [];
+      const ik = s.ik && s.ik.id;
+      const metAvatar = new Set(leden().filter((l) => l.avatar).map((l) => l.id));
+      return s.leden
+        .filter((l) => l && typeof l.id === 'string' && l.id !== ik && typeof l.naam === 'string' && l.naam.trim())
+        .map((l) => ({ id: l.id, naam: l.naam, avatar: metAvatar.has(l.id) }));
+    }
+    function leesRecent() {
+      try {
+        const x = JSON.parse(localStorage.getItem(H.RECENT_SLEUTEL) || '[]');
+        return Array.isArray(x) ? x : [];
+      } catch { return []; }
+    }
+    function bewaarRecent(ruw) {
+      const gebruik = H && H.sjabloonVan(ruw, hulpRegels());
+      if (!gebruik) return;
+      try { localStorage.setItem(H.RECENT_SLEUTEL, JSON.stringify(H.onthoud(leesRecent(), gebruik))); } catch { /* vol of privé: dan niet */ }
+    }
+
+    // Een sjabloon als tekst, met de velden ([naam]) gedempt.
+    function sjabloonTekst(label, el2) {
+      for (const stuk of label.split(/(\[[^\]]+\])/)) {
+        if (!stuk) continue;
+        if (stuk.startsWith('[')) {
+          const v = document.createElement('span');
+          v.className = 'hulp-veld';
+          v.textContent = stuk;
+          el2.append(v);
+        } else el2.append(document.createTextNode(stuk));
+      }
+    }
+
+    function toonHulp() {
+      if (ta.selectionStart !== ta.selectionEnd) return sluitLijst();
+      const metLeden = hulpLeden();
+      const { items } = H.analyseer(ta.value, ta.selectionStart, { regels: hulpRegels(), leden: metLeden, recent: leesRecent() });
+      if (!items.length) return sluitLijst();
+      const perId = new Map(metLeden.map((l) => [l.id, l]));
+      const keuzes = [];
+      lijst.textContent = '';
+      for (const it of items) {
+        const li = document.createElement('li');
+        li.setAttribute('role', 'presentation');
+        if (it.soort !== 'keuze') {
+          li.className = it.soort === 'kop' ? 'hulp-kop' : 'hulp-hint';
+          li.textContent = it.tekst;
+          lijst.append(li);
+          continue;
+        }
+        const b = document.createElement('button');
+        b.type = 'button';
+        b.className = 'hulp';
+        b.id = `${lijst.id}-${keuzes.length}`;
+        b.dataset.i = String(keuzes.length);
+        b.setAttribute('role', 'option');
+        b.setAttribute('aria-selected', 'false');
+        if (it.rol === 'lid') b.append(avatar(perId.get(it.id) || { id: it.id, naam: it.label }));
+        const tekst = document.createElement('span');
+        tekst.className = 'hulp-tekst';
+        const label = document.createElement('span');
+        label.className = it.rol === 'lid' || it.rol === 'en' ? 'hulp-label' : 'hulp-label hulp-code';
+        if (it.rol === 'commando') sjabloonTekst(it.label, label);
+        else label.textContent = it.label;
+        tekst.append(label);
+        if (it.uitleg) {
+          const uitleg = document.createElement('span');
+          uitleg.className = 'hulp-uitleg';
+          uitleg.textContent = it.uitleg;
+          tekst.append(uitleg);
+        }
+        b.append(tekst);
+        li.append(b);
+        lijst.append(li);
+        keuzes.push(it);
+      }
+      hulp = { keuzes, actief: -1 };
+      ta.removeAttribute('aria-activedescendant');
+      lijst.scrollTop = 0;
+      openLijst('hulp');
+      return undefined;
+    }
+
+    // Met de pijltjes: welke suggestie Enter of Tab kiest.
+    function zetActief(n) {
+      const knoppen = lijst.querySelectorAll('.hulp');
+      if (!knoppen.length) return;
+      hulp.actief = (n + knoppen.length) % knoppen.length;
+      knoppen.forEach((k, i) => k.setAttribute('aria-selected', String(i === hulp.actief)));
+      ta.setAttribute('aria-activedescendant', knoppen[hulp.actief].id);
+      knoppen[hulp.actief].scrollIntoView({ block: 'nearest' });
+    }
+
+    // Een suggestie invullen, en meteen de volgende stap tonen. Versturen doet het lid zelf.
+    function kiesHulp(i) {
+      const it = hulp.keuzes[i];
+      if (!it) return;
+      const { tekst, cursor } = H.kies(ta.value, it);
+      ta.value = tekst;
+      ta.focus();
+      ta.setSelectionRange(cursor, cursor);
+      if (it.noeming && !gekozen.some((g) => g.id === it.noeming.id && g.naam === it.noeming.naam)) gekozen.push({ naam: it.noeming.naam, id: it.noeming.id });
+      groei();
+      werkKnoppenBij();
+      toonHulp();
+    }
+
+    // De /-knop: "/kroketgod " in een leeg veld (of in plaats van een begonnen /woord), ervoor bij andere tekst; staat er al
+    // een commando, dan blijft de tekst staan. Daarna de lijst.
+    function zetCommando() {
+      const kaal = ta.value.trim();
+      let nieuw = null;
+      if (!kaal || /^\/\S*$/.test(kaal)) nieuw = '/kroketgod ';
+      else if (!COMMANDO.test(kaal)) nieuw = `/kroketgod ${ta.value.trimStart()}`;
+      ta.focus();
+      if (nieuw !== null) {
+        ta.value = nieuw;
+        ta.setSelectionRange(nieuw.length, nieuw.length);
+      }
+      groei();
+      werkKnoppenBij();
+      werkLijstBij();
     }
 
     function avatar(l) {
@@ -190,6 +362,7 @@
     // ── Foto ──
     function zetFoto(bestand) {
       foto = bestand;
+      if (bestand && modus === 'hulp') sluitLijst(); // met een foto wordt het geen commando
       $('.invoer-foto-kaart').hidden = !bestand;
       $('.invoer-foto-naam').textContent = bestand ? bestand.name || 'Foto' : '';
       if (bestand) duim($('.invoer-duim'), bestand);
@@ -262,6 +435,7 @@
         return;
       }
       const bewerkt = !!bewerkTs;
+      if (commando) bewaarRecent(ruw);
       leeg();
       if (commando) opCommando(r.data.effecten || []);
       else opGeplaatst({ ts: r.data.ts, bewerkt });
@@ -273,6 +447,8 @@
       if (!t || t.disabled) return;
       if (t === stuur) verstuur();
       else if (t === fotoKnop) bestandVeld.click();
+      else if (t === commandoKnop) zetCommando();
+      else if (t.classList.contains('hulp')) kiesHulp(Number(t.dataset.i));
       else if (t.classList.contains('noem')) kiesNoem(t.dataset.id);
       else if (t.classList.contains('invoer-foto-weg')) zetFoto(null);
       else if (t.classList.contains('invoer-annuleer')) leeg();
@@ -282,9 +458,15 @@
         zetStand();
         if (!ta.value) ta.value = '/kroketgod ';
         ta.focus();
+        ta.setSelectionRange(ta.value.length, ta.value.length);
+        groei();
         werkKnoppenBij();
+        werkLijstBij();
       }
     });
+    // Een tik op de lijst of de /-knop haalt de focus niet uit het tekstvak: zo blijft het toetsenbord open.
+    lijst.addEventListener('mousedown', (ev) => ev.preventDefault());
+    commandoKnop.addEventListener('mousedown', (ev) => ev.preventDefault());
     bestandVeld.addEventListener('change', () => {
       const f = bestandVeld.files && bestandVeld.files[0];
       if (!f) return;
@@ -292,12 +474,26 @@
       zetFoto(f);
       ta.focus();
     });
-    ta.addEventListener('input', () => { groei(); werkKnoppenBij(); zoekNoem(); });
-    ta.addEventListener('click', zoekNoem);
+    ta.addEventListener('input', () => { groei(); werkKnoppenBij(); werkLijstBij(); });
+    ta.addEventListener('click', werkLijstBij);
+    // De cursor met de pijltjes verplaatsen (een computer): de lijst volgt.
+    ta.addEventListener('keyup', (ev) => { if (['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(ev.key)) werkLijstBij(); });
+    // Weg uit het veld (de focus elders): de commandohulp gaat dicht. Pas na een tel, zodat een tik op de lijst eerst
+    // landt (kiesHulp zet de focus terug).
+    ta.addEventListener('blur', () => setTimeout(() => { if (modus === 'hulp' && document.activeElement !== ta) sluitLijst(); }, 250));
     ta.addEventListener('keydown', (ev) => {
       if (ev.key === 'Escape') { if (!lijst.hidden) sluitLijst(); else if (bewerkTs) leeg(); return; }
-      if (ev.key !== 'Enter' || ev.shiftKey || ev.isComposing) return;
-      if (!lijst.hidden) { ev.preventDefault(); kiesNoem(lijst.querySelector('.noem')?.dataset.id); return; }
+      if (ev.isComposing) return;
+      if (modus === 'hulp' && hulp.keuzes.length) {
+        const n = hulp.keuzes.length;
+        if (ev.key === 'ArrowDown') { ev.preventDefault(); zetActief(hulp.actief < 0 ? 0 : hulp.actief + 1); return; }
+        if (ev.key === 'ArrowUp') { ev.preventDefault(); zetActief(hulp.actief < 0 ? n - 1 : hulp.actief - 1); return; }
+        if (ev.key === 'Tab' && !ev.shiftKey) { ev.preventDefault(); kiesHulp(hulp.actief >= 0 ? hulp.actief : 0); return; }
+        // Enter kiest alleen wat met de pijltjes gekozen is; anders verstuurt hij, zoals altijd.
+        if (ev.key === 'Enter' && !ev.shiftKey && hulp.actief >= 0) { ev.preventDefault(); kiesHulp(hulp.actief); return; }
+      }
+      if (ev.key !== 'Enter' || ev.shiftKey) return;
+      if (modus === 'noem') { ev.preventDefault(); kiesNoem(lijst.querySelector('.noem')?.dataset.id); return; }
       if (aanraak()) return; // op een telefoon is Enter een nieuwe regel, zoals in Berichten
       ev.preventDefault();
       verstuur();
