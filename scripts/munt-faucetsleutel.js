@@ -62,13 +62,14 @@ async function voerUit({ pad, sleutelId, geheim, fetch, log = console.log, fout 
   return 0;
 }
 
-// Eén regel vragen; met stil=true zonder echo van wat er getypt wordt.
-function vraag(rl, uit, tekst, stil) {
+// Eén regel vragen; de vraagtekst gaat naar rl.question zodat readline hem niet wist. Met stil=true wordt alleen de
+// vraagtekst getoond en niets van wat er getypt wordt.
+function vraag(rl, tekst, stil) {
   return new Promise((klaar) => {
-    uit.write(tekst);
-    if (stil) rl._writeToOutput = () => {};
-    rl.question('', (antwoord) => {
-      if (stil) { rl._writeToOutput = rl.constructor.prototype._writeToOutput; uit.write('\n'); }
+    const echo = rl._writeToOutput;
+    if (stil) rl._writeToOutput = (s) => { if (s.startsWith(tekst)) rl.output.write(tekst); };
+    rl.question(tekst, (antwoord) => {
+      if (stil) { rl._writeToOutput = echo; rl.output.write('\n'); }
       klaar(antwoord);
     });
   });
@@ -80,8 +81,8 @@ async function hoofd(argv) {
   let geheim;
   if (process.stdin.isTTY) {
     const rl = readline.createInterface({ input: process.stdin, output: process.stdout, terminal: true });
-    sleutelId = await vraag(rl, process.stdout, 'Sleutel-id van de CDP Secret API Key: ', false);
-    geheim = await vraag(rl, process.stdout, 'Geheim (wordt niet getoond): ', true);
+    sleutelId = await vraag(rl, 'Sleutel-id van de CDP Secret API Key: ', false);
+    geheim = await vraag(rl, 'Geheim (wordt niet getoond): ', true);
     rl.close();
   } else {
     const regels = [];
@@ -93,4 +94,4 @@ async function hoofd(argv) {
 
 if (require.main === module) hoofd(process.argv.slice(2)).then((c) => { process.exitCode = c; });
 
-module.exports = { voegFaucetSleutelToe, voerUit };
+module.exports = { voegFaucetSleutelToe, voerUit, vraag };
