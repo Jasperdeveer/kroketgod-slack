@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Kroketpunt (KROK): de kroketpunten van het genootschap als memecoin op het testnetwerk van Base.
-// Geen waarde, geen handel. De Kroket God (eigenaar) zet elke nacht de saldi gelijk aan de ranglijst.
+// Geen waarde, geen handel. De Kroket God (eigenaar) zet saldi gelijk aan de ranglijst én boekt elke betaling als eigen overboeking.
 pragma solidity >=0.8.20 <0.10.0;
 
 contract Kroketpunt {
@@ -42,6 +42,26 @@ contract Kroketpunt {
                 balanceOf[a] = nieuw;
                 emit Transfer(a, address(0), oud - nieuw);
             }
+        }
+    }
+
+    /// Boekt betalingen als eigen overboekingen, alleen voor de eigenaar. Heeft de betaler te weinig,
+    /// dan wordt eerst het tekort bijgemaakt (Transfer vanaf het nuladres). Bedrag 0 wordt overgeslagen.
+    function boek(address[] calldata van, address[] calldata naar, uint256[] calldata bedrag) external {
+        require(msg.sender == eigenaar, "alleen de Kroket God");
+        require(van.length == naar.length && van.length == bedrag.length, "lijsten ongelijk");
+        for (uint256 i = 0; i < van.length; i++) {
+            if (bedrag[i] == 0) continue;
+            require(van[i] != address(0) && naar[i] != address(0), "nuladres");
+            uint256 saldo = balanceOf[van[i]];
+            if (saldo < bedrag[i]) {
+                uint256 tekort = bedrag[i] - saldo;
+                totalSupply += tekort;
+                balanceOf[van[i]] = saldo + tekort;
+                _noteerHouder(van[i]);
+                emit Transfer(address(0), van[i], tekort);
+            }
+            _verplaats(van[i], naar[i], bedrag[i]);
         }
     }
 
