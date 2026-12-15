@@ -18639,11 +18639,15 @@ planCron(`*/${STATUS_MELD_MINUTEN} * * * *`, async () => {
 const PUSH_RONDE_MS = 5 * 60_000;
 // Wat openstaat, met kanHandelen bij een deadline met knoppen: een deadline met één knop heeft al een actie, een met
 // meer (de veiling: +1 of +3; een claim: vergeven, vergelden, laten liggen) niet, maar ook daar kan het lid iets doen.
+// Een stemming waarin het lid al stemde, valt weg: geen "bijna te laat" voor wie al koos (zoals het stembord), en zo
+// komt zijn geheime stem ook nooit in de buurt van het vergrendelscherm.
 function seintjeItemsVoor(userId, nu) {
   const speelt = !!loadMembers()[userId] && !isVerbannen(userId);
   const d = speelt ? uwBeurtDelen(userId, nu) : { info: [], acties: [], status: {}, deadlines: [] };
   const metKnoppen = new Set(d.deadlines.filter((x) => (x.knoppen || []).length).map((x) => x.sleutel));
+  const gestemd = new Set(d.deadlines.filter((x) => x.soort === 'stemming' && x.gestemd).map((x) => x.sleutel));
   return openstaandVoor(userId, nu, { speelt, d })
+    .filter((x) => !gestemd.has(x.sleutel))
     .map((x) => (!x.actie && metKnoppen.has(x.sleutel) ? { ...x, kanHandelen: true } : x));
 }
 registreerFeature({ naam: 'pushseintjes', state: ['seintjes.json', 'ingehaald.json'] });
@@ -20778,7 +20782,7 @@ function uwBeurtDelen(userId, nu = Date.now()) {
     const kort = `over ${naam(s.zaak.doel)} (${s.zaak.grond === 'ketterij' ? 'ketterij' : 'twee gele kaarten in dertig dagen'}), stem vóór ${hhmmAms(s.zaak.sluitTs)}.` +
       `${eigen ? ` U stemde *${eigen === 'vrij' ? 'vrijspraak' : eigen}*, wijzigen kan.` : ''}`;
     items.push({ tekst: `⚖️ *Licht tribunaal* ${kort}`,
-      sleutel: `licht-tribunaal:${s.zaak.id}`, soort: 'stemming', titel: 'Licht tribunaal', kort, tot: s.zaak.sluitTs, knoppen: [
+      sleutel: `licht-tribunaal:${s.zaak.id}`, soort: 'stemming', titel: 'Licht tribunaal', kort, tot: s.zaak.sluitTs, gestemd: !!eigen, knoppen: [
       knop('Boete', 'regie_zaak_boete', { value: s.zaak.id, style: 'danger' }),
       knop('Schandtitel', 'regie_zaak_titel', { value: s.zaak.id }),
       knop('Vrijspraak', 'regie_zaak_vrij', { value: s.zaak.id, style: 'primary' }),
@@ -20790,7 +20794,7 @@ function uwBeurtDelen(userId, nu = Date.now()) {
     const kort = `beschuldigde ${naam(tribunaal.doelwitId)}. ` +
       `${eigenStem ? `U stemde *${eigenStem}* (wijzigbaar, en geheim).` : 'U heeft nog niet gestemd.'}`;
     items.push({ tekst: `⚖️ *Tribunaal der Vergetelheid:* ${kort}`,
-      sleutel: `tribunaal:${tribunaal.gestart ?? tribunaal.doelwitId}`, soort: 'stemming', titel: 'Tribunaal der Vergetelheid', kort, tot: tribunaal.sluitTs, knoppen: [
+      sleutel: `tribunaal:${tribunaal.gestart ?? tribunaal.doelwitId}`, soort: 'stemming', titel: 'Tribunaal der Vergetelheid', kort, tot: tribunaal.sluitTs, gestemd: !!eigenStem, knoppen: [
       knop('⚖️ Vóór verwijdering', 'tribunaal_voor', { style: 'danger' }),
       knop('🛡️ Tegen', 'tribunaal_tegen', { style: 'primary' }),
     ] });

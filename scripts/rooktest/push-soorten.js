@@ -161,6 +161,24 @@ require('./harnas.js')(async (h) => {
   pushes.length = 0;
   for (let i = 0; i < 6; i++) await h.index.pushRonde(nu + 5 * 60_000 + i * 1000);
   h.ok(!pushes.some((p) => p.soort === 'seintje' && /Veiling/.test(p.tekst)), 'de volgende rondes niet nog eens');
+  // Een geheime stem komt nooit op het vergrendelscherm, en wie al stemde krijgt geen "bijna te laat". Twee tribunalen
+  // sluiten over 40 minuten; UB stemde in beide, UC in geen van beide.
+  let regieVoor = null;
+  try { regieVoor = h.lees('regie.json'); } catch { /* nog geen regie.json */ }
+  h.schrijf('tribunaal.json', { fase: 'stemming', doelwitId: 'UD', gestart: nu, sluitTs: nu + 40 * 60_000, stemmen: { UB: 'voor' } });
+  h.schrijf('regie.json', { ...(regieVoor || {}), zaak: { id: 'zaak-rook', doel: 'UE', grond: 'ketterij', sluitTs: nu + 41 * 60_000, stemmen: { UB: 'boete' } } });
+  const stemItems = (id) => h.index.seintjeItemsVoor(id, nu + 6 * 60_000).filter((x) => x.soort === 'stemming' && x.dringend);
+  h.ok(stemItems('UB').length === 0, `wie al stemde, krijgt geen seintje voor die stemming (${JSON.stringify(stemItems('UB'))})`);
+  h.ok(stemItems('UC').length === 2, `wie nog niet stemde wel, voor beide tribunalen (${stemItems('UC').map((x) => x.titel)})`);
+  pushes.length = 0;
+  for (let i = 0; i < 4; i++) await h.index.pushRonde(nu + 6 * 60_000 + i * 1000);
+  const stemSeintjes = pushes.filter((p) => p.soort === 'seintje' && /tribunaal/i.test(p.tekst));
+  h.ok(stemSeintjes.length === 2 && stemSeintjes.every((p) => p.userId === 'UC'),
+    `alleen UC krijgt de twee tribunaalseintjes (${JSON.stringify(stemSeintjes)})`);
+  h.ok(!pushes.some((p) => /stemde|boete|vrijspraak|\bvoor\b.*geheim/i.test(p.tekst)),
+    `geen seintje noemt een stem (${JSON.stringify(pushes.map((p) => p.tekst))})`);
+  h.schrijf('tribunaal.json', null);
+  if (regieVoor) h.schrijf('regie.json', regieVoor); else require('node:fs').rmSync(require('node:path').join(h.state, 'regie.json'), { force: true });
   // Ingehaald: Delta wint 25 punten en gaat UC voorbij. UC heeft ingehaald standaard uit, UB zet hem aan.
   h.index.appPush.zetVoorkeur('UB', 'ingehaald', true);
   // De punten verschuiven in het proces zelf, zoals in productie (niet door het bestand van buiten te overschrijven).
