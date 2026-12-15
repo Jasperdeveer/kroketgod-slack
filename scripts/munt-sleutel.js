@@ -42,10 +42,17 @@ function hoofd(argv) {
     console.error(e.message);
     return 1;
   }
+  // Eerst het adres bepalen en pas daarna schrijven: mislukt dit, dan staat er niets in de .env en kan het opnieuw.
+  let botAdres;
+  let NETWERK;
+  try {
+    ({ NETWERK } = require('../lib/munt.js'));
+    ({ botAdres } = require('../lib/muntketen.js').adresDeriveerder(geheim));
+  } catch {
+    console.error('Het adres van de botwallet kon niet worden bepaald. Er is niets geschreven.');
+    return 1;
+  }
   fs.appendFileSync(pad, nieuw.slice(oud.length));
-  const { adresDeriveerder } = require('../lib/muntketen.js');
-  const { NETWERK } = require('../lib/munt.js');
-  const { botAdres } = adresDeriveerder(geheim);
   console.log('De zaadzin staat in de .env (niet getoond, ook niet in een log).');
   console.log(`Adres van de botwallet: ${botAdres}`);
   console.log(`Op de verkenner: ${NETWERK.verkenner}/address/${botAdres}`);

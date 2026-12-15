@@ -36,7 +36,7 @@ async function hoofd(argv) {
   require('dotenv').config({ path: require('path').join(__dirname, '..', '.env'), quiet: true });
   const { ContractFactory, JsonRpcProvider, Network, HDNodeWallet, formatEther } = require('ethers');
   const { NETWERK } = require('../lib/munt.js');
-  const { ARTEFACT, BOT_PAD } = require('../lib/muntketen.js');
+  const { laadArtefact, BOT_PAD } = require('../lib/muntketen.js');
   const { schoon } = require('../lib/muntsync.js');
   const { readJSON, writeJSON } = require('../lib/state.js');
   const opnieuw = argv.includes('--opnieuw');
@@ -58,7 +58,7 @@ async function hoofd(argv) {
     if (weigering) { console.error(weigering); return 1; }
 
     console.log(`Het contract gaat op ${NETWERK.naam} (dat kan een minuut duren)…`);
-    const fabriek = new ContractFactory(ARTEFACT.abi, ARTEFACT.bytecode, ondertekenaar);
+    const fabriek = new ContractFactory(laadArtefact().abi, laadArtefact().bytecode, ondertekenaar);
     const contract = await fabriek.deploy();
     await contract.waitForDeployment();
     const adres = await contract.getAddress();
