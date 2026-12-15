@@ -593,6 +593,28 @@
     },
 
     // streaks: index.js:7306 plaatst de vrijdagstreaks in het kanaal (postToChannel): een tik.
+    // wallet: index.js voerWalletUit. "wallet" toont saldo en adres (alleen voor u), "wallet koppel <adres>" koppelt een eigen
+    // wallet, "wallet ontkoppel" zet hem terug op de botwallet. De kaart Kroketpunt (KROK) op Ik opent dit scherm ook.
+    {
+      id: 'wallet', titel: 'Uw wallet (Kroketpunt)', icoon: '🪙', tab: 'ik', knop: 'Uitvoeren',
+      sleutels: ['cmd:wallet'],
+      velden: [
+        { naam: 'soort', soort: 'keuze', label: 'Wat wilt u?', waarde: 'bekijken', opties: [
+          { waarde: 'bekijken', tekst: '👁️ Saldo en adres bekijken' }, { waarde: 'koppelen', tekst: '🔗 Een eigen wallet koppelen' },
+          { waarde: 'ontkoppelen', tekst: '↩️ Terug naar de botwallet' }] },
+        { naam: 'adres', soort: 'tekst', label: 'Het adres van uw eigen wallet', optioneel: true, max: 42,
+          hint: 'Alleen bij koppelen. Begint met 0x; kopieer het in uw wallet-app onder de naam van uw rekening.' },
+      ],
+      zin: (w) => (w.soort === 'koppelen' ? 'Koppel deze wallet' : w.soort === 'ontkoppelen' ? 'Terug naar de botwallet' : 'Bekijk uw wallet'),
+      naar(w) {
+        if (w.soort === 'bekijken') return { commando: 'wallet' };
+        if (w.soort === 'ontkoppelen') return { commando: 'wallet ontkoppel' };
+        if (w.soort !== 'koppelen') throw new Error('soort');
+        const adres = String(w.adres || '').trim();
+        if (!/^0x[0-9a-fA-F]{40}$/.test(adres)) throw new Error('adres');
+        return { commando: `wallet koppel ${adres}` };
+      },
+    },
     { id: 'streaks', titel: 'De vrijdagstreaks', icoon: '🔥', tab: 'ik', knop: 'Tonen in het kanaal', sleutels: ['cmd:streaks'], naar: () => ({ commando: 'streaks' }) },
 
     // uitbreken: index.js:7125, een poging om het ballingschap te verlaten (risico, eens per uur): een tik.

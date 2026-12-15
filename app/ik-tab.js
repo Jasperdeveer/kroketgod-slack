@@ -16,7 +16,7 @@
 }(typeof self !== 'undefined' ? self : this, function (Opmaak, Acties) {
   'use strict';
 
-  const { esc } = Opmaak;
+  const { esc, linkUrl } = Opmaak;
   const lijst = (l) => (Array.isArray(l) ? l.filter((x) => x != null) : []);
   const getal = (n) => (Number.isFinite(Number(n)) ? Number(n) : 0);
   const initialen = (naam) => String(naam == null ? '' : naam).trim().split(/\s+/).map((w) => Array.from(w)[0] || '').join('').slice(0, 2).toUpperCase() || '?';
@@ -92,13 +92,37 @@
       + `<ul class="ik-titels tl-raster" aria-label="Titels">${[...aan, ...uit].map(kaart).join('')}</ul></section>`;
   }
 
+  // Kroketpunt (KROK, lib/munt.js muntVoorLid via de stand): het eigen saldo, het adres met kopieerknop, de link naar de
+  // verkenner en bij een eigen wallet de gegevens voor de wallet-app. Alle tekst komt van de server (taal op één plek).
+  // Uit of nog geen contract: alleen de zin, geen knoppen. Kopiëren en koppelen gaan via data-munt-* (zie onder).
+  function muntHtml(stand) {
+    const m = stand && stand.munt;
+    if (!m || typeof m !== 'object' || !m.titel) return '';
+    const kopieer = (waarde, wat) => `<button type="button" class="knop knop--klein munt-kopieer" data-munt-kopieer="${esc(waarde)}" aria-label="Kopieer ${esc(wat)}">Kopieer</button>`;
+    let binnen = lijst(m.regels).map((r) => `<p class="munt-regel">${esc(r)}</p>`).join('');
+    if (m.status === 'actief' && typeof m.adres === 'string' && m.adres) {
+      binnen += `<div class="munt-adres"><small>${m.eigen ? 'Uw eigen wallet' : 'Uw botwallet'}</small><code>${esc(m.adres)}</code>${kopieer(m.adres, 'uw adres')}</div>`;
+      const url = typeof m.verkennerUrl === 'string' && m.verkennerUrl.startsWith('https://') ? linkUrl(m.verkennerUrl) : null;
+      if (url) binnen += `<a class="knop knop--breed munt-link" href="${esc(url)}" target="_blank" rel="noopener noreferrer">Bekijk op de blockchain</a>`;
+      const gegevens = lijst(m.gegevens).filter((g) => g && typeof g.label === 'string' && typeof g.waarde === 'string');
+      if (m.eigen && gegevens.length) {
+        binnen += '<h3 class="munt-kop">Zo zet u KROK in uw wallet-app</h3><ul class="munt-gegevens">'
+          + gegevens.map((g) => `<li><small>${esc(g.label)}</small><code>${esc(g.waarde)}</code>${kopieer(g.waarde, g.label)}</li>`).join('')
+          + '</ul>';
+      }
+      if (m.tip) binnen += `<p class="munt-tip">${esc(m.tip)}</p>`;
+      binnen += `<button type="button" class="knop knop--breed munt-koppel" data-munt-koppel="1">${m.eigen ? 'Andere wallet koppelen' : 'Koppel uw eigen wallet'}</button>`;
+    }
+    return `<section class="ik-sectie munt" aria-label="${esc(m.titel)}"><h2 class="tl-kop">🪙 ${esc(m.titel)}</h2><div class="kaart munt-kaart">${binnen}</div></section>`;
+  }
+
   // ikHtml(stand, homeBlokken, { acties }): homeBlokken (Tempel.homeBlokken) levert de rijen uit de Home-keuzelijsten;
   // zonder Home vallen die weg (de rest staat er dan wel).
   function ikHtml(stand, homeBlokken, opties) {
     if (!stand || typeof stand !== 'object' || !stand.ik || typeof stand.ik !== 'object') return '';
     const acties = (opties && opties.acties) || Acties.ACTIES;
     const home = Array.isArray(homeBlokken) ? homeBlokken : [];
-    let html = portretHtml(stand.ik) + tegelsHtml(stand.ik) + titelsHtml(stand);
+    let html = portretHtml(stand.ik) + tegelsHtml(stand.ik) + titelsHtml(stand) + muntHtml(stand);
 
     const eigen = [];
     for (const [menu, standaard] of [[MENU_STATUS, '📖'], [MENU_COMMANDOS, '⌨️']]) {
@@ -124,7 +148,7 @@
     return html;
   }
 
-  const api = { ringBoog, ikHtml };
+  const api = { ringBoog, ikHtml, muntHtml };
   if (typeof document === 'undefined') return api;
 
   // ── In de browser: tekenen bij een nieuwe stand of Home, en de tikken ──
@@ -176,6 +200,17 @@
     if (t.dataset.ikOpen) { window.Actiescherm.open(t.dataset.ikOpen, {}); return; }
     const ik = window.Tempel.stand && window.Tempel.stand.ik;
     window.Actiescherm.stuurHomeKeuze(t.dataset.ikMenu, t.dataset.ikKeuze, { vorigePunten: ik ? ik.punten : undefined, terugNaar: 'Ik' });
+  });
+  // Kroketpunt: een adres of gegeven kopiëren; koppelen opent het walletscherm (app/acties.js) met koppelen gekozen.
+  document.addEventListener('click', async (ev) => {
+    const k = ev.target.closest('#ik [data-munt-kopieer]');
+    if (k) {
+      const T = window.Tempel;
+      try { await navigator.clipboard.writeText(k.dataset.muntKopieer); T.toast('Gekopieerd.'); }
+      catch { T.toast('Kopiëren lukte niet. Houd de tekst ingedrukt om hem zelf te kopiëren.'); }
+      return;
+    }
+    if (ev.target.closest('#ik [data-munt-koppel]')) window.Actiescherm.open('wallet', { vooraf: { soort: 'koppelen' } });
   });
   document.addEventListener('animationstart', (ev) => {
     if (ev.animationName === 'ik-ring-in' && ev.target.closest && ev.target.closest('#ik')) ringGezien = ev.target.getAttribute('stroke-dasharray');
