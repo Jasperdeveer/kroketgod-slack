@@ -41,11 +41,12 @@ De nep-App bewaart de middleware van `app.use()` (de spiegel, de tikken en Bolts
 
 Voorbeeld: `spiegel-keten.js` (met de app-server erbij: `env: { APP_BASIS_URL, SLACK_CLIENT_ID, SLACK_CLIENT_SECRET }`).
 
-Opties: `harnas(test, { opstartMs, stand, open, env, voorStart })`.
+Opties: `harnas(test, { opstartMs, stand, open, env, voorStart, klok })`.
 - `opstartMs`: wacht standaard 2500 ms op de opstart van de bot.
 - `stand`: `'slack'` (standaard, de nep-Slack hierboven) of `'app'` (zie hieronder). Het harnas zet `KROKET_MODUS` op de stand.
 - `env`: extra omgevingsvariabelen na de standaardwaarden, bv. `{ APP_BASIS_URL: 'http://localhost:3002' }`. In stand `app` blijven de Slack-tokens altijd leeg.
 - `voorStart({ lees, schrijf, state })`: draait vóór `index.js` laadt, voor state die er al bij de start moet zijn (bv. een dagbestand in `kanaal/`). `schrijf` maakt ontbrekende mappen aan.
+- `klok`: een ISO-tijd, bv. `'2026-12-15T08:30:00+01:00'`. Het proces begint dan op dat moment en loopt daarna gewoon door (`new Date()` en `Date.now()`, vóór `voorStart` en het laden van `index.js`). Zonder `klok` draait de opstart op de echte tijd, en wat hij inhaalt hangt daarvan af: na 09:00 deelt hij het zakgeld van de week uit, met een `winst`-push per lid, en die dempt een minuut lang de persoonlijke pushes. Voorbeeld: `spiegel-keten.js`.
 - `open: true`: na de test blijft het proces draaien (voor `scripts/appmodus-proef.js`); stoppen met Ctrl-C of `kill`.
 
 ## Stand `app`: zonder Slack

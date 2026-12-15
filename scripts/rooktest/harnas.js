@@ -10,8 +10,24 @@ const fs = require('fs');
 const os = require('os');
 const crypto = require('crypto');
 
-module.exports = async function harnas(test, { opstartMs = 2500, stand = 'slack', open = false, env = {}, voorStart } = {}) {
+// Een vaste klok: het proces begint op `moment` (een ISO-tijd) en loopt daarna gewoon door. new Date() en Date.now()
+// volgen hem, timers niet (die meten verstreken tijd). Intl.DateTimeFormat#format() zonder datum volgt hem niet.
+function zetKlok(moment) {
+  const Echte = Date;
+  const doel = Echte.parse(moment);
+  if (!Number.isFinite(doel)) throw new Error(`ongeldige klok: ${moment}`);
+  const verschil = doel - Echte.now();
+  const now = () => Echte.now() + verschil;
+  globalThis.Date = new Proxy(Echte, {
+    construct: (t, args, nt) => Reflect.construct(t, args.length ? args : [now()], nt),
+    apply: () => new Echte(now()).toString(),
+    get: (t, k, r) => (k === 'now' ? now : Reflect.get(t, k, r)),
+  });
+}
+
+module.exports = async function harnas(test, { opstartMs = 2500, stand = 'slack', open = false, env = {}, voorStart, klok } = {}) {
   if (!['slack', 'app'].includes(stand)) throw new Error(`onbekende stand: ${stand}`);
+  if (klok) zetKlok(klok);
   const zonderSlack = stand === 'app';
   const repo = path.join(__dirname, '..', '..');
   const state = fs.mkdtempSync(path.join(os.tmpdir(), 'rooktest-state-'));

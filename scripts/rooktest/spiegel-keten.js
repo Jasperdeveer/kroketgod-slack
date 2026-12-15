@@ -14,7 +14,10 @@
 const BASIS = 'http://127.0.0.1:3002';
 const HERKOMST = 'http://localhost:3002';
 const NIET_BESCHIKBAAR = 'Deze app is niet beschikbaar.';
-const LID_TS = `${Math.floor(Date.now() / 1000)}.000100`;
+// Een vaste klok: een dinsdag om 08:30, na de nacht en vóór de luide inhaalslagen van 09:00. Op de echte klok deelt de
+// opstart na 09:00 het zakgeld van de week uit (de seed staat op 16 november), met een winst-push per lid. Die dempt de
+// persoonlijke push voor UB een minuut lang (DEMP_MS), en dan faalt de controle op de keten.
+const KLOK = '2026-12-15T08:30:00+01:00';
 const TEKST = 'Zie ik u straks bij de vergadering, <@UB>?';
 // De markering die Slack een bericht geeft dat een app met de user token van een lid plaatste.
 const MARKERING = { bot_id: 'BBOT', app_id: 'ATEMPEL', bot_profile: { id: 'BBOT', app_id: 'ATEMPEL', name: 'Kroket God' } };
@@ -32,6 +35,7 @@ function voorStart({ schrijf }) {
 }
 
 require('./harnas.js')(async (h) => {
+  const LID_TS = `${Math.floor(Date.now() / 1000)}.000100`; // op de vaste klok (KLOK)
   const opslag = h.index.kanaalOpslag;
   const sessies = require('../../lib/appsessies.js');
   h.ok(h.stand === 'slack', 'de bot draait in stand slack');
@@ -152,4 +156,4 @@ require('./harnas.js')(async (h) => {
   h.ok(await onderweg === 'ja', 'de vraag van UD van vóór zijn kick krijgt nog ja');
   h.schakel.slack = (ns, fn) => (ns === 'conversations' && fn === 'members' ? { ok: true, members: [...leden], response_metadata: {} } : null);
   h.ok(await h.index.magApp('UD') === 'buitenstaander', 'daarna zegt magApp buitenstaander: de lijst van onderweg is niet bewaard');
-}, { voorStart, env: { APP_BASIS_URL: 'http://localhost:3002', SLACK_CLIENT_ID: 'nep', SLACK_CLIENT_SECRET: 'nep' } });
+}, { voorStart, klok: KLOK, env: { APP_BASIS_URL: 'http://localhost:3002', SLACK_CLIENT_ID: 'nep', SLACK_CLIENT_SECRET: 'nep' } });
