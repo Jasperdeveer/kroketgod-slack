@@ -186,9 +186,9 @@ const appPostvak = require('./lib/apppostvak.js');
 // Pushmeldingen voor De Tempel (lib/apppush.js): VAPID-sleutels, abonnementen en voorkeuren in apppush.json (0o600,
 // niet in git en niet in de backup). web-push 4 is een ES-module: import() werkt in elke Node 20, require niet.
 // stuurPush gooit nooit en wacht nergens op; zonder abonnement gebeurt er niets.
-// De Tempel 3 (F3): elf soorten, elk aan of uit per lid. De teksten komen uit lib/pushteksten.js (pushMelding); een
-// gebeurtenis met een eigen soort dempt de neutrale persoonlijke push van haar kanaalbericht of postvakkopie
-// (appPush.gedempt), zodat één gebeurtenis één lid hoogstens één push geeft. Nooit naar wie de gebeurtenis veroorzaakte,
+// De Tempel 3 (F3): twaalf soorten (Kroketpunt als twaalfde), elk aan of uit per lid. De teksten komen uit
+// lib/pushteksten.js (pushMelding); een gebeurtenis met een eigen soort dempt de neutrale persoonlijke push van haar
+// kanaalbericht of postvakkopie (appPush.gedempt), zodat één gebeurtenis één lid hoogstens één push geeft. Nooit naar wie de gebeurtenis veroorzaakte,
 // en nooit iets wat anoniem is of geheim (Verborgen Hand, verrader, wie fluisterde of voordroeg, sabotage, stemmen).
 const { maakPush, maakTikken, koppelPersoonlijk, vapidOnderwerp } = require('./lib/apppush.js');
 const { pushTekst } = require('./lib/pushteksten.js');
@@ -11418,6 +11418,9 @@ function legDagstandVast() {
 planCron('55 23 * * *', () => {
   try { legDagstandVast(); }
   catch (err) { console.error('⚠️ Dagstand vastleggen mislukt:', err.message); }
+  // Kroketpunt 2: de stand van de munt die dag (alleen met de munt-motor aan; zie KROKETPUNT).
+  try { legMuntDagVast(); }
+  catch (err) { console.error('⚠️ Kroketpunt: dagstand vastleggen mislukt:', err.message); }
 }, { timezone: 'Europe/Amsterdam' });
 
 planCron('15 6 * * *', () => { herstelKaartbeelden().catch((err) => console.error('⚠️ Kaartbeelden controleren mislukt:', err.message)); }, { timezone: 'Europe/Amsterdam' });
@@ -11779,13 +11782,26 @@ planCron('30 15 * * 1-5', () => memeVanDeDag(app.client, { modus: 'cron' })
 // zet de bot de saldi op de keten gelijk aan de ranglijst. lib/munt.js is puur (taal, adressen, alle ledenteksten),
 // lib/muntketen.js praat met de keten, lib/muntsync.js is de nachtrun. De zaadzin (MUNT_ZAADZIN) staat alleen in de
 // .env en komt nooit in een log, bericht, stand of dashboard. Een mislukte run raakt het spel nooit.
+// Kroketpunt 2 (munt.json versie 2): de munt-motor (lib/muntmotor.js) is altijd bij. Elke 20 s een ronde (de tik,
+// voor overboekingen uit MetaMask), 30 s na een wijziging in het spel (muntVuil) en om 05:10; alle rondes via
+// muntRonde, één tegelijk. Zonder versie 2 blijft alles bij KROK 1: alleen de nachtrun van muntSyncNu.
 // ══════════════════════════════════════════════════════════════════════════════
 const munt = require('./lib/munt.js');
 const muntSync = require('./lib/muntsync.js');
 const muntketen = require('./lib/muntketen.js');
+const muntmotor = require('./lib/muntmotor.js');
+const verbondskas = require('./lib/verbondskas.js');
+const munthistorie = require('./lib/munthistorie.js');
+const { vraagTestEth } = require('./lib/cdpfaucet.js');
+const { redenTekst: muntRedenTekst } = require('./lib/muntoverboeking.js');
 const MUNT_BESTAND = 'munt.json';
+const KAS_BESTAND = 'verbondskas.json'; // de verbondskassen (lib/verbondskas.js)
+const MUNTHISTORIE_BESTAND = 'munthistorie.json'; // tellers per dag en de stand van 23:55 (lib/munthistorie.js)
+const MUNT_TIK_MS = 20_000; // de tik: overboekingen uit MetaMask lezen
+const MUNT_WACHT_MS = Number(process.env.KROKET_MUNT_WACHT_MS ?? 30_000); // muntVuil: zo lang na de eerste wijziging
 const muntStaat = () => ({ ...munt.LEGE_STAAT, ...readJSON(MUNT_BESTAND, munt.LEGE_STAAT) });
 const muntBewaar = (s) => writeJSON(MUNT_BESTAND, s);
+const muntKasStaat = () => ({ ...verbondskas.LEGE_STAAT, ...readJSON(KAS_BESTAND, verbondskas.LEGE_STAAT) });
 
 // Kroketpunt 2: elke spelbetaling een boeking (pasScoreAan, verplaatsPunten, zakgeld). De rij `boekingen` in munt.json
 // gaat later als één overboeking per boeking naar de keten (lib/muntmotor.js). Alleen met de munt aan en versie 2 van
@@ -11805,15 +11821,29 @@ function muntBoek(boeking) {
   }
 }
 
-// Er staat iets nieuws voor de keten. Hier komt de ronde van de munt-motor in te staan (30 s na de eerste vuile
-// wijziging); zolang die bedrading er niet is, doet hij niets.
-function muntVuil() {}
+// Er staat iets nieuws voor de keten (een boeking, een koppeling): één timer van MUNT_WACHT_MS, daarna één ronde.
+// Komen er meer wijzigingen binnen die tijd, dan gaan ze mee in dezelfde ronde. Alleen met de munt-motor aan
+// (muntMotorAan); anders gebeurt er niets, zoals bij KROK 1. Geeft terug of er een ronde gepland staat.
+let _muntVuilKlok = null;
+function muntVuil() {
+  if (_muntVuilKlok) return true;
+  if (!muntMotorAan()) return false;
+  _muntVuilKlok = setTimeout(() => {
+    _muntVuilKlok = null;
+    if (!muntMotorAan()) return;
+    // Loopt er net een ronde, dan na die ronde nog één: de wijziging kwam er misschien te laat voor.
+    if (_muntBezig) { muntVuil(); return; }
+    muntRonde('vuil').catch((err) => console.error('⚠️ Kroketpunt (vuil):', muntSync.schoon(err)));
+  }, MUNT_WACHT_MS);
+  _muntVuilKlok.unref?.();
+  return true;
+}
 registreerFeature({
   naam: 'kroketpunt',
-  state: [MUNT_BESTAND],
+  state: [MUNT_BESTAND, KAS_BESTAND, MUNTHISTORIE_BESTAND],
   help: [
     { gebruik: '/kroketgod wallet', verwacht: 'uw kroketpunten als Kroketpunt (KROK) op de blockchain: saldo, adres en link (alleen voor u)' },
-    { gebruik: '/kroketgod wallet koppel [adres]', verwacht: 'koppel uw eigen wallet (bijvoorbeeld MetaMask); vannacht staan uw kroketpunten daar' },
+    { gebruik: '/kroketgod wallet koppel [adres]', verwacht: 'koppel uw eigen wallet (bijvoorbeeld MetaMask); binnen een minuut staan uw kroketpunten daar' },
     { gebruik: '/kroketgod wallet ontkoppel', verwacht: 'terug naar de botwallet die de Kroket God voor u bewaart' },
   ],
 });
@@ -11852,10 +11882,16 @@ async function voerWalletUit({ command, respond }) {
   if (!sub) return antwoord(munt.walletTekst(muntVoorLid(userId, staat)));
   if (sub === 'koppel') {
     if (!actief) return antwoord(munt.koppelTekst({ fout: 'uit' }));
-    const uitkomst = munt.toetsKoppeling(staat, userId, delen.slice(2).join(' '), { botAdres: ledenAdres.botAdres, contractAdres: staat.contract, ledenAdres });
+    // Het adres van een verbondskas is van het verbond, niet van één lid.
+    const kasAdressen = Object.values(muntKasStaat().kassen || {}).map((k) => ledenAdres.kasAdres(k.nummer));
+    const uitkomst = munt.toetsKoppeling(staat, userId, delen.slice(2).join(' '), { botAdres: ledenAdres.botAdres, contractAdres: staat.contract, ledenAdres, kasAdressen });
     if (uitkomst.adres) {
-      muntBewaar({ ...staat, leden: { ...staat.leden, [userId]: { ...staat.leden[userId], eigen: uitkomst.adres } } });
+      // kroketVoorContract: voor dit contract kreeg het lid de uitleg "voeg KROK toe" (munt.nieuweKrokVoorLid);
+      // gekoppeldOp: een net gekoppelde wallet krijgt eerder test-ETH (lib/muntgas.js).
+      const lid = { ...staat.leden[userId], eigen: uitkomst.adres, kroketVoorContract: staat.contract, gekoppeldOp: new Date().toISOString() };
+      muntBewaar({ ...staat, leden: { ...staat.leden, [userId]: lid } });
       console.log(`🪙 Kroketpunt: ${loadMembers()[userId]?.bijnaam || userId} koppelde een eigen wallet.`);
+      muntVuil();
     }
     return antwoord(munt.koppelTekst(uitkomst));
   }
@@ -11863,15 +11899,18 @@ async function voerWalletUit({ command, respond }) {
     if (!actief) return antwoord(munt.ontkoppelTekst({ fout: 'uit' }));
     if (!staat.leden[userId]?.eigen) return antwoord(munt.ontkoppelTekst({ fout: 'geen' }));
     muntBewaar({ ...staat, leden: { ...staat.leden, [userId]: { ...staat.leden[userId], eigen: null } } });
+    muntVuil();
     return antwoord(munt.ontkoppelTekst({ ok: true }));
   }
   return antwoord(munt.WALLET_GEBRUIK);
 }
 
 // Eén run tegelijk. Bewaart de uitkomst samengevoegd met de staat van NU (een koppeling tijdens de run blijft staan).
+// Met versie 2 gaat elke run (dashboardknop, 05:10) via de munt-motor (muntRonde); de vlag geldt voor beide paden.
 let _muntBezig = false;
 async function muntSyncNu(bron) {
   if (_muntBezig) return munt.syncTekst({ status: 'bezig' });
+  if (muntStaat().versie === 2) return muntRonde(bron);
   const ledenAdres = muntLedenAdres();
   const staat = muntStaat();
   let keten = null;
@@ -11899,6 +11938,194 @@ planCron('10 5 * * *', async () => {
   if (!instelling('muntAan')) return;
   await muntSyncNu('nacht');
 }, { timezone: 'Europe/Amsterdam' });
+
+// ── De munt-motor (Kroketpunt 2) ──────────────────────────────────────────────────────────────────────
+// Draait hij? Alleen met versie 2 van het contract, KROK aan, een contract en de zaadzin.
+function muntMotorAan(staat = muntStaat()) {
+  return staat.versie === 2 && !!instelling('muntAan') && !!staat.contract && !!muntLedenAdres();
+}
+
+// Eén keten per contract, voor de hele levensduur van het proces (geen nieuwe provider per tik).
+let _muntKeten = null;
+function muntKeten(contract) {
+  if (_muntKeten && _muntKeten.contract === contract) return _muntKeten.keten;
+  const keten = muntketen.maakKeten({ zaadzin: process.env.MUNT_ZAADZIN, rpc: process.env.MUNT_RPC || munt.NETWERK.rpc, contractAdres: contract });
+  _muntKeten = { contract, keten };
+  return keten;
+}
+
+// Een telbare overboeking uit MetaMask verplaatst alleen de stand: één saveScores, geen boeking (de overboeking
+// staat al op de keten), geen roem, vloek of zegen. Hoogstens wat er is.
+function muntVerplaatsKaal(vanId, naarId, n) {
+  const scores = loadScores();
+  const echt = Math.max(0, Math.min(Math.floor(Number(n)) || 0, scores[vanId] || 0));
+  if (!echt) return 0;
+  scores[vanId] = (scores[vanId] || 0) - echt;
+  scores[naarId] = (scores[naarId] || 0) + echt;
+  saveScores(scores);
+  return echt;
+}
+// Een storting in de verbondskas: de stand eraf (de kas telt het bedrag zelf, werkKasBij).
+function muntHaalAfKaal(userId, n) {
+  const scores = loadScores();
+  const echt = Math.max(0, Math.min(Math.floor(Number(n)) || 0, scores[userId] || 0));
+  if (!echt) return 0;
+  scores[userId] = (scores[userId] || 0) - echt;
+  saveScores(scores);
+  return echt;
+}
+
+// Een melding van de motor als push (soort munt, naar het Ik-scherm). De motor geeft userIds en een redencode;
+// hier worden het bijnamen en de zin van lib/muntoverboeking.js. Gooit nooit.
+function muntMeld(userId, geval, gegevens = {}) {
+  try {
+    const members = loadMembers();
+    const naam = (id) => members[id]?.bijnaam || 'een bondgenoot';
+    let g = {};
+    if (geval === 'munt-ontvangen') g = { van: naam(gegevens.van), bedrag: gegevens.bedrag };
+    else if (geval === 'munt-teruggedraaid') g = { reden: muntRedenTekst(gegevens.reden, gegevens) };
+    else if (geval === 'munt-doel' || geval === 'munt-beloning') {
+      // beloning: de sleutel uit lib/verbondskas.js (BELONINGEN) of al de naam
+      const beloning = verbondskas.BELONINGEN[gegevens.beloning]?.naam || gegevens.beloning;
+      g = { beloning, prijs: gegevens.prijs, ...(geval === 'munt-doel' && { wie: naam(gegevens.wie) }) };
+    }
+    pushMelding(userId, 'munt', geval, g, 'ik');
+  } catch (err) {
+    console.error(`⚠️ Kroketpunt: melding ${geval} mislukt:`, err?.message || err);
+  }
+}
+
+// Test-ETH van de kraan (R12). Zonder sleutel: null, de motor slaat de kraan dan over. De sleutel komt nooit verder
+// dan lib/cdpfaucet.js; de uitkomst bevat hem niet.
+async function muntFaucet(adres) {
+  const sleutelId = process.env.CDP_API_KEY_ID;
+  const geheim = process.env.CDP_API_KEY_SECRET;
+  if (!sleutelId || !geheim) return null;
+  return vraagTestEth({ adres, sleutelId, geheim, fetch: (u, o) => fetch(u, { ...o, signal: AbortSignal.timeout(15000) }), nu: Date.now() });
+}
+
+// Het spel zoals de motor het ziet (lib/muntmotor.js): lezen vers uit het bestand, schrijven synchroon en meteen.
+function muntSpel() {
+  return {
+    muntStaat,
+    kasStaat: muntKasStaat,
+    werkMuntBij: (fn) => muntBewaar(fn(muntStaat())),
+    werkKasBij: (fn) => writeJSON(KAS_BESTAND, fn(muntKasStaat())),
+    scores: ledenScores, // zoals KROK 1: alleen huidige leden staan op de keten
+    verplaatsKaal: muntVerplaatsKaal,
+    haalAfKaal: muntHaalAfKaal,
+    groepen: alleVerbonden,
+    alliantiesActief,
+    verbannen: (id) => !!isVerbannen(id),
+    dag: (nu) => dagSleutel(new Date(nu)),
+    week: () => getMondayOfWeek(),
+    instellingen: () => ({ aan: !!instelling('muntAan'), overboekenAan: !!instelling('muntOverboeken'), faucetAan: !!instelling('muntFaucet') }),
+    meld: muntMeld,
+    faucet: muntFaucet,
+  };
+}
+
+// Eén ronde van de motor; de vlag _muntBezig staat vóór de eerste await, dus een tweede aanroep zegt meteen 'bezig'.
+// Geeft de zin voor het dashboard terug (munt.rondeTekst). Zonder versie 2: de nachtrun van KROK 1.
+async function muntRonde(bron) {
+  if (_muntBezig) return munt.syncTekst({ status: 'bezig' });
+  const staat = muntStaat();
+  if (staat.versie !== 2) return muntSyncNu(bron);
+  const ledenAdres = muntLedenAdres();
+  let keten = null;
+  if (ledenAdres && staat.contract) {
+    try { keten = muntKeten(staat.contract); } catch { keten = null; }
+  }
+  if (!keten) return munt.syncTekst({ status: 'geen-keten' });
+  _muntBezig = true;
+  const nu = Date.now();
+  try {
+    const u = await muntmotor.draaiRonde({ keten, spel: muntSpel(), nu, opties: { ledenAdres, kasAdres: ledenAdres.kasAdres } });
+    return muntNaRonde(bron, u, nu);
+  } catch (err) {
+    // draaiRonde gooit nooit; dit is een fout in het nawerk hieronder.
+    const tekst = munt.syncTekst({ status: 'fout', reden: muntSync.schoon(err), txs: [] });
+    console.error(`⚠️ Kroketpunt (${bron}): ${tekst}`);
+    return tekst;
+  } finally {
+    _muntBezig = false;
+  }
+}
+
+// Na een ronde, synchroon: de foutreeks (R21), de tellers van vandaag en één logregel als de ronde iets deed.
+const MUNT_VAST_NA = 3; // dezelfde fout zo vaak op rij: vastgelopen (laatsteRun.vast, voor het dashboard)
+function muntNaRonde(bron, u, nu) {
+  let reeks = 0;
+  let txs = 0;
+  if (u.status === 'klaar' || u.status === 'fout') {
+    const h = muntStaat();
+    const oud = h.foutReeks;
+    let foutReeks = null;
+    if (u.status === 'fout') {
+      const zelfde = !!oud && oud.reden === u.reden;
+      reeks = zelfde ? (oud.aantal || 0) + 1 : 1;
+      foutReeks = { reden: u.reden, aantal: reeks, sinds: zelfde && oud.sinds ? oud.sinds : new Date(nu).toISOString() };
+    }
+    const laatsteRun = h.laatsteRun && reeks >= MUNT_VAST_NA ? { ...h.laatsteRun, vast: true } : h.laatsteRun;
+    if (h.laatsteSync && h.laatsteSync.tijd === new Date(nu).toISOString()) txs = (h.laatsteSync.txs || []).length;
+    muntBewaar({ ...h, foutReeks, laatsteRun });
+
+    const dag = dagSleutel(new Date(nu));
+    const g = u.gebeurd || {};
+    let hist = readJSON(MUNTHISTORIE_BESTAND, {});
+    for (const soort of ['lidLid', 'aanGod', 'vanGod', 'metamask', 'teruggedraaid']) {
+      if (g[soort]) hist = munthistorie.telBij(hist, dag, `transacties.${soort}`, g[soort]);
+    }
+    if (g.faucet) hist = munthistorie.telBij(hist, dag, 'faucet', g.faucet);
+    hist = munthistorie.telBij(hist, dag, 'runs', g.runs || 1);
+    writeJSON(MUNTHISTORIE_BESTAND, hist);
+  }
+  const tekst = munt.rondeTekst({ ...u, txs, reeks });
+  const g = u.gebeurd || {};
+  const deedIets = u.status === 'klaar' && (txs > 0 || ['lidLid', 'aanGod', 'vanGod', 'metamask', 'teruggedraaid', 'faucet'].some((k) => g[k] > 0));
+  // Een fout: de eerste, als hij vastloopt, en daarna eens per uur (bij elke 20 s zou de log volstromen).
+  const foutMelden = u.status === 'fout' && (reeks === 1 || reeks === MUNT_VAST_NA || reeks % 180 === 0);
+  if (deedIets || foutMelden || bron === 'dashboard' || bron === 'nacht') {
+    (u.status === 'fout' ? console.error : console.log)(`${u.status === 'fout' ? '⚠️' : '🪙'} Kroketpunt (${bron}): ${tekst}`);
+  }
+  return tekst;
+}
+
+// De tik van 20 s: alleen een ronde als de motor aan staat en er geen loopt. Geeft de ronde (een belofte) of null.
+function muntTik() {
+  if (_muntBezig || !muntMotorAan()) return null;
+  return muntRonde('poll');
+}
+// In de rooktest niet: daar draait de test zelf muntTik (zoals de andere achtergrondtaken).
+if (!process.env.KROKET_ROOKTEST) {
+  const muntTikker = setInterval(() => {
+    const ronde = muntTik();
+    if (ronde) ronde.catch((err) => console.error('⚠️ Kroketpunt (poll):', muntSync.schoon(err)));
+  }, MUNT_TIK_MS);
+  muntTikker.unref();
+  geplandeCrons.push({ stop: () => clearInterval(muntTikker) }); // graceful shutdown stopt hem mee
+}
+
+// 23:55 (bij de dagstand): de stand van de munt voor de grafieken, als getallen (R15).
+function legMuntDagVast(nu = Date.now()) {
+  const s = muntStaat();
+  if (s.versie !== 2 || !instelling('muntAan') || !s.laatsteSync) return false;
+  const getal = (x) => (x == null || !Number.isFinite(Number(x)) ? null : Number(x));
+  const getallen = (o) => Object.fromEntries(Object.entries(o || {}).map(([k, v]) => [k, Number(v) || 0]));
+  const som = (o) => Object.values(o).reduce((a, b) => a + b, 0);
+  const perLid = getallen(s.laatsteSync.perLid);
+  const kassen = getallen(s.laatsteSync.kassen);
+  const ledenAdres = muntLedenAdres();
+  const opname = {
+    omloop: som(perLid) + som(kassen),
+    perLid,
+    kassen,
+    botEth: ledenAdres ? getal((s.ethStand || {})[ledenAdres.botAdres]) : null,
+    gas: getal(s.laatsteSync.gas),
+  };
+  writeJSON(MUNTHISTORIE_BESTAND, munthistorie.legVast(readJSON(MUNTHISTORIE_BESTAND, {}), dagSleutel(new Date(nu)), opname));
+  return true;
+}
 
 // Voor de dashboardkaart, zonder netwerkverzoek: alles uit munt.json. De zaadzin alleen als ja/nee.
 function muntDashboard() {
@@ -16716,7 +16943,8 @@ async function voerRitueelUit(client, { userId, ritueel, rest, channelId, respon
 if (process.env.KROKET_ROOKTEST) module.exports = { maakBeeldBytes, herstelKaartbeelden, startStilleMissie, dagSleutel, stadKeuzes, voegToeAanArchief, regieKlok, voerOffer, voerBamischijfAanval, bouwDashboardData, voerDashboardActie, saveInstellingen, casinoOpen, regieTik, bouwRegieStand, voerIngreepUit, UITVOERDERS, regieStaat, bewaarRegie, stemZaak, sluitZaak, mogAutonoomPosten, werkdagenStil, casinoToegangReden, casinoMax, casinoPlafond, boekCasinoUitslag, sluitGeleKaartPoll, startGeleKaartPoll, voerDuel, voerEer, winkelPrijs, prijsRedenen, prijsToelichting, CRON_LABELS, geplandeCronMeta, BINGO_POOL, bouwDossierBlok, voerRitueelUit, raadpleegStaat, bewaarRaadpleeg, bouwAppHomeBlocks, bouwNaslagVenster, kapHomeBlocks, stemTribunaal, vollooiMissie, telActie, getMondayOfWeek, kiesOpdrachten, opdrachtHaalbaar, opdrachtTekst, opdrachtPool, alleOpdrachten, kenAlliantiePuntenBonus, draagBijAanSeizoen, bedelUitkomst, legDagstandVast, OPPERKROKET_ID, bouwAppHome2Blocks, publiceerHome, homeKrijgt2, homeKaart, homeBeelden, zorgVoorKaartbeelden, voerTrekkingUit, rotteKroketTik, rkStaat, rkBewaar, rkSaboteer, rotteKroketDashboard, rotteKroketAfblazen, memeVanDeDag, memeStaat, memeBewaar, memeDashboard, laadNederlandseFeestdagen, isFeestdagOp,
   emojiLijst, vergeetEmojiLijst: () => { _werkruimteEmoji = null; _emojiOnderweg = null; }, emojiGieterijDashboard, slimmeEmoji, emojiHaken: _emojiHaken, gietEmoji, spotEmoji, spotHaken: _spotHaken,
   app, kanaalOpslag, appRegister, kanaalActies, stand: STAND.stand, backfillArchiefUitSlack, backfillActiviteitUitSlack, magApp, appPush,
-  appStand, alleCommandos, geheimeCommandos, openstaandVoor, seintjeItemsVoor, pushRonde, stuurMoment, pasScoreAan, beslechtBamischijfOverwinning }; // vergeet: een nieuwe schakel.emoji geldt meteen
+  appStand, alleCommandos, geheimeCommandos, openstaandVoor, seintjeItemsVoor, pushRonde, stuurMoment, pasScoreAan, beslechtBamischijfOverwinning,
+  muntRonde, muntTik, muntVuil, muntSyncNu, legMuntDagVast, muntToestand: () => ({ bezig: _muntBezig, vuil: !!_muntVuilKlok }) }; // vergeet: een nieuwe schakel.emoji geldt meteen
 
 // Wat het dashboard over het casino laat zien (bouwDashboardData) en kan (/api/casino).
 function casinoDashboardData(naam) {

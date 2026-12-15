@@ -2,7 +2,7 @@
 // Toestemming vraagt de app alleen na een tik op de knop, nooit vanzelf. Op de iPhone werken meldingen alleen in De
 // Tempel op het beginscherm (iOS 16.4 of nieuwer); in Safari zelf legt dit scherm dat uit.
 // De server: api/push/sleutel, api/push/abonneer, api/push/afmelden en api/push/voorkeur (lib/apppushroutes.js). De
-// regels (elf soorten, elk aan of uit; hoogstens 8 per dag; niets tussen 22:00 en 08:00) bewaakt de server
+// regels (twaalf soorten, elk aan of uit; hoogstens 8 per dag; niets tussen 22:00 en 08:00) bewaakt de server
 // (lib/apppush.js). Per soort een schakelaar met label, één regel uitleg en een voorbeeld; een test houdt de soorten
 // gelijk aan die van de server, en de voorbeelden aan wat lib/pushteksten.js echt stuurt.
 //   Meldingen.scherm() → Node: het scherm (app.js duwt het).
@@ -49,11 +49,14 @@
     { soort: 'weekvijand', label: 'Terugslag van de weekvijand',
       uitleg: 'De snack van de week neemt wraak op u.',
       voorbeeld: { tekst: '🗡️ De Airfryer-Kroket nam wraak op u: −1 kroketpunt naar zijn buit.', gegevens: { vijand: 'De Airfryer-Kroket' } } },
+    { soort: 'munt', label: 'Kroketpunt',
+      uitleg: 'Een medelid maakt u kroketpunten over, een overboeking van u telt niet, of uw verbondskas spaart en wint.',
+      voorbeeld: { tekst: '🪙 U kreeg 5 kroketpunten van Bravo.', gegevens: { van: 'Bravo', bedrag: 5 } } },
   ];
   const GROEPEN = [
     { titel: 'Over u', soorten: ['persoonlijk', 'fluister', 'eer', 'aanval', 'troon', 'ingehaald', 'titel'] },
     { titel: 'Wat afloopt', soorten: ['seintje'] },
-    { titel: 'Het genootschap', soorten: ['moment', 'winst', 'weekvijand'] },
+    { titel: 'Het genootschap', soorten: ['moment', 'winst', 'weekvijand', 'munt'] },
   ];
   const VOET = 'Hoogstens 8 meldingen per dag, en nooit tussen 22:00 en 08:00. Wat hij u in de nacht wilde zeggen, staat gewoon in de Tempel; alleen een seintje komt na 08:00 nog, als het dan nog zin heeft.';
 

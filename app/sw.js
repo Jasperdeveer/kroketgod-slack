@@ -15,7 +15,7 @@
 (function () {
   'use strict';
 
-  const VERSIE = 'tempel-schil-19';
+  const VERSIE = 'tempel-schil-20';
   const WACHT_MS = 3000;
   // Relatief aan de app-map. Houd dit gelijk met app/index.html (de test kijkt of alles bestaat).
   // app/emoji-namen.json (121 KB) hoort er niet bij: Het Kanaal haalt hem na zijn eerste beeld, of de emoji-kiezer
@@ -35,7 +35,7 @@
   // De soorten van de server (lib/apppush.js, De Tempel 3 F3; een test houdt ze gelijk). Een onbekende soort wordt
   // persoonlijk, met de neutrale tekst. Een melding van een soort in VERVANGT vervangt de vorige van die soort op het
   // vergrendelscherm (alleen de laatste telt: wie u voorbij ging, wat het eerst afloopt); de andere stapelen.
-  const SOORTEN = ['persoonlijk', 'fluister', 'eer', 'aanval', 'troon', 'ingehaald', 'titel', 'seintje', 'moment', 'winst', 'weekvijand'];
+  const SOORTEN = ['persoonlijk', 'fluister', 'eer', 'aanval', 'troon', 'ingehaald', 'titel', 'seintje', 'moment', 'winst', 'weekvijand', 'munt'];
   const VERVANGT = ['persoonlijk', 'ingehaald', 'seintje'];
 
   // De sleutel in de cache voor dit pad, of null: dan gaat het verzoek gewoon naar het netwerk.

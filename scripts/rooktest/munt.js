@@ -9,6 +9,14 @@
 // - Elke spelbetaling wordt een boeking in munt.json (Kroketpunt 2): zakgeld van de Kroket God, een casinoverlies naar
 //   hem, en een paar (roof, duel, gunst, troon) als één boeking lid→lid met het echte bedrag. Per lid klopt de som van
 //   de boekingen met het verschil in scores.json. Een volle rij laat de oudste vallen. KROK uit of geen versie 2: niets.
+// - De munt-motor (Kroketpunt 2) met versie 2: elke ronde loopt via muntRonde. Zonder netwerk mislukt een ronde netjes
+//   (scores en boekingen blijven), een tweede ronde tijdens de eerste geeft "bezig", dezelfde fout drie rondes op rij
+//   zet laatsteRun.vast. De tik start geen ronde met KROK uit of zonder versie 2; muntVuil zet dan geen timer, en
+//   muntSyncNu doet zonder versie 2 wat hij altijd deed. Een kasadres koppelen kan niet.
+// - Op een nagebootste keten (lib/munt/evmketen.js, hieronder in plaats van maakKeten): koppelen maakt de munt vuil en
+//   na de wachttijd draait een ronde; een overboeking uit MetaMask naar een bondgenoot of de kas verschuift de stand
+//   zonder nieuwe boeking, met een push voor de ontvanger; naar een vreemd adres telt hij niet (push met de reden);
+//   test-ETH gaat via de kraan met een nepsleutel, en die sleutel staat nergens in uitvoer of logs. De historie telt mee.
 // De zaadzin is de openbaar bekende testzin; hij beheert niets van waarde.
 // Draaien: `node scripts/rooktest/munt.js` (vanuit de repo-root).
 'use strict';
@@ -96,8 +104,15 @@ require('./harnas.js')(async (h) => {
   h.ok(/Gebruik: `\/kroketgod wallet`/.test(a), 'onbekend subcommando: de gebruiksregel');
 
   // ── 6. Synchroniseren zonder netwerk: netjes mislukt ──
+  // Een vuile wijziging (het koppelen hierboven) start na de wachttijd zelf een ronde; loopt die net, dan opnieuw.
+  h.schrijf('munt.json', { ...muntJson(), laatsteRun: null });
   const voor = muntJson();
-  const r = await h.route('POST', '/api/actie', { headers: { authorization: 'Bearer nep' }, body: { actie: 'muntSync' } });
+  let r;
+  for (let i = 0; i < 40; i++) {
+    r = await h.route('POST', '/api/actie', { headers: { authorization: 'Bearer nep' }, body: { actie: 'muntSync' } });
+    if (!/al een synchronisatie/.test(r.data.bericht || '')) break;
+    await h.wacht(50);
+  }
   h.ok(r.status === 200 && /gestart/i.test(r.data.bericht || ''), `dashboard muntSync: gestart (${JSON.stringify(r.data)})`);
   for (let i = 0; i < 100 && !muntJson().laatsteRun; i++) await h.wacht(50);
   const na = muntJson();
@@ -235,8 +250,201 @@ require('./harnas.js')(async (h) => {
   h.ok(rij().length === lengte, 'zonder versie 2 van het contract: geen boekingen');
   h.schrijf('munt.json', { ...muntJson(), versie: 2 });
 
-  // ── 10. Nergens de zaadzin ──
+  // ── 10. De munt-motor (Kroketpunt 2): elke ronde via muntRonde, één tegelijk, zonder netwerk netjes mislukt ──
+  const verbondskas = require(path.join(repo, 'lib', 'verbondskas.js'));
+  const toestand = () => h.index.muntToestand();
+  // Wachten tot er geen ronde loopt en geen vuile wijziging meer wacht (de wachttijd is in deze test 1 seconde).
+  const rustig = async () => { for (let i = 0; i < 100 && (toestand().bezig || toestand().vuil); i++) await h.wacht(50); };
+  // Een ronde van de test zelf. Tussen rustig() en muntRonde zit geen timer: muntRonde zet de vlag meteen.
+  const ronde = async (bron = 'proef') => { await rustig(); return h.index.muntRonde(bron); };
+  const BOEKING = { van: GOD, naar: 'UC', bedrag: 1, soort: 'spel' }; // een boeking die in de rij wacht
+  h.index.saveInstellingen({ muntAan: true });
+  h.schrijf('allianties.json', { UA: ['UB'], UB: ['UA'] });
+  h.schrijf('verbondskas.json', verbondskas.koppelAanGroepen(verbondskas.LEGE_STAAT, [['UA', 'UB']], Date.now()).staat);
+  h.schrijf('munt.json', { ...muntJson(), contract, versie: 2, boekingen: [BOEKING], foutReeks: null, laatsteRun: null });
+  await rustig();
+  const scoresMotor = h.lees('scores.json');
+
+  // Twee rondes tegelijk: de tweede zegt meteen dat er al een loopt (Review Focus 2). De eerste mislukt netjes.
+  const [eerste, tweede] = [h.index.muntRonde('proef'), h.index.muntRonde('proef')];
+  const tweedeTekst = await tweede;
+  h.ok(/al een synchronisatie/.test(tweedeTekst), `tweede ronde tijdens de eerste: bezig (${tweedeTekst})`);
+  const eersteTekst = await eerste;
+  m = muntJson();
+  h.ok(/^Mislukt:/.test(eersteTekst) && m.laatsteRun?.status === 'fout' && typeof m.laatsteRun.reden === 'string' && !m.laatsteRun.vast,
+    `zonder netwerk: de ronde mislukt netjes (${eersteTekst} ${JSON.stringify(m.laatsteRun)})`);
+  h.ok(gelijk(h.lees('scores.json'), scoresMotor) && gelijk(m.boekingen, [BOEKING]) && m.laatsteSync === null && !toestand().bezig,
+    'zonder netwerk: scores, boekingen en laatsteSync blijven; de vlag is weer vrij');
+
+  // Dezelfde fout drie rondes op rij: vastgelopen, zichtbaar in laatsteRun (en dus op het dashboard).
+  await ronde();
+  h.ok(muntJson().foutReeks?.aantal === 2 && !muntJson().laatsteRun.vast, `twee keer dezelfde fout: nog niet vast (${JSON.stringify(muntJson().foutReeks)})`);
+  let vanaf = log.length;
+  await ronde();
+  h.ok(muntJson().foutReeks?.aantal === 3 && muntJson().laatsteRun.vast === true, `drie keer dezelfde fout: laatsteRun.vast (${JSON.stringify(muntJson().laatsteRun)})`);
+  h.ok(/3 rondes op rij/.test(log.slice(vanaf)), `één logregel als hij vastloopt (${log.slice(vanaf).trim()})`);
+  h.ok((await h.index.bouwDashboardData()).munt.laatsteRun?.vast === true, 'het dashboard ziet dat hij vastzit');
+
+  // Met versie 2 loopt muntSyncNu (dashboardknop en 05:10) via de motor: de reeks telt door.
+  await rustig();
+  await h.index.muntSyncNu('dashboard');
+  h.ok(muntJson().foutReeks?.aantal === 4, `versie 2: muntSyncNu loopt via muntRonde (${JSON.stringify(muntJson().foutReeks)})`);
+
+  // De tik van 20 seconden: niets met KROK uit of zonder versie 2.
+  h.index.saveInstellingen({ muntAan: false });
+  let runVoor = muntJson().laatsteRun;
+  h.ok(h.index.muntTik() === null && h.index.muntVuil() === false && gelijk(muntJson().laatsteRun, runVoor) && !toestand().vuil,
+    'KROK uit: de tik start geen ronde en muntVuil zet geen timer');
+  h.index.saveInstellingen({ muntAan: true });
+  h.schrijf('munt.json', { ...muntJson(), versie: 1 });
+  h.ok(h.index.muntTik() === null && h.index.muntVuil() === false && !toestand().vuil, 'zonder versie 2: geen tik en geen timer');
+  const reeksVoor = muntJson().foutReeks;
+  const v1 = await h.index.muntSyncNu('dashboard');
+  h.ok(/^Mislukt:/.test(v1) && gelijk(muntJson().foutReeks, reeksVoor) && muntJson().laatsteRun?.status === 'fout' && !('vast' in muntJson().laatsteRun),
+    `zonder versie 2: muntSyncNu synchroniseert zoals altijd, zonder de motor (${v1})`);
+  h.schrijf('munt.json', { ...muntJson(), versie: 2 });
+  const tik = h.index.muntTik();
+  h.ok(tik && typeof tik.then === 'function', 'versie 2 en KROK aan: de tik start een ronde');
+  await tik;
+  h.ok(muntJson().foutReeks?.aantal === 5, 'de tik draaide een ronde van de motor');
+
+  // muntVuil: één timer, ook als hij twee keer komt; na de wachttijd één ronde.
+  await rustig();
+  h.ok(h.index.muntVuil() === true && toestand().vuil && h.index.muntVuil() === true, 'versie 2: muntVuil zet een timer');
+  for (let i = 0; i < 100 && (toestand().vuil || toestand().bezig); i++) await h.wacht(50);
+  await h.wacht(1200); // ruim na een eventuele tweede timer
+  h.ok(muntJson().foutReeks?.aantal === 6, `na de wachttijd precies één vuile ronde (${JSON.stringify(muntJson().foutReeks)})`);
+
+  // Een kasadres is geen wallet van een lid.
+  a = await h.commando('UC', `wallet koppel ${ledenAdres.kasAdres(0)}`);
+  h.ok(/adres van een verbondskas/.test(a) && muntJson().leden.UC.eigen === null, `koppel: het adres van een verbondskas geweigerd (${a.trim()})`);
+
+  // ── 11. Op een nagebootste keten: een overboeking uit MetaMask telt, zonder nieuwe boeking ──
+  const { maakEvm } = require(path.join(repo, 'lib', 'munt', 'evmproef.js'));
+  const { maakEvmKeten } = require(path.join(repo, 'lib', 'munt', 'evmketen.js'));
+  const muntketen = require(path.join(repo, 'lib', 'muntketen.js'));
+  const evm = await maakEvm(muntketen.laadArtefact(), { god: ledenAdres.botAdres });
+  const keten = maakEvmKeten(evm, { botAdres: ledenAdres.botAdres });
+  const evmContract = getAddress(evm.contractAdres);
+  // Zoals het harnas node-fetch vervangt: maakKeten geeft voor dit contract de nagebootste keten.
+  const echteMaakKeten = muntketen.maakKeten;
+  muntketen.maakKeten = (o) => (String(o.contractAdres).toLowerCase() === evmContract.toLowerCase() ? keten : echteMaakKeten(o));
+  const pushes = [];
+  const stuur = h.index.appPush.stuur;
+  h.index.appPush.stuur = async (userId, soort, tekst, scherm) => { pushes.push({ userId, soort, tekst, scherm }); return stuur(userId, soort, tekst, scherm); };
+  const VREEMD = getAddress('0x' + '7e'.repeat(20));
+
+  await rustig();
+  h.schrijf('scores.json', { UA: 20, UB: 10, UC: 5, UD: 5, UE: 5, UF: 5 });
+  const schoon = { ...muntJson(), contract: evmContract, boekingen: [], foutReeks: null, laatsteRun: null, laatsteSync: null };
+  for (const k of ['laatsteBlok', 'laatsteWeek', 'ethStand', 'ethStandOp', 'verwerkt', 'overboekingen', 'overgeboekt', 'gaslog']) delete schoon[k];
+  h.schrijf('munt.json', schoon);
+  h.index.saveInstellingen({ muntOverboeken: true });
+  const ubAdres = ledenAdres(muntJson().leden.UB.nummer);
+
+  // Koppelen: het contract erbij (voor de melding "voeg KROK opnieuw toe"), de tijd, en de munt is vuil.
+  a = await h.commando('UA', `wallet koppel ${EIGEN}`);
+  m = muntJson();
+  h.ok(/^Gekoppeld/.test(a) && m.leden.UA.eigen === EIGEN && m.leden.UA.kroketVoorContract === evmContract && Number.isFinite(Date.parse(m.leden.UA.gekoppeldOp)),
+    `koppelen bewaart kroketVoorContract en gekoppeldOp (${JSON.stringify(m.leden.UA)})`);
+  h.ok(toestand().vuil, 'koppelen maakt de munt vuil');
+  for (let i = 0; i < 100 && !Number.isInteger(muntJson().laatsteBlok); i++) await h.wacht(50);
+  await rustig();
+  m = muntJson();
+  h.ok(Number.isInteger(m.laatsteBlok) && m.laatsteRun?.status === 'klaar', `na de wachttijd draaide de ronde (${JSON.stringify(m.laatsteRun)})`);
+  h.ok(await keten.saldo(EIGEN) === 20 && await keten.saldo(ubAdres) === 10, 'de keten staat gelijk aan het spel');
+
+  // Met een openstaande transactie van de bot leest de motor alleen overboekingen: zo is te zien dat het verplaatsen
+  // zelf (verplaatsKaal, haalAfKaal) niets in de rij boekingen zet.
+  const openstaand = keten.heeftOpenstaand;
+  keten.heeftOpenstaand = async () => true;
+  h.schrijf('munt.json', { ...muntJson(), boekingen: [BOEKING] });
+  await keten.lidStuurt(EIGEN, ubAdres, 3);
+  keten.legeBlokken(2);
+  let voorS = h.lees('scores.json');
+  vanaf = log.length;
+  await ronde();
+  m = muntJson();
+  h.ok(h.lees('scores.json').UA === voorS.UA - 3 && h.lees('scores.json').UB === voorS.UB + 3,
+    `MetaMask Alfa→Bravo (bondgenoot) telt: de stand verschuift (${JSON.stringify(h.lees('scores.json'))})`);
+  h.ok(gelijk(m.boekingen, [BOEKING]), `de overboeking zet geen boeking in de rij (${JSON.stringify(m.boekingen)})`);
+  h.ok((m.overboekingen || []).some((o) => o.van === 'UA' && o.naar === 'UB' && o.bedrag === 3 && o.telt === true), 'in het overboekingen-log, met ids');
+  h.ok(pushes.some((p) => p.userId === 'UB' && p.soort === 'munt' && p.scherm === 'ik' && p.tekst.includes('3 kroketpunten') && p.tekst.includes('Alfa')),
+    `Bravo krijgt een munt-push met naam en bedrag (${JSON.stringify(pushes)})`);
+  const regel = log.slice(vanaf);
+  h.ok(/Kroketpunt \(proef\): Ronde klaar: 3 kroketpunten overgeboekt in MetaMask/.test(regel) && !/UA|UB|Alfa|Bravo|0x/.test(regel),
+    `één logregel, zonder namen of adressen (${regel.trim()})`);
+
+  await keten.lidStuurt(EIGEN, ledenAdres.kasAdres(0), 2);
+  keten.legeBlokken(2);
+  voorS = h.lees('scores.json');
+  await ronde();
+  const kas = h.lees('verbondskas.json').kassen['0'];
+  h.ok(h.lees('scores.json').UA === voorS.UA - 2 && kas.saldo === 2 && kas.inleg.UA === 2 && gelijk(muntJson().boekingen, [BOEKING]),
+    `storting in de verbondskas: stand eraf, kas erbij, geen boeking (${JSON.stringify(kas)})`);
+
+  await keten.lidStuurt(EIGEN, VREEMD, 1);
+  keten.legeBlokken(2);
+  voorS = h.lees('scores.json');
+  await ronde();
+  h.ok(gelijk(h.lees('scores.json'), voorS), 'naar een vreemd adres telt hij niet: de stand blijft');
+  h.ok(pushes.some((p) => p.userId === 'UA' && p.soort === 'munt' && /telt niet/.test(p.tekst) && /bondgenoten/.test(p.tekst) && p.tekst.length <= 180),
+    `Alfa krijgt de reden (${JSON.stringify(pushes.filter((p) => p.userId === 'UA'))})`);
+  keten.heeftOpenstaand = openstaand;
+
+  // Een gewone ronde: de wachtende boeking op de keten, en gelijkzetten draait de vreemde overboeking terug.
+  await ronde();
+  h.ok(muntJson().laatsteRun?.status === 'klaar' && gelijk(muntJson().boekingen, []), `de ronde boekte de rij weg (${JSON.stringify(muntJson().laatsteRun)})`);
+  h.ok(await keten.saldo(EIGEN) === 15 && await keten.saldo(ubAdres) === 13 && await keten.saldo(ledenAdres.kasAdres(0)) === 2 && await keten.saldo(VREEMD) === 0,
+    'de keten staat weer gelijk aan het spel, de kas erbij, het vreemde adres op 0');
+  h.ok(keten.alleOverboekingen().filter((o) => o.van === EIGEN && o.naar === ubAdres).length === 1, 'de overboeking Alfa→Bravo staat één keer op de keten');
+
+  // Test-ETH via de kraan, met een nepsleutel die hier pas ontstaat (Ed25519, zoals de echte).
+  const { generateKeyPairSync, randomBytes } = require('crypto');
+  const paar = generateKeyPairSync('ed25519');
+  const FAUCET_GEHEIM = Buffer.concat([paar.privateKey.export({ format: 'der', type: 'pkcs8' }).subarray(-32),
+    paar.publicKey.export({ format: 'der', type: 'spki' }).subarray(-32)]).toString('base64');
+  const FAUCET_ID = `rooktest-${randomBytes(6).toString('hex')}`;
+  Object.assign(process.env, { CDP_API_KEY_ID: FAUCET_ID, CDP_API_KEY_SECRET: FAUCET_GEHEIM });
+  const kraan = [];
+  h.schakel.fetch = async (url, opts) => {
+    if (url !== 'https://api.cdp.coinbase.com/platform/v2/evm/faucet') return null;
+    kraan.push({ body: JSON.parse(opts.body), auth: opts.headers.Authorization, signal: !!opts.signal });
+    return { ok: true, status: 200, json: async () => ({ transactionHash: '0x' + 'ab'.repeat(32) }) };
+  };
+  h.index.saveInstellingen({ muntFaucet: true });
+  h.schrijf('munt.json', { ...muntJson(), ethStandOp: 0 });
+  await ronde();
+  h.ok(kraan.length === 2 && kraan.some((k) => k.body.address === ledenAdres.botAdres) && kraan.some((k) => k.body.address === EIGEN)
+    && kraan.every((k) => k.body.network === 'base-sepolia' && k.body.token === 'eth' && /^Bearer /.test(k.auth) && k.signal),
+    `test-ETH voor de bot en de nieuwe wallet van Alfa, met een tijdslimiet (${JSON.stringify(kraan.map((k) => k.body))})`);
+  h.ok(pushes.some((p) => p.userId === 'UA' && p.soort === 'munt' && /test-ETH/.test(p.tekst)) && (muntJson().gaslog || []).length === 2,
+    'Alfa hoort dat hij test-ETH kreeg; het gaslog telt twee aanvragen');
+
+  // Een ronde zonder iets te doen: geen logregel.
+  await rustig();
+  vanaf = log.length;
+  await ronde('poll');
+  h.ok(muntJson().laatsteRun?.status === 'klaar' && log.length === vanaf, `een ronde die niets deed, logt niets (${log.slice(vanaf).trim()})`);
+
+  // De historie: tellers per ronde, en om 23:55 de stand van de dag.
+  const vandaag = h.index.dagSleutel();
+  h.index.legMuntDagVast();
+  const hist = h.lees('munthistorie.json')[vandaag];
+  const t = hist?.tellers || {};
+  h.ok(t['transacties.metamask'] === 5 && t['transacties.teruggedraaid'] === 1 && t['transacties.vanGod'] === 1 && t.faucet === 2 && t.runs >= 10,
+    `munthistorie: de tellers van vandaag (${JSON.stringify(t)})`);
+  const sync = muntJson().laatsteSync;
+  const som = (o) => Object.values(o || {}).reduce((x, y) => x + y, 0);
+  h.ok(hist.opname && hist.opname.omloop === som(sync.perLid) + som(sync.kassen) && hist.opname.kassen['0'] === 2 && hist.opname.botEth === 0 && hist.opname.gas === 0,
+    `munthistorie: de opname van de dag, als getallen (${JSON.stringify(hist.opname)})`);
+  h.ok(backupBestanden().includes('verbondskas.json') && backupBestanden().includes('munthistorie.json'), 'verbondskas.json en munthistorie.json zitten in de back-up');
+
+  // ── 12. Nergens de zaadzin of de sleutel van de kraan ──
   const alles = log + JSON.stringify(h.antwoorden) + JSON.stringify(h.ephemeral) + JSON.stringify(h.posts) + JSON.stringify(stats)
-    + JSON.stringify(muntJson()) + JSON.stringify(h.index.appStand('UA'));
+    + JSON.stringify(await h.index.bouwDashboardData()) + JSON.stringify(muntJson()) + JSON.stringify(h.index.appStand('UA'))
+    + JSON.stringify(h.lees('munthistorie.json')) + JSON.stringify(h.lees('verbondskas.json')) + JSON.stringify(pushes);
   h.ok(!alles.includes(TESTZIN), 'de zaadzin staat nergens in uitvoer, logs, stand, dashboard of munt.json');
-}, { voorStart, klok: KLOK, env: { MUNT_ZAADZIN: TESTZIN, MUNT_RPC: 'http://127.0.0.1:9' } });
+  h.ok(!alles.includes(FAUCET_GEHEIM) && !alles.includes(FAUCET_ID) && !kraan.some((k) => alles.includes(k.auth.slice(7))),
+    'de sleutel van de kraan (id, geheim en het getekende bewijs) staat nergens in uitvoer, logs, stand of dashboard');
+}, { voorStart, klok: KLOK, env: { MUNT_ZAADZIN: TESTZIN, MUNT_RPC: 'http://127.0.0.1:9', KROKET_MUNT_WACHT_MS: '1000' } });
