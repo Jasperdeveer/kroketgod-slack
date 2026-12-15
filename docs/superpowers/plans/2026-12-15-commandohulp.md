@@ -104,14 +104,16 @@
   - `parseSjabloon(s)`: dezelfde uitvoer als `lib/homecommandos.parseSjabloon`.
   - `normaal(s) → string`: kleine letters, zonder accenten.
   - `afstand(a, b) → number`: optimal string alignment.
-  - `analyseer(tekst, cursor, { regels, leden, recent }) → { items, van, tot }`:
+  - `analyseer(tekst, cursor, { regels, leden, recent }) → { items }`:
     - `items` is een array van:
       - `{ soort: 'kop', tekst }`;
       - `{ soort: 'hint', tekst }`;
-      - `{ soort: 'keuze', rol: 'slash'|'commando'|'woord'|'optie'|'lid'|'en', label, uitleg?, invoeg, noeming? }`;
+      - `{ soort: 'keuze', rol: 'slash'|'commando'|'woord'|'optie'|'lid'|'en', label, uitleg?, invoeg, van, tot, noeming? }`;
+    - elke keuze heeft een eigen `van` en `tot`: bij "De Grote B" vervangt een lid het hele stuk, en een woord na
+      het ingevulde lid "De Grote" alleen de "B";
     - `noeming` is `{ naam, id }`, alleen bij een lid in een `MET_NOEMING`-commando;
     - een lege `items` betekent: lijst dicht.
-  - `kies(tekst, van, tot, item) → { tekst, cursor }`.
+  - `kies(tekst, item) → { tekst, cursor }`.
   - `sjabloonVan(tekst, regels) → string|null`: het sjabloon van een verstuurd commando.
   - `onthoud(recent, gebruik, max = 6) → string[]`.
   - Constanten `MET_NOEMING` (`['fluister']`) en `RECENT_SLEUTEL` (`'kg_cmd_recent'`).
@@ -121,7 +123,7 @@ is de lijst dicht. Wat open is, hangt van `voor` af:
 
 1. **`voor` is `/` met letters erachter, zonder spatie, en die letters zijn een begin van `kroketgod`.**
    - Eén keuze, rol `slash`, invoeg `/kroketgod `.
-   - Het bereik is van 0 tot het einde van het woord onder de cursor.
+   - Het bereik is van 0 tot `tot` (zie punt 4).
 2. **`/kroketgod ` met de cursor in het eerste woord.**
    - Commando's, en `van` is het begin van dat woord.
    - **Leeg woord:** eerst de kop `Laatst gebruikt` met de regels uit `recent` (in die volgorde, alleen als ze nog in
@@ -191,6 +193,9 @@ is de lijst dicht. Wat open is, hangt van `voor` af:
   - `/kroketgod ranglijst ` → leeg;
   - **kies midden in de tekst:** `tekst = '/kroketgod rang Alfa'`, cursor na `rang` → `kies` vervangt alleen `rang` en
     laat ` Alfa` staan;
+  - met de leden `De Grote` en `De Grote Bal` geeft `/kroketgod eer De Grote B` `De Grote Bal` (vervangt
+    `De Grote B`) en geen `voor`; `/kroketgod eer De Grote v` geeft `voor` (vervangt alleen `v`);
+  - `sjabloonVan` kiest bij gelijke eerste woorden het sjabloon met de meeste vaste woorden die kloppen;
   - `kies` zet de cursor achter de invoeg;
   - `sjabloonVan`:
     - `'/kroketgod troon uitdagen'` → `troon uitdagen`;
@@ -214,7 +219,9 @@ is de lijst dicht. Wat open is, hangt van `voor` af:
 
 **Interfaces:**
 - Consumes: `window.CommandoHulp` (Taak 2), `Tempel.stand.commandoregels` en `Tempel.stand.leden` (Taak 1). Zonder
-  stand valt het terug op `[]` en op `leden()`.
+  stand zijn er geen regels en geen leden.
+- De leden voor de hulp komen uit `stand.leden` (de bijnamen, die de handlers vinden), zonder het lid zelf
+  (`stand.ik.id`) en zonder lege namen. De avatar komt uit `leden()` als dat lid daar een avatar heeft.
 
 - [ ] **Stap 1: falende bronstests** in `lib/appkanaalinvoer.test.js`:
   - het sjabloon `sjabloon-invoer` in index.html heeft
