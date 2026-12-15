@@ -615,6 +615,26 @@
         return { commando: `wallet koppel ${adres}` };
       },
     },
+    // kas: index.js voerKasUit (Kroketpunt 2). "kas" toont de verbondskas van uw verbond (alleen voor u), "kas doel <naam>"
+    // kiest een van de vier beloningen; is het saldo al genoeg, dan wisselt de kas meteen in.
+    {
+      id: 'kas', titel: 'De verbondskas', icoon: '🔗', tab: 'ik', knop: 'Uitvoeren',
+      sleutels: ['cmd:kas'],
+      velden: [
+        { naam: 'soort', soort: 'keuze', label: 'Wat wilt u?', waarde: 'bekijken', opties: [
+          { waarde: 'bekijken', tekst: '👁️ De kas bekijken' }, { waarde: 'doel', tekst: '🎯 Het doel kiezen' }] },
+        { naam: 'doel', soort: 'keuze', label: 'Het doel', optioneel: true, opties: [
+          { waarde: 'verbondskanon', tekst: '💥 Verbondskanon (24)' }, { waarde: 'verbondseer', tekst: '🏅 Verbondseer (25)' },
+          { waarde: 'verbondsschild', tekst: '🛡️ Verbondsschild (30)' }, { waarde: 'gouden_verbond', tekst: '👑 Gouden Verbond (60)' }] },
+      ],
+      zin: (w) => (w.soort === 'doel' ? 'Kies dit doel voor uw verbondskas' : 'Bekijk uw verbondskas'),
+      naar(w) {
+        if (w.soort === 'bekijken') return { commando: 'kas' };
+        if (w.soort !== 'doel') throw new Error('soort');
+        if (!['verbondskanon', 'verbondseer', 'verbondsschild', 'gouden_verbond'].includes(w.doel)) throw new Error('doel');
+        return { commando: `kas doel ${w.doel}` };
+      },
+    },
     { id: 'streaks', titel: 'De vrijdagstreaks', icoon: '🔥', tab: 'ik', knop: 'Tonen in het kanaal', sleutels: ['cmd:streaks'], naar: () => ({ commando: 'streaks' }) },
 
     // uitbreken: index.js:7125, een poging om het ballingschap te verlaten (risico, eens per uur): een tik.

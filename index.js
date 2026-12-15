@@ -1968,7 +1968,9 @@ async function kenAlliantiePuntenBonus(client, userId, opties = {}) {
     const partnerId = kiesEen(kandidaten, Math.random());
     if (!partnerId) return;
     if (naspel?.zegenGehad) for (const id of getBondgenoten(userId)) naspel.zegenGehad.add(id);
-    if (Math.random() >= 0.80) return;                          // 80% kans
+    // 80% kans; met de Verbondseer uit de verbondskas (verbondszegen_zeker) altijd. Dan ook geen worp: de volgorde
+    // van de andere worpen blijft zo gelijk aan die zonder.
+    if (!heeftPowerup(partnerId, 'verbondszegen_zeker') && Math.random() >= 0.80) return;
     const bonus = naspel ? 1 + Math.floor(Math.random() * 3) : (Math.random() < 0.30 ? 2 : 1);
     const voor = loadScores()[partnerId] || 0;
     // channelId/naspel/uitgesteldeZegens doorgeven zodat een eventuele vloek-post in hetzelfde kanaal
@@ -2026,6 +2028,17 @@ const WINKEL_ITEMS = {
     uitleg: '24 uur: een gele of rode kaart die op u landt, glijdt van u af — en gouden status in de ranglijst',
   },
 };
+
+// Power-ups die alleen de verbondskas geeft (muntWisselIn, lib/verbondskas.js). Niet te koop, dus niet in WINKEL_ITEMS;
+// wel met een eigen naam in elke lijst van power-ups (powerupItem).
+const VERBOND_POWERUPS = {
+  verbondszegen_zeker: { naam: 'Zekere Verbondszegen', icoon: '🏅' }, // Verbondseer: de verbondszegen zonder kansworp
+  vloekvrij: { naam: 'Vloekvrij', icoon: '🛡️' },                       // Verbondsschild: geen vloek hecht
+  terugslagvrij: { naam: 'Terugslagvrij', icoon: '🛡️' },               // Verbondsschild: de weekvijand slaat niet terug
+  gouden_verbond: { naam: 'Gouden Verbond', icoon: '🔗' },              // tot de maandagreset een teken in de ranglijst
+};
+// Naam en icoon van een power-up voor de overzichten: de Aflatenhandel of de verbondskas (een veiling-artefact niet).
+const powerupItem = (key) => WINKEL_ITEMS[key] || VERBOND_POWERUPS[key];
 
 // Actieve (niet-verlopen) power-ups van een lid; verlopen entries worden meteen opgeruimd.
 function getActievePowerups(userId) {
@@ -2260,7 +2273,7 @@ function bouwLedenStatus() {
   const powerupRegels = [];
   for (const id of Object.keys(members)) {
     for (const p of getActievePowerups(id)) {
-      const w = WINKEL_ITEMS[p.item];
+      const w = powerupItem(p.item);
       const naam = members[id]?.bijnaam || id;
       const restUren = Math.max(1, Math.ceil((p.tot - nu) / 3_600_000));
       if (p.item === 'vloek') {
@@ -3060,7 +3073,8 @@ const saveVerbanning = (data) => schrijfEnMarkeerHomes('verbanning.json', data);
 // `loadAllianties()[id]` geeft in het nieuwe formaat een lijst, niet één partner.
 
 const loadAllianties  = () => readJSON('allianties.json', {});
-const saveAllianties  = (data) => writeJSON('allianties.json', data);
+// Na elke wijziging (sluiten, aansluiten, verlaten, verbreken) volgen de verbondskassen (Kroketpunt 2, muntKoppelKassen).
+const saveAllianties  = (data) => { writeJSON('allianties.json', data); muntKoppelKassen(); };
 const loadVerbondsverzoeken = () => readJSON('alliantieverzoeken.json', {});
 const saveVerbondsverzoeken = (data) => writeJSON('alliantieverzoeken.json', data);
 registreerFeature({ naam: 'verbondsverzoeken', state: ['alliantieverzoeken.json'] });
@@ -6868,6 +6882,8 @@ async function voerKroketCommandoUit({ command, respond, client }) {
     const isFluister = /^fluister(?:\s|$)/i.test(String(command.text || '').trim());
     // Kroketpunt (KROK): een wallet-adres is vrije tekst, maar gaat nooit naar de LLM. Zelfde reden als hierboven.
     const isWallet = /^wallet(?:\s|$)/i.test(String(command.text || '').trim());
+    // De verbondskas (Kroketpunt 2): kas en kas doel [naam], vóór de ontvangstbevestiging, met de ruwe tekst.
+    const isKas = /^kas(?:\s|$)/i.test(String(command.text || '').trim());
 
     // Prompt-injectie detectie — vrije tekst in slash commands gaat ook de LLM-prompt in
     if (input && !isFluister && !isWallet && isPromptInjectie(input)) {
@@ -7117,6 +7133,11 @@ async function voerKroketCommandoUit({ command, respond, client }) {
     // ── Kroketpunt (KROK): de eigen wallet bekijken, koppelen of ontkoppelen. Met de ruwe tekst (adres ongemoeid).
     if (isWallet) {
       await voerWalletUit({ command, respond });
+      return;
+    }
+    // ── De verbondskas: bekijken of samen een doel kiezen (alleen voor u; het inwisselen meldt zich in het kanaal).
+    if (isKas) {
+      await voerKasUit({ command, respond });
       return;
     }
 
@@ -7543,7 +7564,8 @@ async function voerKroketCommandoUit({ command, respond, client }) {
         const rang = getRang(roem);
         const kroon = id === troonKoning ? ' 👑' : '';
         const goud = heeftPowerup(id, 'gouden_korst') ? ' ✨' : ''; // Gouden Korst (Aflatenhandel)
-        return `${rang.naam} — ${allMembers[id]?.bijnaam || id}${kroon}${goud}: ${score} pts deze week  _(${roem} roem)_`;
+        const verbond = heeftPowerup(id, 'gouden_verbond') ? ' 🔗' : ''; // Gouden Verbond (verbondskas), tot de maandagreset
+        return `${rang.naam} — ${allMembers[id]?.bijnaam || id}${kroon}${goud}${verbond}: ${score} pts deze week  _(${roem} roem)_`;
       }).join('\n');
       const tekst = `⚜️ DE HEILIGE RANGLIJST DER KROKET ILLUMINATI ⚜️\n\n${lijst}\n\n_Rang is permanent en stijgt nooit terug. Kroketpunten resetten elke week (zondagnacht), maandag 08:00 volgt ${ZAKGELD} zakgeld; roem blijft voor altijd._\n\n— De Almachtige Kroket God`;
       if (isDM) {
@@ -7585,7 +7607,7 @@ async function voerKroketCommandoUit({ command, respond, client }) {
         (() => {
           // Actieve power-ups uit de Aflatenhandel (een vloek blijft een verrassing)
           const actief = getActievePowerups(id).filter(p => p.item !== 'vloek')
-            .map(p => `${WINKEL_ITEMS[p.item]?.icoon || '•'} ${WINKEL_ITEMS[p.item]?.naam || p.item}`);
+            .map(p => `${powerupItem(p.item)?.icoon || '•'} ${powerupItem(p.item)?.naam || p.item}`);
           return actief.length ? `\n*Actieve zegeningen:* ${actief.join(' · ')}` : '';
         })() +
         (streak ? `\n*Vrijdagstreak:* ${streak} week(en) onafgebroken` : '') +
@@ -8045,7 +8067,7 @@ async function voerKroketCommandoUit({ command, respond, client }) {
       const saldo = loadScores()[command.user_id] || 0;
       const actief = getActievePowerups(command.user_id)
         .filter(p => p.item !== 'vloek') // een vloek op uzelf hoort een verrassing te blijven
-        .map(p => `${WINKEL_ITEMS[p.item]?.icoon || '•'} ${WINKEL_ITEMS[p.item]?.naam || p.item} (nog ~${Math.max(1, Math.ceil((p.tot - Date.now()) / 3_600_000))} uur)`);
+        .map(p => `${powerupItem(p.item)?.icoon || '•'} ${powerupItem(p.item)?.naam || p.item} (nog ~${Math.max(1, Math.ceil((p.tot - Date.now()) / 3_600_000))} uur)`);
       const regels = Object.entries(WINKEL_ITEMS)
         .map(([key, w]) => {
           const p = winkelPrijs(command.user_id, w);
@@ -11793,7 +11815,8 @@ const muntmotor = require('./lib/muntmotor.js');
 const verbondskas = require('./lib/verbondskas.js');
 const munthistorie = require('./lib/munthistorie.js');
 const { vraagTestEth } = require('./lib/cdpfaucet.js');
-const { redenTekst: muntRedenTekst } = require('./lib/muntoverboeking.js');
+const { redenTekst: muntRedenTekst, vandaagOvergeboekt } = require('./lib/muntoverboeking.js');
+const { GRENZEN: muntGasGrenzen } = require('./lib/muntgas.js');
 const MUNT_BESTAND = 'munt.json';
 const KAS_BESTAND = 'verbondskas.json'; // de verbondskassen (lib/verbondskas.js)
 const MUNTHISTORIE_BESTAND = 'munthistorie.json'; // tellers per dag en de stand van 23:55 (lib/munthistorie.js)
@@ -11845,6 +11868,10 @@ registreerFeature({
     { gebruik: '/kroketgod wallet', verwacht: 'uw kroketpunten als Kroketpunt (KROK) op de blockchain: saldo, adres en link (alleen voor u)' },
     { gebruik: '/kroketgod wallet koppel [adres]', verwacht: 'koppel uw eigen wallet (bijvoorbeeld MetaMask); binnen een minuut staan uw kroketpunten daar' },
     { gebruik: '/kroketgod wallet ontkoppel', verwacht: 'terug naar de botwallet die de Kroket God voor u bewaart' },
+    { gebruik: '/kroketgod kas', verwacht: 'de verbondskas van uw verbond: saldo, doel, inleg en het adres om te storten (alleen voor u)' },
+    // De naam van een beloning als keuze, niet [naam]: in de sjabloontaal is [naam] een medelid (lib/commandoregister.js),
+    // en dan bood de commandohulp in Het Kanaal leden aan.
+    { gebruik: '/kroketgod kas doel verbondskanon|verbondseer|verbondsschild|gouden_verbond', verwacht: 'kies het doel van de kas: Verbondskanon (24), Verbondseer (25), Verbondsschild (30) of Gouden Verbond (60); is het saldo genoeg, dan wisselt de kas meteen in' },
   ],
 });
 
@@ -11882,8 +11909,8 @@ async function voerWalletUit({ command, respond }) {
   if (!sub) return antwoord(munt.walletTekst(muntVoorLid(userId, staat)));
   if (sub === 'koppel') {
     if (!actief) return antwoord(munt.koppelTekst({ fout: 'uit' }));
-    // Het adres van een verbondskas is van het verbond, niet van één lid.
-    const kasAdressen = Object.values(muntKasStaat().kassen || {}).map((k) => ledenAdres.kasAdres(k.nummer));
+    // Het adres van een verbondskas is van het verbond, niet van één lid; ook dat van een opgeheven kas (R27).
+    const kasAdressen = Array.from({ length: muntKasStaat().volgendNummer || 0 }, (_, n) => ledenAdres.kasAdres(n));
     const uitkomst = munt.toetsKoppeling(staat, userId, delen.slice(2).join(' '), { botAdres: ledenAdres.botAdres, contractAdres: staat.contract, ledenAdres, kasAdressen });
     if (uitkomst.adres) {
       // kroketVoorContract: voor dit contract kreeg het lid de uitleg "voeg KROK toe" (munt.nieuweKrokVoorLid);
@@ -12022,7 +12049,192 @@ function muntSpel() {
     instellingen: () => ({ aan: !!instelling('muntAan'), overboekenAan: !!instelling('muntOverboeken'), faucetAan: !!instelling('muntFaucet') }),
     meld: muntMeld,
     faucet: muntFaucet,
+    naStorting: muntNaStorting,
   };
+}
+
+// ── De verbondskas (Kroketpunt 2, lib/verbondskas.js) ──────────────────────────────────────────────────
+// Elk verbond heeft een kas (muntKoppelKassen, na elke wijziging in de verbonden). Bondgenoten storten erin uit MetaMask
+// (de motor), kiezen samen een doel (/kroketgod kas doel) en zodra het saldo de prijs haalt wisselt de bot in
+// (muntWisselIn): een boeking kas → Kroket God, een push per bondgenoot, één regel in het kanaal en de beloning.
+// Alleen met KROK 2 (muntKasOpen); de kassen bijhouden mag altijd.
+const KAS_DICHT = 'De verbondskas gaat open zodra de Kroket God Kroketpunt 2 heeft geslagen.';
+const KAS_GEBRUIK = 'Gebruik: `/kroketgod kas` om uw verbondskas te bekijken, of `/kroketgod kas doel [naam]` om het doel te kiezen.';
+const KAS_LIDWOORD = { verbondskanon: 'het', verbondseer: 'de', verbondsschild: 'het', gouden_verbond: 'het' };
+// Welke power-ups elke beloning geeft, voor de duur van de beloning. Het kanon is een schot, geen power-up; het Gouden
+// Verbond geeft daarbij nog het teken in de ranglijst tot de maandagreset (geefVerbondsbeloning).
+const KAS_POWERUPS = {
+  verbondseer: ['dubbele_eer', 'verbondszegen_zeker'],
+  verbondsschild: ['zegen', 'vloekvrij', 'terugslagvrij'],
+  gouden_verbond: ['korstverstevig', 'zegen', 'dubbele_eer', 'gouden_korst'],
+};
+
+function muntKasOpen() {
+  return muntStaat().versie === 2 && !!instelling('muntAan');
+}
+
+// Zet de kassen gelijk aan de verbonden (lib/verbondskas.js koppelAanGroepen): bij de opstart en na elke wijziging in
+// allianties.json (saveAllianties). Elk verbond heeft meteen een kas. Een kas zonder verbond houdt op: het saldo gaat
+// naar de Vetpot (tot haar plafond), met een boeking kas → Kroket God en één regel in het kanaal. Gooit nooit.
+function muntKoppelKassen() {
+  try {
+    const { staat, opgeheven } = verbondskas.koppelAanGroepen(muntKasStaat(), alleVerbonden(), Date.now());
+    writeJSON(KAS_BESTAND, staat);
+    for (const kas of opgeheven) {
+      if (!(kas.saldo > 0)) continue;
+      const vetpot = loadVetpot();
+      saveVetpot({ ...vetpot, pot: naInleg(vetpot.pot, kas.saldo).pot });
+      muntBoek({ van: `kas:${kas.nummer}`, naar: muntboeking.GOD, bedrag: kas.saldo, soort: 'kas' });
+      console.log(`🔗 Verbondskas ${kas.nummer} opgeheven: ${munt.kroketpuntenTekst(kas.saldo)} naar de Vetpot.`);
+      postToChannel(app.client, process.env.SLACK_CHANNEL_ID,
+        `🔗 De kas van het verbond van ${bijnamenVan(kas.leden)} gaat naar de Vetpot: ${munt.kroketpuntenTekst(kas.saldo)}.`)
+        .catch((err) => console.error('⚠️ Verbondskas: het opheffen niet in het kanaal gemeld:', err.data?.error || err.message));
+    }
+  } catch (err) {
+    console.error('⚠️ Verbondskas: de kassen niet gelijkgezet:', err?.message || err);
+  }
+}
+
+// De beloning (behalve het kanon) voor elk huidig lid van het verbond, als power-ups met bron 'verbondskas'.
+function geefVerbondsbeloning(sleutel, leden) {
+  const uren = verbondskas.BELONINGEN[sleutel].duurUren;
+  for (const id of leden) {
+    for (const item of KAS_POWERUPS[sleutel] || []) geefPowerupMetDuur(id, item, uren, { bron: 'verbondskas' });
+    if (sleutel === 'gouden_verbond') geefPowerupMetDuur(id, 'gouden_verbond', msTotWeekreset() / 3_600_000, { bron: 'verbondskas' });
+  }
+}
+
+// Wisselt kas `nummer` in als het saldo haar doel haalt (lib/verbondskas.js wisselIn; het Verbondskanon alleen bij een
+// levende weekvijand die het van deze kas nog niet kreeg). Na een storting (muntNaStorting), een doelkeuze, een nieuwe
+// weekvijand en bij de opstart. Synchroon tot en met de kas, de boeking, de beloning (of het schot) en de pushes;
+// daarna een belofte voor de kanaalregel en de kanaalberichten van het schot, die zijn eigen fouten logt.
+// Op pauze wisselt er niets in. Geeft die belofte, of null als er niets ingewisseld werd. Gooit nooit.
+function muntWisselIn(nummer) {
+  try {
+    if (!muntKasOpen() || !alliantiesActief()) return null;
+    const staat = muntKasStaat();
+    const kas = staat.kassen?.[nummer];
+    if (!kas) return null;
+    const nu = Date.now();
+    const raid = readJSON('bamischijf.json', {});
+    const vijand = raid.actief && raid.hp > 0 && !(raid.deadlineTs && nu > raid.deadlineTs) ? (raid.weekStart || raid.vijand?.key || null) : null;
+    const u = verbondskas.wisselIn(staat, nummer, nu, { kanonKan: !!vijand && raid.verbondskanon?.[nummer] !== vijand });
+    if (!u.sleutel) return null;
+    writeJSON(KAS_BESTAND, u.staat);
+    muntBoek({ van: `kas:${nummer}`, naar: muntboeking.GOD, bedrag: u.prijs, soort: 'beloning' });
+    const members = loadMembers();
+    const leden = (kas.leden || []).filter((id) => members[id]);
+    const namen = bijnamenVan(leden, members);
+    const beloning = verbondskas.BELONINGEN[u.sleutel];
+    let schot = null;
+    if (u.sleutel === 'verbondskanon') {
+      raid.verbondskanon = { ...(raid.verbondskanon || {}), [nummer]: vijand };
+      schot = vuurKanonschot(app.client, raid, { naam: 'Het Verbondskanon', icoon: '🔗💥', schutters: namen,
+        geladenDoor: `het verbond van ${namen}`, logId: null, genadeslagId: null, genadeslagNaam: `het verbond van ${namen}` });
+    } else {
+      geefVerbondsbeloning(u.sleutel, leden);
+    }
+    for (const id of leden) muntMeld(id, 'munt-beloning', { beloning: u.sleutel, prijs: u.prijs });
+    console.log(`🔗 Verbondskas ${nummer}: ${beloning.naam} ingewisseld voor ${munt.kroketpuntenTekst(u.prijs)}.`);
+    const regel = `🔗 Het verbond van ${namen} spaarde samen ${munt.kroketpuntenTekst(u.prijs)} voor ${KAS_LIDWOORD[u.sleutel]} ${beloning.naam}.`;
+    return (async () => {
+      await postToChannel(app.client, process.env.SLACK_CHANNEL_ID, regel);
+      if (schot) await schot.meld();
+    })().catch((err) => console.error('⚠️ Verbondskas: de inwisseling niet in het kanaal gemeld:', err.data?.error || err.message));
+  } catch (err) {
+    console.error('⚠️ Verbondskas: inwisselen mislukt:', err?.message || err);
+    return null;
+  }
+}
+
+// Elke kas nog eens langs (de opstart, een nieuwe weekvijand): een kas die al genoeg had, wisselt nu in.
+function muntWisselAllesIn() {
+  try {
+    for (const n of Object.keys(muntKasStaat().kassen || {})) muntWisselIn(Number(n));
+  } catch (err) {
+    console.error('⚠️ Verbondskas: de kassen niet nagelopen:', err?.message || err);
+  }
+}
+
+// De motor meldt een storting in kas `nummer` (lib/muntmotor.js pasToe, synchroon en zonder vangnet). Gooit nooit.
+function muntNaStorting(nummer) {
+  try { muntWisselIn(nummer); } catch (err) { console.error('⚠️ Verbondskas: na de storting:', err?.message || err); }
+}
+
+// /kroketgod kas en /kroketgod kas doel [naam]: de kas van het eigen verbond bekijken, of het doel kiezen. Alleen voor
+// u; de bondgenoten horen het doel via een push. Haalt het saldo het doel al, dan wisselt de kas meteen in.
+async function voerKasUit({ command, respond }) {
+  const userId = command.user_id;
+  const delen = String(command.text || '').trim().split(/\s+/);
+  const sub = (delen[1] || '').toLowerCase();
+  const antwoord = (text) => respond({ text, response_type: 'ephemeral' });
+  const members = loadMembers();
+  if (!members[userId]) return antwoord(munt.GEEN_LID);
+  if (!muntKasOpen()) return antwoord(KAS_DICHT);
+  const naam = (id) => members[id]?.bijnaam || 'een bondgenoot';
+  const staat = muntKasStaat();
+  const kas = verbondskas.kasVan(staat, userId);
+  if (!sub) {
+    const ledenAdres = muntLedenAdres();
+    return antwoord(verbondskas.kasTekst(verbondskas.kasVoorLid(staat, userId, naam), kas && ledenAdres ? ledenAdres.kasAdres(kas.nummer) : null));
+  }
+  if (sub !== 'doel') return antwoord(KAS_GEBRUIK);
+  if (!kas) return antwoord(verbondskas.kasTekst(null));
+  const u = verbondskas.kiesDoel(staat, kas.nummer, userId, delen.slice(2).join(' '), Date.now());
+  if (u.fout === 'geen-kas') return antwoord(verbondskas.kasTekst(null));
+  if (u.fout) {
+    const keuzes = Object.values(verbondskas.BELONINGEN).map((b) => `${b.naam} (${b.prijs})`);
+    return antwoord(`Dat doel kent de verbondskas niet. Kies uit ${keuzes.slice(0, -1).join(', ')} of ${keuzes.at(-1)}, bijvoorbeeld \`/kroketgod kas doel verbondsschild\`.`);
+  }
+  writeJSON(KAS_BESTAND, u.staat);
+  const doel = verbondskas.BELONINGEN[u.staat.kassen[kas.nummer].doel];
+  for (const id of kas.leden || []) {
+    if (id !== userId && members[id]) muntMeld(id, 'munt-doel', { wie: userId, beloning: doel.sleutel, prijs: doel.prijs });
+  }
+  const ingewisseld = muntWisselIn(kas.nummer);
+  const saldo = muntKasStaat().kassen?.[kas.nummer]?.saldo || 0;
+  const regels = [`Het doel van uw verbondskas is nu ${doel.naam} (${munt.kroketpuntenTekst(doel.prijs)}).`];
+  if (ingewisseld) regels.push('Het saldo was genoeg: de kas wisselde meteen in.');
+  else if (saldo < doel.prijs) regels.push(`Nog ${munt.kroketpuntenTekst(doel.prijs - saldo)} te gaan.`);
+  else regels.push(doel.sleutel === 'verbondskanon'
+    ? 'Het saldo is genoeg: het Verbondskanon vuurt zodra er een weekvijand is die het nog niet raakte.'
+    : 'Het saldo is genoeg: de kas wisselt in zodra de verbonden niet meer gepauzeerd zijn.');
+  return antwoord(regels.join(' '));
+}
+
+// Voor De Tempel (appStand, in de munt): de verbondskas en de kaart Overboeken van dit lid. Alleen de adressen van de
+// eigen bondgenoten en van de eigen kas. Een buitenstaander, een lid zonder verbond of de kas dicht: allebei null.
+function muntKasKaarten(userId) {
+  const leeg = { kas: null, overboeken: null };
+  try {
+    const members = loadMembers();
+    if (!members[userId] || !muntKasOpen()) return leeg;
+    const naam = (id) => members[id]?.bijnaam || 'een bondgenoot';
+    const kasStaat = muntKasStaat();
+    const kaart = verbondskas.kasVoorLid(kasStaat, userId, naam);
+    if (!kaart) return leeg;
+    const staat = muntStaat();
+    const ledenAdres = muntLedenAdres();
+    const eigen = staat.leden?.[userId]?.eigen || null;
+    const bondgenoten = verbondskas.kasVan(kasStaat, userId).leden.filter((id) => id !== userId && members[id])
+      .map((id) => ({ naam: naam(id), adres: ledenAdres ? munt.doelAdres(staat, id, ledenAdres) : null }));
+    const overboeken = munt.overboekVoorLid({
+      aan: muntMotorAan(staat),
+      overboekenAan: !!instelling('muntOverboeken'),
+      eigen: !!eigen,
+      ethOk: !!eigen && Number((staat.ethStand || {})[eigen]) >= muntGasGrenzen.lidMinEth,
+      faucetAan: !!instelling('muntFaucet') && !!process.env.CDP_API_KEY_ID && !!process.env.CDP_API_KEY_SECRET,
+      vandaag: vandaagOvergeboekt(staat.overgeboekt, dagSleutel(new Date()), userId),
+      bondgenoten,
+      kasAdres: ledenAdres ? ledenAdres.kasAdres(kaart.nummer) : null,
+      contract: staat.contract,
+      nieuweKrok: munt.nieuweKrokVoorLid(staat, userId, Date.now()),
+    });
+    return { kas: kaart, overboeken };
+  } catch (err) {
+    console.error('⚠️ Verbondskas: de kaarten voor De Tempel mislukt:', err?.message || err);
+    return leeg;
+  }
 }
 
 // Eén ronde van de motor; de vlag _muntBezig staat vóór de eerste await, dus een tweede aanroep zegt meteen 'bezig'.
@@ -13579,10 +13791,11 @@ async function voerBamischijfAanval(client, userId, metOffer) {
   raid.hp = Math.max(0, raid.hp - schade);
   raid.sindsBeurt = [...new Set([...(raid.sindsBeurt || []), userId])];
   // Hij slaat terug (lib/weekvijand.js): punten naar zijn buit, terug als hij valt. Een Ovenwant
-  // houdt dat tegen; een ketsende Vetbom kost op dezelfde manier punten.
+  // houdt dat tegen, net als het Verbondsschild (terugslagvrij, na de worp: de volgorde van de worpen blijft);
+  // een ketsende Vetbom kost op dezelfde manier punten (die is geen terugslag van de vijand).
   const saldoNu = loadScores()[userId] || 0;
   const genomen = wapen.ketst ? Math.min(VETBOM_KETST_BUIT, saldoNu)
-    : wapen.terugslag && slaatTerug(raid, Math.random(), gave) ? Math.min(terugslagBuit(gave), saldoNu) : 0;
+    : wapen.terugslag && slaatTerug(raid, Math.random(), gave) && !heeftPowerup(userId, 'terugslagvrij') ? Math.min(terugslagBuit(gave), saldoNu) : 0;
   if (genomen) {
     pasScoreAan(userId, -genomen);
     strijder.verloren = (strijder.verloren || 0) + genomen;
@@ -13716,7 +13929,6 @@ async function legInKanon(client, userId, n) {
   const members = loadMembers();
   const bijnaam = members[userId].bijnaam;
   const kanaal = raid.kanaal || process.env.SLACK_CHANNEL_ID;
-  const vijandNaam = raid.vijand?.naam || 'De Bamischijf der Duisternis';
   const draad = raid.berichtTs ? { thread_ts: raid.berichtTs } : {};
   if (!kanonVuurt(raid.kanon)) {
     writeJSON('bamischijf.json', raid);
@@ -13726,32 +13938,46 @@ async function legInKanon(client, userId, n) {
     return { ok: true, tekst: `_U legde ${bedrag} pt in het kanon._` };
   }
   // Het kanon vuurt. Geen dagaanval van wie de lont aanstak, en het kanon vangt een eventuele knal.
-  const schade = kanonSchade(raid.maxHp);
   raid.kanon.gevuurd = true;
-  raid.kanon.schade = schade;
+  raid.kanon.schade = kanonSchade(raid.maxHp);
+  const schutters = Object.keys(raid.kanon.inleg).map(uid => members[uid]?.bijnaam || 'een volgeling').join(', ');
+  const schot = vuurKanonschot(client, raid, { naam: 'Het Frituurkanon', icoon: '🛢️💥', schutters, geladenDoor: schutters, logId: userId, genadeslagId: userId });
+  await schot.meld();
+  return schot.gevallen
+    ? { ok: true, tekst: `_Uw inleg stak de lont aan: het kanon gaf de GENADESLAG._` }
+    : { ok: true, tekst: `_Uw inleg stak de lont aan: het kanon deed −${schot.schade} HP._` };
+}
+
+// Eén kanonschot op de weekvijand (kanonSchade): het Frituurkanon (legInKanon) en het Verbondskanon uit de verbondskas
+// (muntWisselIn). Synchroon, zonder await: de schade, het raidlog, de gebeurtenis en het bewaren van `raid` (met wat het
+// kanon zelf bijhoudt er al op). `meld()` doet daarna het bord, de kanaalregel, de GIF en bij de genadeslag de
+// overwinning (`knal: false`: het kanon vangt een explosieve vijand op).
+function vuurKanonschot(client, raid, { naam, icoon, schutters, geladenDoor, logId, genadeslagId, genadeslagNaam = null }) {
+  const kanaal = raid.kanaal || process.env.SLACK_CHANNEL_ID;
+  const vijandNaam = raid.vijand?.naam || 'De Bamischijf der Duisternis';
+  const schade = kanonSchade(raid.maxHp);
   const hpVoor = raid.hp;
   raid.hp = Math.max(0, raid.hp - schade);
-  raid.log = [...(raid.log || []), { naam: 'Het Frituurkanon', schade, kanon: true }].slice(-10);
-  const schutters = Object.keys(raid.kanon.inleg).map(uid => members[uid]?.bijnaam || 'een volgeling').join(', ');
-  logGebeurtenis('bamischijf', userId, `Het Frituurkanon vuurde op ${vijandNaam}: −${schade} HP (${schutters})`);
-  const schotFilm = () => kanonFilm({ vijandKey: raid.vijand?.key, vijandNaam, schade, hpVoor, maxHp: raid.maxHp, razend: isRazend(raid, gaveVan(raid.vijand?.key)) });
-  const schotKop = `Het Frituurkanon: −${Math.min(schade, hpVoor)} HP${raid.hp <= 0 ? ', de genadeslag' : ''}`;
-  if (raid.hp <= 0) {
-    raid.actief = false;
-    writeJSON('bamischijf.json', raid);
-    await updateRaidBericht(client, raid);
-    const regel = `🛢️💥 *HET FRITUURKANON VUURT* — −${schade} HP. ${vijandNaam} valt! Geladen door ${schutters}.`;
-    await postToChannel(client, kanaal, regel);
-    await vijandGifVoorDeOverwinning(stuurVijandGif(client, raid, schotFilm, schotKop));
-    await beslechtBamischijfOverwinning(client, kanaal, raid, userId, { knal: false });
-    return { ok: true, tekst: `_Uw inleg stak de lont aan: het kanon gaf de GENADESLAG._` };
-  }
+  raid.log = [...(raid.log || []), { naam, schade, kanon: true }].slice(-10);
+  const gevallen = raid.hp <= 0;
+  if (gevallen) raid.actief = false;
   writeJSON('bamischijf.json', raid);
-  await updateRaidBericht(client, raid);
-  const regel = `🛢️💥 *HET FRITUURKANON VUURT* op ${vijandNaam}: *−${schade} HP* (${raid.hp}/${raid.maxHp} over). Geladen door ${schutters}.`;
-  await postToChannel(client, kanaal, regel);
-  stuurVijandGif(client, raid, schotFilm, schotKop);
-  return { ok: true, tekst: `_Uw inleg stak de lont aan: het kanon deed −${schade} HP._` };
+  logGebeurtenis('bamischijf', logId, `${naam} vuurde op ${vijandNaam}: −${schade} HP (${schutters})`);
+  const schotFilm = () => kanonFilm({ vijandKey: raid.vijand?.key, vijandNaam, schade, hpVoor, maxHp: raid.maxHp, razend: isRazend(raid, gaveVan(raid.vijand?.key)) });
+  const schotKop = `${naam}: −${Math.min(schade, hpVoor)} HP${gevallen ? ', de genadeslag' : ''}`;
+  const kop = `${icoon} *${naam.toUpperCase()} VUURT*`;
+  async function meld() {
+    await updateRaidBericht(client, raid);
+    if (gevallen) {
+      await postToChannel(client, kanaal, `${kop} — −${schade} HP. ${vijandNaam} valt! Geladen door ${geladenDoor}.`);
+      await vijandGifVoorDeOverwinning(stuurVijandGif(client, raid, schotFilm, schotKop));
+      await beslechtBamischijfOverwinning(client, kanaal, raid, genadeslagId, { knal: false, genadeslagNaam });
+      return;
+    }
+    await postToChannel(client, kanaal, `${kop} op ${vijandNaam}: *−${schade} HP* (${raid.hp}/${raid.maxHp} over). Geladen door ${geladenDoor}.`);
+    stuurVijandGif(client, raid, schotFilm, schotKop);
+  }
+  return { schade, gevallen, meld };
 }
 
 // `knal: false`: de genadeslag kwam met een Ovenwant of uit het kanon, dus een explosieve vijand knalt niet.
@@ -16943,7 +17169,7 @@ async function voerRitueelUit(client, { userId, ritueel, rest, channelId, respon
 if (process.env.KROKET_ROOKTEST) module.exports = { maakBeeldBytes, herstelKaartbeelden, startStilleMissie, dagSleutel, stadKeuzes, voegToeAanArchief, regieKlok, voerOffer, voerBamischijfAanval, bouwDashboardData, voerDashboardActie, saveInstellingen, casinoOpen, regieTik, bouwRegieStand, voerIngreepUit, UITVOERDERS, regieStaat, bewaarRegie, stemZaak, sluitZaak, mogAutonoomPosten, werkdagenStil, casinoToegangReden, casinoMax, casinoPlafond, boekCasinoUitslag, sluitGeleKaartPoll, startGeleKaartPoll, voerDuel, voerEer, winkelPrijs, prijsRedenen, prijsToelichting, CRON_LABELS, geplandeCronMeta, BINGO_POOL, bouwDossierBlok, voerRitueelUit, raadpleegStaat, bewaarRaadpleeg, bouwAppHomeBlocks, bouwNaslagVenster, kapHomeBlocks, stemTribunaal, vollooiMissie, telActie, getMondayOfWeek, kiesOpdrachten, opdrachtHaalbaar, opdrachtTekst, opdrachtPool, alleOpdrachten, kenAlliantiePuntenBonus, draagBijAanSeizoen, bedelUitkomst, legDagstandVast, OPPERKROKET_ID, bouwAppHome2Blocks, publiceerHome, homeKrijgt2, homeKaart, homeBeelden, zorgVoorKaartbeelden, voerTrekkingUit, rotteKroketTik, rkStaat, rkBewaar, rkSaboteer, rotteKroketDashboard, rotteKroketAfblazen, memeVanDeDag, memeStaat, memeBewaar, memeDashboard, laadNederlandseFeestdagen, isFeestdagOp,
   emojiLijst, vergeetEmojiLijst: () => { _werkruimteEmoji = null; _emojiOnderweg = null; }, emojiGieterijDashboard, slimmeEmoji, emojiHaken: _emojiHaken, gietEmoji, spotEmoji, spotHaken: _spotHaken,
   app, kanaalOpslag, appRegister, kanaalActies, stand: STAND.stand, backfillArchiefUitSlack, backfillActiviteitUitSlack, magApp, appPush,
-  appStand, alleCommandos, geheimeCommandos, openstaandVoor, seintjeItemsVoor, pushRonde, stuurMoment, pasScoreAan, beslechtBamischijfOverwinning,
+  appStand, alleCommandos, geheimeCommandos, openstaandVoor, seintjeItemsVoor, pushRonde, stuurMoment, pasScoreAan, beslechtBamischijfOverwinning, weekvijandBeurt,
   muntRonde, muntTik, muntVuil, muntSyncNu, legMuntDagVast, muntToestand: () => ({ bezig: _muntBezig, vuil: !!_muntVuilKlok }) }; // vergeet: een nieuwe schakel.emoji geldt meteen
 
 // Wat het dashboard over het casino laat zien (bouwDashboardData) en kan (/api/casino).
@@ -17364,6 +17590,10 @@ async function koopWinkelItem(client, userId, itemKey, doelId, channelId) {
     if (doelId === userId) return { ok: false, tekst: '_Uzelf vervloeken is een niveau van zelfhaat waar zelfs de Aflatenhandel niet aan meewerkt._' };
     if (heeftPowerup(doelId, 'vloek')) {
       return { ok: false, tekst: `_Op ${doelLid.bijnaam} rust al een vloek. Stapelen zou onsmakelijk zijn._` };
+    }
+    // Het Verbondsschild uit de verbondskas: op wie vloekvrij is, hecht geen vloek; dan wordt er ook niets betaald.
+    if (heeftPowerup(doelId, 'vloekvrij')) {
+      return { ok: false, tekst: `_${doelLid.bijnaam} staat onder een Verbondsschild, dus de vloek hecht niet en u betaalt niets._` };
     }
     pasScoreAan(userId, -prijs);
     geefPowerup(doelId, 'vloek', { door: userId });
@@ -18876,7 +19106,7 @@ function bouwDossierBlok(userId) {
     // Zegeningen wél, de eigen vloek niet (zie GEHEIMHOUDING hierboven).
     const zegeningen = getActievePowerups(userId)
       .filter(p => p.item !== 'vloek')
-      .map(p => WINKEL_ITEMS[p.item]?.naam || VEILING_POOL.find(a => a.key === p.item)?.naam || p.item);
+      .map(p => powerupItem(p.item)?.naam || VEILING_POOL.find(a => a.key === p.item)?.naam || p.item);
     if (zegeningen.length) regels.push(`actieve zegeningen: ${zegeningen.join(', ')}`);
 
     const s = loadSeizoen();
@@ -18963,7 +19193,7 @@ function bepaalStatusWijzigingen(vorig, nu, userId) {
 
   for (const key of vorig.powerups || []) {
     if ((nu.powerups || []).includes(key)) continue;
-    const winkel = WINKEL_ITEMS[key];
+    const winkel = powerupItem(key);
     const veiling = VEILING_POOL.find(a => a.key === key);
     const naam = winkel?.naam || veiling?.naam || key;
     const icoon = winkel?.icoon || (veiling ? '🏺' : '•');
@@ -19174,13 +19404,13 @@ function persoonlijkeStatus(userId) {
   const powerups = getActievePowerups(userId)
     .filter(p => p.item !== 'vloek')
     .map(p => {
-      const winkel = WINKEL_ITEMS[p.item];
+      const winkel = powerupItem(p.item);
       const veiling = VEILING_POOL.find(a => a.key === p.item);
       return {
         naam: winkel?.naam || veiling?.naam || p.item,
         icoon: winkel?.icoon || (veiling ? '🏺' : '•'),
         restMs: Math.max(0, p.tot - nu),
-        bron: winkel ? 'Aflatenhandel' : veiling ? 'Grote Veiling' : 'onbekend',
+        bron: p.bron === 'verbondskas' ? 'Verbondskas' : winkel ? 'Aflatenhandel' : veiling ? 'Grote Veiling' : 'onbekend',
       };
     })
     .sort((a, b) => a.restMs - b.restMs);
@@ -19395,7 +19625,7 @@ function groepsStatusTekst(vragerId = null) {
   for (const { id, lid } of gesorteerd) {
     for (const p of getActievePowerups(id)) {
       if (p.item === 'vloek' && id === vragerId) continue;
-      const w = WINKEL_ITEMS[p.item];
+      const w = powerupItem(p.item);
       const v = VEILING_POOL.find(a => a.key === p.item);
       const naam = p.item === 'vloek' ? '😈 VERVLOEKT' : `${w?.icoon || '🏺'} ${w?.naam || v?.naam || p.item}`;
       zegenRegels.push(`> ${lid.bijnaam} — ${naam} (nog ${resterendeTijd(Math.max(0, p.tot - nu))})`);
@@ -20645,7 +20875,7 @@ function actiefOpURegels(userId) {
   if (isProfeet) eretitels.push(`🕊️ Profeet van de Frituur${profeet.zegenGebruikt ? ' (zegen vergeven)' : ' — u heeft nog één zegen'}`);
   for (const p of getActievePowerups(userId)) {
     if (p.item === 'vloek') continue; // een vloek op uzelf blijft een verrassing
-    const winkel = WINKEL_ITEMS[p.item];
+    const winkel = powerupItem(p.item);
     const veiling = VEILING_POOL.find(a => a.key === p.item);
     const rest = resterendeTijd(Math.max(0, p.tot - Date.now()));
     if (winkel) eretitels.push(`${winkel.icoon} ${winkel.naam} — nog ${rest}`);
@@ -21428,7 +21658,9 @@ function appStand(userId) {
     },
     gisteren,
     openstaand,
-    munt: muntVoorLid(userId), // Kroketpunt (KROK): alleen de eigen munt van dit lid
+    // Kroketpunt (KROK): alleen de eigen munt van dit lid, met de eigen verbondskas en de kaart Overboeken (alleen de
+    // adressen van de eigen bondgenoten en de eigen kas).
+    munt: { ...muntVoorLid(userId), ...muntKasKaarten(userId) },
     vijand: w ? {
       naam: vijandNaam,
       emoji: raid.vijand?.emoji || '🐉',
@@ -22835,6 +23067,8 @@ async function spawnWeekvijand(urenTotDeadline = null) {
     console.error('⚠️ Raid-bord plaatsen mislukt (raid draait zonder knoppen door):', err.message);
   }
   await updateWereldbord(app.client, true);
+  // Een verbondskas die wachtte met een Verbondskanon, vuurt nu op deze nieuwe vijand.
+  muntWisselAllesIn();
   return `${vijand.naam} opgerezen met ${maxHp} HP.`;
 }
 
@@ -23048,6 +23282,8 @@ async function weekvijandBeurt(client) {
   const ledental = vechtbareLeden().length || 5;
   const gave = gaveVan(raid.vijand?.key);
   const beurt = vijandBeurt(raid, ledental, loadScores(), gave);
+  // Het Verbondsschild (terugslagvrij): wie het draagt, slaat hij niet. Geen punt eraf en geen melding.
+  beurt.doelwitten = beurt.doelwitten.filter((uid) => !heeftPowerup(uid, 'terugslagvrij'));
   const vijandNaam = raid.vijand?.naam || 'De Bamischijf der Duisternis';
   const members = loadMembers();
   // Claim vóór de eerste await (atomair binnen één tick), net als de opkomst en de ontsnapping.
@@ -24332,8 +24568,8 @@ async function bouwDashboardData() {
       if (p.tot <= nu) continue;
       winkelActief.push({
         userId: id, naam: naam(id), item: p.item,
-        itemNaam: WINKEL_ITEMS[p.item]?.naam || p.item,
-        icoon: WINKEL_ITEMS[p.item]?.icoon || '•',
+        itemNaam: powerupItem(p.item)?.naam || p.item,
+        icoon: powerupItem(p.item)?.icoon || '•',
         tot: p.tot,
         door: p.item === 'vloek' ? (p.door === 'dashboard' ? 'dashboard' : (p.door ? naam(p.door) : 'onbekend')) : null,
       });
@@ -25497,6 +25733,10 @@ if (spiegelTaken) planCron('30 4 * * *', () => spiegelTaken.syncAlles(() => Obje
   } catch (err) {
     console.error('Fout bij weekvijand-inhaalslag:', err);
   }
+  // De verbondskassen (Kroketpunt 2): elk verbond een kas en opgeheven kassen naar de Vetpot; een kas die al genoeg had
+  // voor haar doel (bijvoorbeeld een wachtend Verbondskanon, nu er een vijand is) wisselt nu in. Beide gooien nooit.
+  muntKoppelKassen();
+  muntWisselAllesIn();
   // De Rotte Kroket: één tik als inhaalslag, maar alleen binnen het venster van de klok (werkdag 09-18).
   // De herstart van 03:00 valt erbuiten; dan haalt de eerste tik van de cron in. Nooit 's nachts of in het weekend.
   const rkOpstart = amsDelen(Date.now());

@@ -17,6 +17,12 @@
 //   na de wachttijd draait een ronde; een overboeking uit MetaMask naar een bondgenoot of de kas verschuift de stand
 //   zonder nieuwe boeking, met een push voor de ontvanger; naar een vreemd adres telt hij niet (push met de reden);
 //   test-ETH gaat via de kraan met een nepsleutel, en die sleutel staat nergens in uitvoer of logs. De historie telt mee.
+// - De verbondskas (Kroketpunt 2): zonder versie 2 één zin; een nieuw verbond heeft meteen een kas, een doel gaat als
+//   push naar de bondgenoot, storten tot de prijs wisselt in (boeking kas → Kroket God, push, één kanaalregel) en geeft
+//   de beloning: Verbondsschild (een vloek hecht niet en kost niets, de vijand slaat niet terug), Verbondskanon (wacht
+//   zonder vijand, één schot per vijand, het Frituurkanon blijft hetzelfde), Verbondseer (zekere verbondszegen) en
+//   Gouden Verbond (teken in de ranglijst tot maandag). Op pauze niets; een opgeheven kas gaat naar de Vetpot, en zijn
+//   adres blijft geweigerd bij koppelen. De stand geeft kas en overboeken alleen met de eigen bondgenoten.
 // De zaadzin is de openbaar bekende testzin; hij beheert niets van waarde.
 // Draaien: `node scripts/rooktest/munt.js` (vanuit de repo-root).
 'use strict';
@@ -440,7 +446,192 @@ require('./harnas.js')(async (h) => {
     `munthistorie: de opname van de dag, als getallen (${JSON.stringify(hist.opname)})`);
   h.ok(backupBestanden().includes('verbondskas.json') && backupBestanden().includes('munthistorie.json'), 'verbondskas.json en munthistorie.json zitten in de back-up');
 
-  // ── 12. Nergens de zaadzin of de sleutel van de kraan ──
+  // ── 12. De verbondskas: een doel, storten, inwisselen, de vier beloningen en opheffen ──
+  const { kanonSchade } = require(path.join(repo, 'lib', 'wapens.js'));
+  const kasJson = () => h.lees('verbondskas.json');
+  const kas0 = () => kasJson().kassen['0'] || {};
+  // Een kas met een saldo dat er al in zat (zonder storting), en eventueel een doel.
+  const zetKas = (saldo, doel) => {
+    const s = kasJson();
+    h.schrijf('verbondskas.json', { ...s, kassen: { ...s.kassen, 0: { ...s.kassen['0'], saldo, inleg: { UB: saldo }, ...(doel !== undefined && { doel }) } } });
+  };
+  const posten = () => h.posts.map((p) => p.text);
+  const wachtOpPost = async (tekst) => { for (let i = 0; i < 100 && !posten().includes(tekst); i++) await h.wacht(50); return posten().includes(tekst); };
+  const powerups = (id) => (h.lees('powerups.json')[id] || []).filter((p) => p.tot > Date.now()).map((p) => p.item);
+  const heeft = (id, items) => items.every((i) => powerups(id).includes(i));
+  const DICHT = 'De verbondskas gaat open zodra de Kroket God Kroketpunt 2 heeft geslagen.';
+  const kasAdres0 = ledenAdres.kasAdres(0);
+  await rustig();
+  h.schrijf('allianties.json', {});
+  h.schrijf('verbondskas.json', verbondskas.LEGE_STAAT);
+  h.schrijf('powerups.json', {});
+  h.schrijf('vetpot.json', { pot: 10, geopend: true });
+  h.schrijf('bamischijf.json', { actief: false });
+  h.schrijf('scores.json', { UA: 40, UB: 20, UC: 10, UD: 10, UE: 10, UF: 10 });
+  h.schrijf('munt.json', { ...muntJson(), boekingen: [], overgeboekt: {}, meldingen: {} });
+
+  // Zonder Kroketpunt 2: één zin, en er verandert niets.
+  h.schrijf('munt.json', { ...muntJson(), versie: 1 });
+  a = await h.commando('UA', 'kas');
+  h.ok(a.trim() === DICHT, `kas zonder KROK 2: de zin dat hij nog open moet (${a.trim()})`);
+  a = await h.commando('UA', 'kas doel verbondsschild');
+  h.ok(a.trim() === DICHT && gelijk(kasJson(), verbondskas.LEGE_STAAT), `kas doel zonder KROK 2: dezelfde zin, niets veranderd (${a.trim()})`);
+  h.schrijf('munt.json', { ...muntJson(), versie: 2 });
+
+  // Alfa en Bravo sluiten een verbond: meteen een kas van 0.
+  await h.commando('UA', 'alliantie Bravo');
+  h.ok(gelijk(kas0()?.leden, ['UA', 'UB']) && kas0().saldo === 0, `een nieuw verbond heeft meteen een kas (${JSON.stringify(kasJson())})`);
+  a = await h.commando('UA', 'kas');
+  h.ok(/Uw verbondskas staat op 0 kroketpunten\./.test(a) && a.includes(kasAdres0), `kas: saldo 0 en het adres om te storten (${a.trim()})`);
+  a = await h.commando('UC', 'kas');
+  h.ok(a.trim() === 'U zit in geen verbond, dus er is ook geen verbondskas.', `kas zonder verbond: een nette zin (${a.trim()})`);
+
+  // Een doel kiezen: Bravo hoort het, Alfa niet.
+  let pushVoor = pushes.length;
+  a = await h.commando('UA', 'kas doel verbondsschild');
+  h.ok(kas0().doel === 'verbondsschild', `kas doel: het doel staat (${a.trim()})`);
+  h.ok(pushes.slice(pushVoor).some((p) => p.userId === 'UB' && p.soort === 'munt' && p.tekst.includes('Verbondsschild') && p.tekst.includes('Alfa'))
+    && !pushes.slice(pushVoor).some((p) => p.userId === 'UA'), `Bravo krijgt munt-doel, Alfa niet (${JSON.stringify(pushes.slice(pushVoor))})`);
+  a = await h.commando('UA', 'kas doel friet');
+  h.ok(/Verbondskanon/.test(a) && /Gouden Verbond/.test(a) && kas0().doel === 'verbondsschild', `kas doel met een onbekend doel: de keuzes, het doel blijft (${a.trim()})`);
+
+  // De stand voor De Tempel: de kas en de kaart Overboeken, alleen met de eigen bondgenoten.
+  const ubAdres2 = ledenAdres(muntJson().leden.UB.nummer);
+  let st = h.index.appStand('UA').munt;
+  h.ok(st.kas && st.kas.saldo === 0 && st.kas.doel === 'verbondsschild' && st.kas.prijs === 30 && st.kas.beloningen.length === 4,
+    `stand UA: de verbondskas (${JSON.stringify(st.kas)})`);
+  h.ok(st.overboeken && gelijk(st.overboeken.adressen, [{ naam: 'Bravo', adres: ubAdres2 }]) && st.overboeken.kasAdres === kasAdres0 && st.overboeken.vandaagNog === 10,
+    `stand UA: overboeken naar Bravo en de eigen kas (${JSON.stringify(st.overboeken)})`);
+  const stUC = h.index.appStand('UC');
+  h.ok(stUC.munt.kas === null && stUC.munt.overboeken === null && !JSON.stringify(stUC).includes(kasAdres0) && !JSON.stringify(stUC).includes(ubAdres2),
+    'stand UC (geen verbond): geen kas, geen overboeken, nergens het adres van de kas of van Bravo');
+
+  // Storten tot 30: het Verbondsschild. Eerst staat er 20 in (ook op de keten), dan stort Alfa 4 en 6 uit MetaMask.
+  zetKas(20);
+  await ronde();
+  h.ok(await keten.saldo(kasAdres0) === 20, 'de keten staat gelijk: 20 in de kas');
+  keten.heeftOpenstaand = async () => true;
+  await keten.lidStuurt(EIGEN, kasAdres0, 4);
+  keten.legeBlokken(2);
+  await ronde();
+  h.ok(kas0().saldo === 24 && powerups('UA').length === 0 && !posten().some((t) => /spaarde samen/.test(t)), `24 in de kas: nog niets ingewisseld (${JSON.stringify(kas0())})`);
+  pushVoor = pushes.length;
+  await keten.lidStuurt(EIGEN, kasAdres0, 6);
+  keten.legeBlokken(2);
+  await ronde();
+  const SCHILDREGEL = '🔗 Het verbond van Alfa en Bravo spaarde samen 30 kroketpunten voor het Verbondsschild.';
+  h.ok(kas0().saldo === 0 && kas0().doel === 'verbondsschild', `30 bereikt: de kas wisselde in, saldo 0 (${JSON.stringify(kas0())})`);
+  h.ok(['UA', 'UB'].every((id) => heeft(id, ['zegen', 'vloekvrij', 'terugslagvrij'])), `Alfa en Bravo: zegen, vloekvrij en terugslagvrij (${JSON.stringify(h.lees('powerups.json'))})`);
+  h.ok(muntJson().boekingen.some((b) => gelijk(b, { van: 'kas:0', naar: GOD, bedrag: 30, soort: 'beloning' })), `een boeking kas → Kroket God van 30 (${JSON.stringify(muntJson().boekingen)})`);
+  h.ok(['UA', 'UB'].every((id) => pushes.slice(pushVoor).some((p) => p.userId === id && p.soort === 'munt' && p.tekst.includes('Verbondsschild'))), 'beide bondgenoten krijgen munt-beloning');
+  h.ok(await wachtOpPost(SCHILDREGEL), `de kanaalregel, precies (${JSON.stringify(posten().slice(-3))})`);
+  keten.heeftOpenstaand = openstaand;
+  await ronde();
+  h.ok(muntJson().laatsteRun?.status === 'klaar' && await keten.saldo(kasAdres0) === 0
+    && keten.alleOverboekingen().some((o) => o.van === kasAdres0 && o.naar === ledenAdres.botAdres && o.bedrag === 30),
+    `op de keten: 30 van de kas naar de Kroket God, de kas op 0 (${JSON.stringify(muntJson().laatsteRun)})`);
+
+  // Vloekvrij: een vloek op Alfa hecht niet en kost niets.
+  let ucVoor2 = h.lees('scores.json').UC;
+  a = await h.commando('UC', 'koop vloek op Alfa');
+  h.ok(/Verbondsschild/.test(a) && /u betaalt niets/i.test(a) && h.lees('scores.json').UC === ucVoor2 && !powerups('UA').includes('vloek'),
+    `vloek op Alfa geweigerd, Charlie betaalt niets (${a.trim()})`);
+
+  // Terugslagvrij: de weekvijand slaat Alfa niet terug, Charlie wel (zelfde worp).
+  const RAID = { actief: true, hp: 40, maxHp: 51, strijders: {}, log: [], buit: 0, sindsBeurt: [], deadlineTs: Date.now() + 3 * 86_400_000,
+    kanaal: 'CKANAAL', vijand: { key: 'proefschijf', naam: 'De Proefschijf', emoji: '🥏' }, weekStart: '2026-12-14', wrok: 0, verslagen: false };
+  h.schrijf('bamischijf.json', RAID);
+  await metKans(0.01, () => h.index.voerBamischijfAanval(h.client, 'UA', false));
+  await metKans(0.01, () => h.index.voerBamischijfAanval(h.client, 'UC', false));
+  let raidNu = h.lees('bamischijf.json');
+  h.ok(!raidNu.strijders.UA?.verloren && raidNu.strijders.UC?.verloren === 1, `terugslag: Alfa niets, Charlie 1 (${JSON.stringify(raidNu.strijders)})`);
+  h.schrijf('bamischijf.json', { ...raidNu, strijders: { ...raidNu.strijders, UA: { ...raidNu.strijders.UA, schade: 30 } }, sindsBeurt: ['UA', 'UB', 'UC', 'UD'], laatsteBeurt: null });
+  const uaVoorBeurt = h.lees('scores.json').UA;
+  pushVoor = pushes.length;
+  await h.index.weekvijandBeurt(h.client);
+  h.ok(h.lees('scores.json').UA === uaVoorBeurt && !h.lees('bamischijf.json').strijders.UA.verloren && !pushes.slice(pushVoor).some((p) => p.userId === 'UA'),
+    'de beurt van de vijand slaat Alfa niet: geen punt eraf, geen melding');
+
+  // Het Verbondskanon wacht zonder vijand, vuurt één keer per vijand, en daarna wacht het weer.
+  h.schrijf('bamischijf.json', { actief: false });
+  zetKas(24);
+  const postsVoorKanon = h.posts.length;
+  await h.commando('UA', 'kas doel verbondskanon');
+  await h.wacht(200);
+  h.ok(kas0().saldo === 24 && kas0().doel === 'verbondskanon' && !h.posts.slice(postsVoorKanon).some((p) => /spaarde samen/.test(p.text)), `zonder vijand wacht het kanon (${JSON.stringify(kas0())})`);
+  h.schrijf('bamischijf.json', RAID);
+  await h.commando('UA', 'kas doel verbondskanon');
+  const schade = kanonSchade(RAID.maxHp);
+  const KANONREGEL = `🔗💥 *HET VERBONDSKANON VUURT* op De Proefschijf: *−${schade} HP* (${RAID.hp - schade}/${RAID.maxHp} over). Geladen door het verbond van Alfa en Bravo.`;
+  h.ok(await wachtOpPost(KANONREGEL) && posten().includes('🔗 Het verbond van Alfa en Bravo spaarde samen 24 kroketpunten voor het Verbondskanon.'),
+    `met een vijand vuurt het kanon (${JSON.stringify(posten().slice(-3))})`);
+  raidNu = h.lees('bamischijf.json');
+  h.ok(raidNu.hp === RAID.hp - schade && raidNu.verbondskanon?.['0'] === RAID.weekStart && gelijk(raidNu.log.at(-1), { naam: 'Het Verbondskanon', schade, kanon: true }) && kas0().saldo === 0,
+    `het schot: HP eraf, gelogd als kanon, één keer voor deze vijand (${JSON.stringify({ hp: raidNu.hp, vk: raidNu.verbondskanon, log: raidNu.log.at(-1) })})`);
+  zetKas(24);
+  await h.commando('UA', 'kas doel verbondskanon');
+  await h.wacht(200);
+  h.ok(kas0().saldo === 24 && h.lees('bamischijf.json').hp === RAID.hp - schade, 'nog eens 24 voor dezelfde vijand: het kanon wacht');
+  // Het Frituurkanon vuurt nog precies zoals altijd (zelfde weg, eigen naam).
+  h.schrijf('bamischijf.json', { ...h.lees('bamischijf.json'), kanon: { inleg: { UC: 10, UD: 10 } } });
+  await h.klik('kanon_inleg', 'UE', { selected_option: { value: '4' } });
+  const FRITUURREGEL = `🛢️💥 *HET FRITUURKANON VUURT* op De Proefschijf: *−${schade} HP* (${RAID.hp - 2 * schade}/${RAID.maxHp} over). Geladen door Charlie, Delta, Echo.`;
+  h.ok(await wachtOpPost(FRITUURREGEL) && h.lees('bamischijf.json').kanon.gevuurd === true, `het Frituurkanon: dezelfde regel als altijd (${JSON.stringify(posten().slice(-2))})`);
+  h.schrijf('bamischijf.json', { actief: false });
+
+  // Verbondseer: dubbele eer en een zekere verbondszegen (de kans van 80% valt weg).
+  h.schrijf('powerups.json', {});
+  let ubVoor = h.lees('scores.json').UB;
+  await metKans(0.99, () => h.index.kenAlliantiePuntenBonus(h.client, 'UA'));
+  h.ok(h.lees('scores.json').UB === ubVoor, 'zonder Verbondseer: bij een worp van 0,99 geen verbondszegen');
+  zetKas(25);
+  await h.commando('UA', 'kas doel verbondseer');
+  h.ok(kas0().saldo === 0 && ['UA', 'UB'].every((id) => heeft(id, ['dubbele_eer', 'verbondszegen_zeker'])), `Verbondseer ingewisseld (${JSON.stringify(h.lees('powerups.json'))})`);
+  await metKans(0.99, () => h.index.kenAlliantiePuntenBonus(h.client, 'UA'));
+  h.ok(h.lees('scores.json').UB === ubVoor + 1, `met Verbondseer: de verbondszegen is zeker (${h.lees('scores.json').UB})`);
+  h.ok(await wachtOpPost('🔗 Het verbond van Alfa en Bravo spaarde samen 25 kroketpunten voor de Verbondseer.'), 'de kanaalregel van de Verbondseer');
+
+  // Gouden Verbond: vier zegeningen voor 48 uur, en tot de maandagreset een teken in de ranglijst.
+  h.schrijf('powerups.json', {});
+  zetKas(60);
+  await h.commando('UA', 'kas doel gouden verbond');
+  const maandag = Date.parse('2026-12-20T23:00:00Z'); // maandag 21 december 00:00 in Amsterdam
+  const gv = (h.lees('powerups.json').UA || []).find((p) => p.item === 'gouden_verbond');
+  h.ok(kas0().saldo === 0 && ['UA', 'UB'].every((id) => heeft(id, ['korstverstevig', 'zegen', 'dubbele_eer', 'gouden_korst', 'gouden_verbond'])) && gv && Math.abs(gv.tot - maandag) < 5000,
+    `Gouden Verbond ingewisseld, het teken tot maandag 00:00 (${JSON.stringify(h.lees('powerups.json').UA)})`);
+  a = await h.commando('UA', 'ranglijst');
+  h.ok(/Alfa[^\n:]*🔗[^\n]*:/.test(a) && /Bravo[^\n:]*🔗[^\n]*:/.test(a) && !/Charlie[^\n:]*🔗/.test(a), `de ranglijst: het teken achter Alfa en Bravo (${a.slice(0, 400)})`);
+
+  // Op pauze wisselt er niets in.
+  h.schrijf('powerups.json', {});
+  h.index.saveInstellingen({ alliantiesActief: false });
+  zetKas(30);
+  await h.commando('UA', 'kas doel verbondsschild');
+  h.ok(kas0().saldo === 30 && powerups('UA').length === 0, 'verbonden op pauze: de kas wisselt niet in');
+  h.index.saveInstellingen({ alliantiesActief: true });
+
+  // Het verbond houdt op: het saldo naar de Vetpot, met een boeking en één regel.
+  zetKas(12);
+  h.schrijf('munt.json', { ...muntJson(), boekingen: [] });
+  await h.commando('UA', 'alliantie verbreek');
+  h.ok(gelijk(kasJson().kassen, {}) && h.lees('vetpot.json').pot === 22, `opgeheven: de kas weg, de Vetpot 10 + 12 (${JSON.stringify(h.lees('vetpot.json'))})`);
+  h.ok(muntJson().boekingen.some((b) => gelijk(b, { van: 'kas:0', naar: GOD, bedrag: 12, soort: 'kas' })), `een boeking kas → Kroket God van 12 (${JSON.stringify(muntJson().boekingen)})`);
+  h.ok(await wachtOpPost('🔗 De kas van het verbond van Alfa en Bravo gaat naar de Vetpot: 12 kroketpunten.'), 'de kanaalregel bij het opheffen, precies');
+  a = await h.commando('UC', `wallet koppel ${kasAdres0}`);
+  h.ok(/adres van een verbondskas/.test(a), `koppel: het adres van een opgeheven kas blijft geweigerd (${a.trim()})`);
+
+  // help kent de kas; de kroketprompts hebben geen kas-commando's (en dus geen beheer van de kas).
+  const help2 = await h.commando('UA', 'help');
+  h.ok(/\/kroketgod kas doel verbondskanon\|verbondseer\|verbondsschild\|gouden_verbond/.test(help2) && /\/kroketgod kas\b/.test(help2), '/kroketgod help noemt kas en kas doel');
+  // In Het Kanaal van De Tempel: de commandohulp kent kas en biedt bij kas doel de vier beloningen als keuze (geen leden).
+  const regelsUA = h.index.appStand('UA').commandoregels || [];
+  h.ok(regelsUA.some((r) => r.gebruik === 'kas') && regelsUA.some((r) => r.gebruik === 'kas doel verbondskanon|verbondseer|verbondsschild|gouden_verbond' && !r.admin),
+    `commandohulp: kas en kas doel met de vier keuzes (${JSON.stringify(regelsUA.filter((r) => /^kas/.test(r.gebruik)))})`);
+  await h.commando('UA', 'kroketprompts');
+  const prompts2 = JSON.stringify(h.antwoorden.at(-1));
+  h.ok(!/kas doel|\bkas (?:zet|leeg|wis|beheer)/.test(prompts2) && !h.index.geheimeCommandos('UA').some((r) => /^kas\b/.test(r.cmd)), 'kroketprompts: geen kas-beheercommando\'s');
+
+  // ── 13. Nergens de zaadzin of de sleutel van de kraan ──
   const alles = log + JSON.stringify(h.antwoorden) + JSON.stringify(h.ephemeral) + JSON.stringify(h.posts) + JSON.stringify(stats)
     + JSON.stringify(await h.index.bouwDashboardData()) + JSON.stringify(muntJson()) + JSON.stringify(h.index.appStand('UA'))
     + JSON.stringify(h.lees('munthistorie.json')) + JSON.stringify(h.lees('verbondskas.json')) + JSON.stringify(pushes);
