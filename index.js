@@ -11814,6 +11814,7 @@ const muntketen = require('./lib/muntketen.js');
 const muntmotor = require('./lib/muntmotor.js');
 const verbondskas = require('./lib/verbondskas.js');
 const munthistorie = require('./lib/munthistorie.js');
+const muntdashboard = require('./lib/muntdashboard.js');
 const { vraagTestEth } = require('./lib/cdpfaucet.js');
 const { redenTekst: muntRedenTekst, vandaagOvergeboekt } = require('./lib/muntoverboeking.js');
 const { GRENZEN: muntGasGrenzen } = require('./lib/muntgas.js');
@@ -12348,27 +12349,23 @@ function legMuntDagVast(nu = Date.now()) {
   return true;
 }
 
-// Voor de dashboardkaart, zonder netwerkverzoek: alles uit munt.json. De zaadzin alleen als ja/nee.
+// De dashboardpagina Kroketpunt, zonder netwerkverzoek: munt.json, verbondskas.json en munthistorie.json door de witte
+// lijst van lib/muntdashboard.js. De zaadzin en de faucet-sleutel alleen als ja/nee; leden bij hun bijnaam.
 function muntDashboard() {
-  const s = muntStaat();
   const ledenAdres = muntLedenAdres();
-  const botAdres = ledenAdres ? ledenAdres.botAdres : null;
-  const laatsteTx = s.laatsteSync?.txs?.at(-1) || null;
-  return {
-    aan: !!instelling('muntAan'),
-    zaadzin: !!ledenAdres,
-    contract: s.contract,
-    contractUrl: s.contract ? `${munt.NETWERK.verkenner}/token/${s.contract}` : null,
-    botAdres,
-    botUrl: botAdres ? `${munt.NETWERK.verkenner}/address/${botAdres}` : null,
-    eigenaarKlopt: !s.eigenaar || !botAdres || s.eigenaar.toLowerCase() === botAdres.toLowerCase(),
-    gas: s.laatsteSync?.gas ?? null,
-    laatsteSync: s.laatsteSync ? { tijd: s.laatsteSync.tijd, transacties: s.laatsteSync.txs.length, txUrl: laatsteTx ? `${munt.NETWERK.verkenner}/tx/${laatsteTx}` : null } : null,
-    laatsteRun: s.laatsteRun,
-    gekoppeld: Object.values(s.leden).filter((l) => l.eigen).length,
-    wallets: Object.keys(s.leden).length,
+  return muntdashboard.bouwMuntDashboard({
+    staat: muntStaat(),
+    kasStaat: muntKasStaat(),
+    historie: readJSON(MUNTHISTORIE_BESTAND, {}),
+    leden: loadMembers(),
+    scores: loadScores(),
+    instellingen: { aan: !!instelling('muntAan'), overboekenAan: !!instelling('muntOverboeken'), faucetAan: !!instelling('muntFaucet') },
+    botAdres: ledenAdres ? ledenAdres.botAdres : null,
+    faucetSleutel: !!(process.env.CDP_API_KEY_ID && process.env.CDP_API_KEY_SECRET),
     bezig: _muntBezig,
-  };
+    vandaag: dagSleutel(new Date()),
+    dag: (t) => dagSleutel(new Date(t)),
+  });
 }
 
 // ══════════════════════════════════════════════════════════════════════════════
@@ -24771,7 +24768,8 @@ async function voerDashboardEer(geverId, ontvangerId, reden) {
 async function voerWinkelBeheer(actie, userId, item, aankondig) {
   const members = loadMembers();
   if (!userId || !members[userId]) throw new Error('Onbekend lid');
-  const w = WINKEL_ITEMS[item];
+  // Verwijderen (de ✕ in de lijst) kan ook een power-up van de verbondskas (VERBOND_POWERUPS); geven alleen wat te koop is.
+  const w = actie === 'verwijder' ? powerupItem(item) : WINKEL_ITEMS[item];
   if (!w) throw new Error('Onbekend winkel-item');
   const naam = members[userId].bijnaam;
 

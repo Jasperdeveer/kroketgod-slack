@@ -446,6 +446,18 @@ require('./harnas.js')(async (h) => {
     `munthistorie: de opname van de dag, als getallen (${JSON.stringify(hist.opname)})`);
   h.ok(backupBestanden().includes('verbondskas.json') && backupBestanden().includes('munthistorie.json'), 'verbondskas.json en munthistorie.json zitten in de back-up');
 
+  // De dashboardpagina Kroketpunt (/api/stats → munt, lib/muntdashboard.js): bijnamen en nooit een Slack-id, de laatste
+  // overboekingen met een Basescan-link, de kas, de reeksen van vandaag, en de faucet-sleutel alleen als ja/nee.
+  const dm = JSON.parse(JSON.stringify((await h.index.bouwDashboardData()).munt));
+  const kasNaamDm = /^kas (Alfa & Bravo|Bravo & Alfa)$/;
+  h.ok(dm.overboekingen.length === 3 && dm.overboekingen[0].naar === 'een vreemd adres' && dm.overboekingen[0].telt === false
+    && dm.overboekingen.some((o) => o.van === 'Alfa' && o.naar === 'Bravo' && o.bedrag === 3 && o.telt && /^https:\/\/sepolia\.basescan\.org\/tx\/0x[0-9a-fA-F]{64}$/.test(o.txUrl))
+    && dm.overboekingen.some((o) => kasNaamDm.test(o.naar) && o.bedrag === 2),
+  `dashboard: de laatste overboekingen met bijnamen en een Basescan-link (${JSON.stringify(dm.overboekingen)})`);
+  h.ok(!/"U[A-F]"/.test(JSON.stringify(dm)) && dm.faucetSleutel === true && dm.vandaag.geteld === 2 && dm.vandaag.teruggedraaid === 1
+    && kasNaamDm.test(dm.kassen[0]?.naam || '') && dm.reeksen.labels.at(-1) === vandaag && dm.reeksen.transacties.metamask.at(-1) === 5,
+  `dashboard: geen Slack-id, faucet-sleutel ja/nee, vandaag 2 geteld en 1 teruggedraaid, de kas en de reeksen (${JSON.stringify({ ...dm, reeksen: undefined })})`);
+
   // ── 12. De verbondskas: een doel, storten, inwisselen, de vier beloningen en opheffen ──
   const { kanonSchade } = require(path.join(repo, 'lib', 'wapens.js'));
   const kasJson = () => h.lees('verbondskas.json');
@@ -604,6 +616,16 @@ require('./harnas.js')(async (h) => {
   process.off('unhandledRejection', vangAfwijzing);
   h.ok(afgewezen.length === 0, `geen unhandled rejection (${JSON.stringify(afgewezen)})`);
   h.schrijf('bamischijf.json', { actief: false });
+
+  // Het dashboard (✕ in de Aflatenhandel) haalt ook een power-up van de verbondskas weg, zonder punten terug (R34).
+  // Geven kan alleen met wat te koop is: een verbondspower-up komt alleen uit de kas.
+  const ubVoorWeg = h.lees('scores.json').UB;
+  const weg = await h.route('POST', '/api/winkel', { headers: { authorization: 'Bearer nep' }, body: { actie: 'verwijder', userId: 'UB', item: 'terugslagvrij' } });
+  h.ok(weg.status === 200 && weg.data.ok && /Terugslagvrij verwijderd bij Bravo/.test(weg.data.bericht || '') && !powerups('UB').includes('terugslagvrij')
+    && powerups('UB').includes('vloekvrij') && h.lees('scores.json').UB === ubVoorWeg,
+  `dashboard ✕: Terugslagvrij weg bij Bravo, Vloekvrij blijft, geen punten terug (${JSON.stringify(weg.data)})`);
+  const geef = await h.route('POST', '/api/winkel', { headers: { authorization: 'Bearer nep' }, body: { actie: 'geef', userId: 'UB', item: 'terugslagvrij' } });
+  h.ok(geef.status === 500 && !powerups('UB').includes('terugslagvrij'), `dashboard: een verbondspower-up geven kan niet (${JSON.stringify(geef.data)})`);
 
   // Verbondseer: dubbele eer en een zekere verbondszegen (de kans van 80% valt weg).
   h.schrijf('powerups.json', {});

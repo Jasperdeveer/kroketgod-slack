@@ -271,6 +271,16 @@ input[type=number]{width:72px}
 .chart{overflow:hidden}
 .side .foot{overflow-wrap:anywhere}
 .leeg{padding:34px 8px;text-align:center;color:var(--muted);font-size:13px}
+.leeg.kort{padding:14px 8px}
+/* Kroketpunt: de kassen als lijst van voortgangsbalken (naam, balk, saldo/prijs); smal valt de balk onder de naam */
+.kasl{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.4fr) auto;gap:4px 12px;align-items:center;padding:7px 0;border-bottom:1px solid rgba(74,54,24,.5);font-size:13px}
+.kasl small{display:block;color:var(--dim);font-size:11.5px}
+.kasl .meter{margin:0}
+.kasl .num{text-align:right;white-space:nowrap}
+.kaslijst{margin:-4px 0 14px}
+@media (max-width:560px){.kasl{grid-template-columns:minmax(0,1fr) auto}.kasl .meter{grid-column:1/-1;grid-row:2}.kasl .kgeen{display:none}}
+.dt .l{text-align:left}
+.dt td.u{white-space:normal;min-width:170px}
 .muted{color:var(--dim)}
 .hint{margin:0 0 10px;font-size:12px;color:var(--dim)}
 .dc{display:contents}
@@ -333,6 +343,8 @@ function esc(s){return String(s==null?'':s).replace(/[&<>"']/g,c=>({'&':'&amp;',
 const fmtN=v=>v==null||!isFinite(v)?'–':(v<0?'−':'')+Math.abs(Math.round(v)).toLocaleString('nl-NL');
 const fmtS=v=>(v>0?'+':'')+fmtN(v);
 const fmt1=v=>v==null?'–':(Math.round(v*10)/10).toLocaleString('nl-NL');
+// test-ETH: kleine bedragen, op drie significante cijfers (0,00022), zoals in MetaMask, nooit als 2e-7
+const fmtEth=(v,c=3)=>v==null||!isFinite(v)?'–':+v===0?'0':(+v).toLocaleString('nl-NL',{maximumSignificantDigits:c});
 const sum=a=>a.reduce((x,y)=>x+(+y||0),0);
 const dagD=k=>new Date(k+'T12:00:00Z');
 const dl=k=>{const d=dagD(k);return d.getUTCDate()+' '+MND[d.getUTCMonth()]};
@@ -352,7 +364,8 @@ function kleurVan(d){const m={};(((d.stats||{}).ranglijst)||[]).forEach((r,i)=>m
 function scale(lo,hi,n=4){
   const span=(hi-lo)||1,raw=span/n,p=10**Math.floor(Math.log10(raw)),step=[1,2,5,10].map(m=>m*p).find(s=>s>=raw-1e-9);
   const a=Math.floor(lo/step+1e-9)*step;let b=Math.ceil(hi/step-1e-9)*step;if(b<=a)b=a+step;
-  const list=[];for(let v=a;v<=b+1e-9;v+=step)list.push(Math.round(v*1e6)/1e6);return{lo:a,hi:b,list};
+  // afronden op 12 significante cijfers (niet op 6 decimalen): ook de ticks van test-ETH (0,0000002) blijven bestaan
+  const list=[];for(let v=a;v<=b+step*1e-9;v+=step)list.push(+v.toPrecision(12));return{lo:a,hi:b,list};
 }
 function frame(s,w,lo,hi,R=14){
   const H=s.h||220,T=14,B=28,tk=scale(lo,hi),f=s.fmt||fmtN;
@@ -395,7 +408,7 @@ const R={
       b+=`<g class="band wash" data-i="${i}"><rect class="hit" x="${F.L+bw*i}" y="${F.T}" width="${bw}" height="${F.ph}"/></g>`});
     (s.refs||[]).forEach(r=>{const y=F.y(r.v);m+=`<line class="ref" x1="${F.L}" x2="${w-F.R}" y1="${y}" y2="${y}"/><text class="tk halo" x="${w-F.R}" y="${y-5}" text-anchor="end">${esc(r.label)}</text>`});
     return{html:(s.series.length>1?legend(s.series):'')+svg(w,F.H,F.g+m+xl(s.labels,xs,F.T+F.ph+18,F.pw)+b),
-      tip:i=>({title:(s.tips||s.labels)[i],rows:s.series.map(se=>({c:se.color,v:F.f(se.values[i]||0),l:se.name})).reverse()
+      tip:i=>({title:(s.tips||s.labels)[i],rows:s.series.map(se=>({c:se.color,v:se.values[i]==null?'–':F.f(se.values[i]),l:se.name})).reverse()
         .concat(s.stacked&&s.series.length>1?[{v:F.f(tot(i)),l:'totaal'}]:[]).concat((s.refs||[]).map(r=>({v:F.f(r.v),l:r.label})))})};
   },
   line(s,w){
@@ -403,9 +416,12 @@ const R={
     const F=frame(s,w,Math.min(0,...vals),Math.max(...vals,...(s.refs||[]).map(r=>r.v)),s.endLabel==='value'?46:14);
     const n=s.labels.length,X=i=>F.L+F.pw*i/(n-1);let m='',b='';const ends=[];
     (s.refs||[]).forEach(r=>{const y=F.y(r.v);m+=`<line class="ref" x1="${F.L}" x2="${w-F.R}" y1="${y}" y2="${y}"/><text class="tk halo" x="${F.L+6}" y="${y-5}">${esc(r.label)}</text>`});
-    s.series.forEach(se=>{let d='',on=false,first=-1,last=-1;
-      se.values.forEach((v,i)=>{if(v==null){on=false;return}const x=X(i),y=F.y(v);d+=on?(s.step?`H${x}V${y}`:`L${x},${y}`):`M${x},${y}`;on=true;if(first<0)first=i;last=i});
-      if(s.area&&first>=0)m+=`<path d="${d}V${F.y(0)}H${X(first)}Z" style="fill:${se.color};fill-opacity:.12"/>`;
+    // xmarks: verticale stippellijnen op deze dagen (bijvoorbeeld de maandagen), onder de lijnen, met een kort label bovenaan
+    (s.xmarks||[]).forEach(i=>{const x=X(i);m+=`<line class="ref" x1="${x}" x2="${x}" y1="${F.T}" y2="${F.T+F.ph}"/><text class="tk halo" x="${x+4}" y="${F.T+10}">${esc(s.xmarkLabel||'')}</text>`});
+    s.series.forEach(se=>{let d='',on=false,first=-1,last=-1,seg=[];const segs=[seg];
+      se.values.forEach((v,i)=>{if(v==null){on=false;if(seg.length)segs.push(seg=[]);return}const x=X(i),y=F.y(v);d+=on?(s.step?`H${x}V${y}`:`L${x},${y}`):`M${x},${y}`;seg.push([x,y]);on=true;if(first<0)first=i;last=i});
+      // de vlak per aaneengesloten stuk: over een gat (null) heen geen schuine vlak
+      if(s.area)segs.filter(g=>g.length).forEach(g=>{m+=`<path d="${g.map((p,k)=>k?(s.step?`H${p[0]}V${p[1]}`:`L${p[0]},${p[1]}`):`M${p[0]},${p[1]}`).join('')}V${F.y(0)}H${g[0][0]}Z" style="fill:${se.color};fill-opacity:.12"/>`});
       m+=`<path d="${d}" fill="none" style="stroke:${se.color}" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>`;
       if(last>=0){const y=F.y(se.values[last]);m+=`<circle class="ring" cx="${X(last)}" cy="${y}" r="4" style="fill:${se.color}"/>`;ends.push({se,x:X(last),y,v:se.values[last]})}});
     if(s.endLabel){ends.sort((a,b)=>a.y-b.y);let prev=-99;
@@ -420,7 +436,7 @@ const R={
         .map(se=>({c:se.color,v:F.f(se.values[i]),l:se.name}))})};
   },
   hbars(s,w){
-    const rows=s.rows,rh=s.rh||32,bh=Math.min(16,rh-14),ser=s.series||[{name:s.valName,color:s.color}],f=s.fmt||fmtN;
+    const rows=s.rows,rh=s.rh||(s.grouped?44:32),bh=Math.min(16,rh-14),ser=s.series||[{name:s.valName,color:s.color}],f=s.fmt||fmtN;
     const labW=Math.min(Math.round(w*.4),Math.max(...rows.map(r=>r.label.length))*7+16),H=rows.length*rh;let m='',b='';
     rows.forEach((r,i)=>{const ty=i*rh+rh/2+4;
       m+=`<text class="lab" x="${labW-10}" y="${ty}" text-anchor="end">${esc(r.label)}</text>`;
@@ -431,6 +447,12 @@ const R={
       rows.forEach((r,i)=>{const v=r.values[0],len=half*Math.abs(v)/M,y=i*rh+(rh-bh)/2,ty=i*rh+rh/2+4;
         if(v>=0)m+=hb(c,y,len,bh,1,'var(--pos)')+`<text class="val" x="${c+len+6}" y="${ty}">${fmtS(v)}</text>`;
         else m+=hb(c-len,y,len,bh,-1,'var(--neg)')+`<text class="val" x="${c-len-6}" y="${ty}" text-anchor="end">${fmtS(v)}</text>`});
+    }else if(s.grouped){
+      // gegroepeerd: per rij één dunne balk per reeks onder elkaar (2px ertussen), elk met zijn eigen waarde; null = geen balk, '–'
+      const k=ser.length,gh=Math.min(13,Math.floor((rh-10-2*(k-1))/k)),M=Math.max(1,...rows.flatMap(r=>r.values.map(v=>+v||0))),sc=(w-labW-52)/M;
+      rows.forEach((r,i)=>{const y0=i*rh+(rh-(k*gh+2*(k-1)))/2;
+        ser.forEach((se,j)=>{const v=r.values[j],y=y0+j*(gh+2),len=Math.max(0,+v||0)*sc;
+          m+=hb(labW,y,len,gh,1,se.color)+`<text class="val" x="${labW+len+6}" y="${y+gh/2+4}">${f(v)}</text>`})});
     }else{
       const tot=r=>sum(r.values),M=Math.max(1,...rows.map(tot)),sc=(w-labW-52)/M;
       rows.forEach((r,i)=>{const y=i*rh+(rh-bh)/2;let x=labW;const vis=r.values.map((v,j)=>[v,j]).filter(a=>a[0]>0);
@@ -462,16 +484,23 @@ const R={
     return{html:`<div class="pair ${side?'two':''}"><div><h4>${s.a.title}</h4>${pre(a.html,'a')}</div><div><h4>${s.b.title}</h4>${pre(b.html,'b')}</div></div>`,
       tip:i=>(i[0]==='a'?a:b).tip(+i.slice(1))};
   },
+  // stapel: twee (of meer) grafieken onder elkaar, elk met een eigen kop en een eigen y-as; nooit twee assen in één plot
+  stapel(s,w){
+    const delen=s.delen.map((x,k)=>{const r=isLeeg(x.spec)?{html:LEEG.replace('class="leeg"','class="leeg kort"'),tip:null}:R[x.spec.type](x.spec,w);
+      return{r,html:`<div class="h4">${esc(x.titel)}</div>`+(r.tip?r.html.replace(/data-i="/g,`data-i="${k}_`):r.html)}});
+    return{html:delen.map(x=>x.html).join(''),tip:i=>{const[k,j]=String(i).split('_'),t=(delen[+k]||{}).r;return t&&t.tip?t.tip(+j):{title:'',rows:[]}}};
+  },
 };
 // tabelweergave per grafiektype (zelfde data, zonder kleur)
 const tbl=(head,rows)=>`<div class="dtw"><table class="dt"><thead><tr>${head.map(h=>`<th>${esc(h)}</th>`).join('')}</tr></thead><tbody>${rows.map(r=>`<tr>${r.map(c=>`<td>${esc(c)}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`;
 const TBL={
-  cols:s=>tbl(['',...s.series.map(x=>x.name)],s.labels.map((l,i)=>[(s.tips||s.labels)[i],...s.series.map(se=>(s.fmt||fmtN)(se.values[i]||0))])),
+  cols:s=>tbl(['',...s.series.map(x=>x.name)],s.labels.map((l,i)=>[(s.tips||s.labels)[i],...s.series.map(se=>se.values[i]==null?'–':(s.fmt||fmtN)(se.values[i]))])),
   line:s=>tbl(['',...s.series.map(x=>x.name)],s.labels.map((l,i)=>[(s.tips||s.labels)[i],...s.series.map(se=>se.values[i]==null?'–':(s.fmt||fmtN)(se.values[i]))])),
   hbars:s=>tbl(['',...(s.series||[{name:s.valName}]).map(x=>x.name)],s.rows.map(r=>[r.label,...r.values.map(v=>s.diverging?fmtS(v):(s.fmt||fmtN)(v))])),
   heat:s=>tbl(['',...s.cols],s.rows.map((r,i)=>[r,...s.values[i].map(s.fmt||fmtN)])),
   dots:s=>tbl(['moment','soort','wat'],s.items.map(it=>[it.when,it.lane,it.text])),
   pair:s=>tbl(['',s.a.title,s.b.title],s.a.rows.map((r,i)=>[r.label,fmtN(r.values[0]),fmtN((s.b.rows[i]||{values:[]}).values[0])])),
+  stapel:s=>s.delen.map(x=>`<div class="h4">${esc(x.titel)}</div>`+tabel(x.spec)).join(''),
 };
 // Een grafiek zonder meting (alles leeg of nul) toont de lege toestand, nooit een fout.
 const vol=v=>v!=null&&v!==0;
@@ -482,6 +511,7 @@ function isLeeg(s){
     case 'heat':return !s.rows.length||!s.values.some(r=>r.some(vol));
     case 'dots':return !s.items.length;
     case 'pair':return isLeeg(s.a)&&isLeeg(s.b);
+    case 'stapel':return s.delen.every(x=>isLeeg(x.spec));
   }
   return true;
 }
@@ -489,7 +519,8 @@ const teken=(s,w)=>isLeeg(s)?{html:LEEG,tip:null}:R[s.type](s,w);
 const tabel=s=>isLeeg(s)?LEEG:TBL[s.type](s);
 
 // ── bouwstenen ──
-const card=(k,title,sub,span)=>`<section class="card${span?' span2':''}"><header class="ch"><div><h3>${title}</h3>${sub?`<p>${sub}</p>`:''}</div><button class="tbtn" data-tbl="${k}" aria-pressed="false">Tabel</button></header><div class="chart" data-c="${k}" role="img" aria-label="${esc(title)}"></div></section>`;
+// boven: optionele html tussen de kop en de grafiek (bijvoorbeeld een lijst die lijsten() vult)
+const card=(k,title,sub,span,boven)=>`<section class="card${span?' span2':''}"><header class="ch"><div><h3>${title}</h3>${sub?`<p>${sub}</p>`:''}</div><button class="tbtn" data-tbl="${k}" aria-pressed="false">Tabel</button></header>${boven||''}<div class="chart" data-c="${k}" role="img" aria-label="${esc(title)}"></div></section>`;
 const panel=(title,hint,body,hid,pk)=>`<details class="panel"><summary><span class="pk">${pk||'Bediening'}</span><span>${title}</span><span class="ph"${hid?` id="${hid}"`:''}>${hint}</span><span class="chev">▸</span></summary><div class="pb">${body}</div></details>`;
 function tip(t){return ' <span class="info" data-tip="'+esc(t)+'" onclick="event.preventDefault()">i</span>'}
 function spark(v){v=(v||[]).filter(x=>x!=null);const n=v.length;if(n<2)return'';const mx=Math.max(...v),mn=Math.min(...v),W=200,H=26,P=3,y=x=>P+(H-2*P)*(mx===mn?.5:1-(x-mn)/(mx-mn));
@@ -505,7 +536,8 @@ function vandaagPunten(d){const v=(d.regie||{}).vandaag||[];
 
 // ── secties: [id, icoon, zijbalk, tabbalk, ondertitel] en hun skelet (één keer opgebouwd) ──
 const SECS=[['live','⚡','Live','Live','wat er nu gebeurt'],['spelers','👥','Spelers','Spelers','leden, punten en recht'],['economie','💰','Economie','Economie','Schatkist en Aflatenhandel'],
-  ['casino','🎰','Casino','Casino','spellen, inzet en winst'],['regisseur','🎬','Regisseur','Regie','ingrepen en verrassingen'],['weekvijand','⚔️','Weekvijand','Vijand','de strijd van deze week'],['systeem','⚙️','Systeem','Systeem','LLM, instellingen en posts']];
+  ['casino','🎰','Casino','Casino','spellen, inzet en winst'],['regisseur','🎬','Regisseur','Regie','ingrepen en verrassingen'],['weekvijand','⚔️','Weekvijand','Vijand','de strijd van deze week'],
+  ['munt','🪙','Kroketpunt','KROK','munt, overboekingen en kassen'],['systeem','⚙️','Systeem','Systeem','LLM, instellingen en posts']];
 const SKEL={
 live:`<div class="kpis" id="kp-live"></div>
 <div class="live">
@@ -572,8 +604,7 @@ regisseur:`<div class="kpis" id="kp-regisseur"></div>
 ${panel('Niveau en effecten','hoe vaak hij ingrijpt en wat er loopt','<div id="r-effecten"></div>','h-effecten')}
 ${panel('De Rotte Kroket','trekking, afblazen en eerdere rondes','<div id="f-rotte"></div><div id="r-rotte"></div>')}
 ${panel('Meme van de Dag','werkdagen 15:30, uit het gesprek van vandaag','<div id="f-meme"></div><div id="r-meme"></div>','h-meme')}
-${panel('Emojigieterij','emoji van leden: voorstellen en de eigen lijst','<div id="f-emoji"></div><div id="r-emoji"></div>','h-emoji')}
-${panel('Kroketpunt (KROK)','de kroketpunten als munt op een testnetwerk, elke nacht 05:10','<div id="f-munt"></div><div id="r-munt"></div>','h-munt')}`,
+${panel('Emojigieterij','emoji van leden: voorstellen en de eigen lijst','<div id="f-emoji"></div><div id="r-emoji"></div>','h-emoji')}`,
 
 weekvijand:`<div class="kpis" id="kp-weekvijand"></div>
 <div class="grid">
@@ -587,6 +618,18 @@ ${panel('Grote Veiling','openen en hamer',`<p class="hint">Start de Grote Veilin
   <div class="row"><button class="btn" data-actie="veilingOpen">🔨 Veiling openen</button><button class="btn gold" data-actie="veilingHamer">⚖️ Hamer laten vallen</button></div>`)}
 ${panel('Seizoen en wereldbord','synchroniseren, finale, bord',`<p class="hint">Het seizoen loopt zes weken tegen één dreiging die door ieders spel wordt teruggedrongen. Synchroniseren doet wat de maandag-cron doet: de fase aankondigen, of een seizoen dat uit de tijd liep beslechten. Geveld/Verloren springt direct naar de finale en start meteen een nieuw seizoen; de uitkomst laat een week lang een zegen of vloek na op de winkelprijzen.</p>
   <div class="row"><button class="btn" data-actie="seizoenSync">🔄 Seizoen synchroniseren</button><button class="btn" data-actie="seizoenGeveld">🏆 Finale: geveld</button><button class="btn" data-actie="seizoenVerloren">🌫️ Finale: verloren</button><button class="btn" data-actie="wereldbordVerversen">⚜️ Wereldbord verversen</button><button class="btn" data-actie="wereldOnderwerp">🏷️ Kanaalonderwerp zetten</button></div>`)}`,
+
+munt:`<div class="kpis" id="kp-munt"></div>
+<div class="grid">
+  ${card('muntOmloop','KROK in omloop','som van de saldi op de blockchain per dag, laatste 30 dagen; de stippellijnen zijn de maandagen (weekreset)',1)}
+  ${card('muntTransacties','Transacties per dag','kroketpunten per dag op de blockchain, gestapeld per soort, laatste 30 dagen',1)}
+  ${card('muntKassen','Verbondskassen','voortgang naar het doel, en eronder het kassaldo per dag op de blockchain',0,'<div id="r-munt-kassen"></div>')}
+  ${card('muntLeden','Per lid: spel en blockchain','spelstand nu naast het saldo op de keten bij de laatste synchronisatie',0,'<div id="r-munt-bij"></div>')}
+  ${card('muntEth','Test-ETH van de bot','saldo van de botwallet per dag en aanvragen bij de kraan, laatste 30 dagen')}
+  ${card('muntRondes','Rondes en verbruik','rondes van de munt-motor en het test-ETH dat de bot verbruikte, per dag')}
+  <section class="card span2"><header class="ch"><div><h3>Laatste overboekingen</h3><p>uit MetaMask, de nieuwste 20: geteld, of teruggedraaid met de reden</p></div></header><div id="r-munt-over"></div></section>
+</div>
+${panel('Kroketpunt (KROK)','aan/uit, synchroniseren, overboeken en test-ETH','<div id="f-munt"></div><div id="r-munt"></div>','h-munt')}`,
 
 systeem:`<div class="kpis" id="kp-systeem"></div>
 <div class="grid">
@@ -680,6 +723,34 @@ function grafieken(d){
     schade:{type:'hbars',valName:'schade',rows:rij(vij.schade,q=>({color:kl(q.label)}))},
     wapens:{type:'hbars',color:'var(--gold)',valName:'klappen',rows:rij(vij.wapens)},
     llm:{type:'cols',stacked:true,...dag(r.llm),series:ser(r.llm)},
+    ...muntGrafieken(d.munt||{}),
+  };
+}
+// De pagina Kroketpunt: d.munt uit lib/muntdashboard.js. Reeksen lopen over 30 dagen; een dag zonder momentopname is
+// null (een gat in de lijn), tellers zijn 0. Kleur volgt de soort of de kas (vast), nooit de rang.
+function muntGrafieken(m){
+  const r=m.reeksen||{},lab=r.labels||[],n=lab.length,tr=r.transacties||{},kassen=m.kassen||[],kr=r.kassen||{};
+  const dag={labels:lab.map(dl),tips:lab.map(dlw)};
+  const rij=x=>Array.isArray(x)&&x.length===n?x:lab.map(()=>null),tel=x=>rij(x).map(v=>+v||0);
+  const kasNaam=k=>(kassen.find(x=>String(x.nummer)===String(k))||{}).naam||`kas ${k} (opgeheven)`;
+  const SOORT=[['lidLid','lid aan lid'],['aanGod','aan de Kroket God'],['vanGod','van de Kroket God'],['metamask','overboekingen (geteld)'],['teruggedraaid','teruggedraaid']];
+  const pl=(m.perLid||[]).some(l=>l.keten!=null)?m.perLid:[]; // pas na de eerste synchronisatie valt er iets te vergelijken
+  const verschil=l=>l.keten==null?{v:'nog niet op de keten',l:''}:l.keten===l.spel?{v:'gelijk',l:''}:{v:fmtS(l.keten-l.spel),l:'keten min spel'};
+  const kn=Object.keys(kr).sort((a,b)=>a-b);
+  return{
+    muntOmloop:{type:'line',area:true,endLabel:'value',labels:dag.labels,tips:lab.map(k=>dlw(k)+(wd(k)==='ma'?' · weekreset':'')),
+      xmarks:lab.map((k,i)=>wd(k)==='ma'?i:-1).filter(i=>i>=0),xmarkLabel:'ma',series:[{name:'KROK in omloop',color:'var(--gold)',values:rij(r.omloop)}]},
+    muntTransacties:{type:'cols',stacked:true,...dag,series:SOORT.map(([k,naam],i)=>({name:naam,color:`var(--s${i+1})`,values:tel(tr[k])}))},
+    muntKassen:{type:'line',endLabel:kn.length<=3?'name':null,...dag,series:kn.map(k=>({name:kasNaam(k),color:`var(--s${(+k)%6+1})`,values:rij(kr[k])}))},
+    muntLeden:{type:'hbars',grouped:true,series:[{name:'spelstand',color:'var(--s1)'},{name:'op de keten',color:'var(--s3)'}],
+      rows:pl.map(l=>({label:String(l.naam),values:[+l.spel||0,l.keten==null?null:+l.keten],extra:[verschil(l)]}))},
+    muntEth:{type:'stapel',delen:[
+      {titel:'Saldo van de botwallet',spec:{type:'line',area:true,endLabel:'value',h:170,fmt:fmtEth,...dag,series:[{name:'test-ETH',color:'var(--gold)',values:rij(r.botEth)}],
+        refs:m.botMinEth?[{v:m.botMinEth,label:'bijvullen onder '+fmtEth(m.botMinEth)}]:[]}},
+      {titel:'Aanvragen bij de kraan',spec:{type:'cols',h:110,...dag,series:[{name:'aanvragen',color:'var(--s1)',values:tel(r.faucet)}]}}]},
+    muntRondes:{type:'stapel',delen:[
+      {titel:'Rondes van de munt-motor',spec:{type:'cols',h:130,...dag,series:[{name:'rondes',color:'var(--s1)',values:tel(r.runs)}]}},
+      {titel:'Test-ETH verbruikt',spec:{type:'cols',h:130,fmt:fmtEth,...dag,series:[{name:'test-ETH',color:'var(--s2)',values:rij(r.verbruik)}]}}]}, // null: niet gemeten of bijgevuld
   };
 }
 
@@ -719,11 +790,29 @@ function kpis(d){
       +kpi('HP',raid.actief?`${fmtN(raid.hp)}<small>/${fmtN(raid.maxHp)}</small>`:'–',{meter:raid.actief?[raid.hp,raid.maxHp]:null,sub:raid.actief?fmtN(raid.maxHp-raid.hp)+' schade':''})
       +kpi('Strijders',fmtN((vij.schade||[]).length),{sub:'deelden schade uit'})
       +kpi('Klappen',fmtN(sum((vij.wapens||[]).map(x=>x.value))),{sub:'met een wapen'}),
+    munt:muntKpis(d.munt||{}),
     systeem:kpi('Uptime',dur(bot.uptimeSec),{sub:esc(bot.status||'')})
       +kpi('Geheugen',`${fmtN(bot.memMb)} <small>MB</small>`,{sub:'rss'})
       +kpi('LLM-calls vandaag',fmtN(llmDag[llmDag.length-1]||0),{spark:llmDag,sub:'14 dagen'})
       +kpi('Kennisbank',fmtN(st.kennisbank||0),{sub:'entries'}),
   };
+}
+
+// De zes tegels van de pagina Kroketpunt. Een waarschuwing altijd met teken en woord, nooit alleen kleur.
+function muntKpis(m){
+  const v=m.vandaag||{},ew=m.eigenWallets||{},ks=m.kassen||[],ls=m.laatsteSync,lr=m.laatsteRun;
+  const om=(((m.reeksen||{}).omloop)||[]).filter(x=>x!=null),eth=(((m.reeksen||{}).botEth)||[]).filter(x=>x!=null);
+  const laag=m.botEth!=null&&m.botMinEth&&m.botEth<m.botMinEth;
+  const reikt=m.dagenGas!=null?`reikt nog ± ${fmtN(m.dagenGas)} ${Math.round(m.dagenGas)===1?'dag':'dagen'}`:'nog geen verbruik gemeten';
+  const dagLs=ls&&ls.tijd?new Date(ls.tijd).toLocaleDateString('nl-NL',{day:'numeric',month:'short'}):'';
+  const ronde=!lr?'nog geen ronde':lr.vast?'<b class="bad">⚠ vastgelopen</b>':lr.status==='fout'?'<b class="bad">⚠ laatste ronde: fout</b>':'laatste ronde: '+esc(lr.status);
+  return kpi('KROK in omloop',m.omloop==null?'–':fmtN(m.omloop),{sub:m.omloop==null?'nog niet gesynchroniseerd':'op de blockchain, leden en kassen',spark:om})
+    +kpi('Overboekingen vandaag',`${fmtN(v.geteld||0)} <small>/ ${fmtN(v.teruggedraaid||0)}</small>`,{sub:'geteld / teruggedraaid'+(m.overboekenAan?'':' · overboeken staat uit')})
+    +kpi('Eigen wallets',`${fmtN(ew.gekoppeld||0)}<small>/${fmtN(ew.leden||0)}</small>`,{sub:'leden met een eigen wallet'})
+    +kpi('In de kassen',fmtN(m.inKassen||0),{sub:fmtN(ks.length)+(ks.length===1?' verbondskas':' verbondskassen')})
+    +kpi('Test-ETH van de bot',m.botEth==null?'–':fmtEth(m.botEth,2),{spark:eth, // twee cijfers: past in de tegel; het paneel toont er drie
+      sub:(laag?`<b class="bad">⚠ onder ${fmtEth(m.botMinEth)}</b> · `:'')+reikt+(m.faucetSleutel?'':' · <b class="bad">⚠ geen faucet-sleutel</b>')})
+    +kpi('Laatste synchronisatie',ls&&ls.tijd?esc(uur(ls.tijd)):'–',{sub:(dagLs?esc(dagLs)+' · ':'')+ronde});
 }
 
 // ── wat loopt er (de strook Nu bezig) en wat deed hij vandaag ──
@@ -914,18 +1003,43 @@ function lijsten(d){
       const tx=n=>+n===1?'1 transactie':fmtN(+n)+' transacties';const ST={klaar:'✅ klaar',overgeslagen:'⏭️ overgeslagen',fout:'❌ fout'};
       const rij=(kop,waarde)=>`<div class="li"><b class="grow">${kop}</b><small>${waarde}</small></div>`;
       const r=m.laatsteRun;const ls=m.laatsteSync;
-      return`<p class="hint">${m.aan?'Staat aan':'Staat uit'}${m.bezig?' · er loopt nu een synchronisatie':''}. Elke nacht om 05:10 zet de Kroket God de kroketpunten van elk lid op de blockchain (Base Sepolia, een testnetwerk). De munt heeft geen waarde en is niet te kopen of te verkopen.</p>`
+      const ritme=m.versie===2?'De Kroket God houdt de blockchain bij: binnen een halve minuut na elke wijziging in het spel, elke 20 seconden leest hij de overboekingen uit MetaMask, en om 05:10 volgt nog een nachtronde.'
+        :'Elke nacht om 05:10 zet de Kroket God de kroketpunten van elk lid op de blockchain.';
+      return`<p class="hint">${m.aan?'Staat aan':'Staat uit'}${m.bezig?' · er loopt nu een ronde':''}. ${ritme} Base Sepolia is een testnetwerk: de munt heeft geen waarde en is niet te kopen of te verkopen.</p>`
         +(!m.zaadzin?'<p class="hint"><b class="bad">Er staat nog geen MUNT_ZAADZIN in de .env van de server. Zie docs/kroketpunt-eigenaar.md.</b></p>':'')
         +(m.eigenaarKlopt===false?'<p class="hint"><b class="bad">Het contract hoort niet bij deze botwallet: synchroniseren lukt niet. Sla de munt opnieuw met scripts/munt-uitrol.js --opnieuw.</b></p>':'')
+        +(r&&r.vast?`<p class="hint"><b class="bad">⚠ Vastgelopen: dezelfde fout 3 rondes op rij.</b> ${esc(r.reden||'')}</p>`:'')
+        +(m.aan&&!m.faucetSleutel?'<p class="hint"><b class="bad">⚠ Geen faucet-sleutel in de .env (CDP_API_KEY_ID en CDP_API_KEY_SECRET): test-ETH bijvullen lukt niet. Zie docs/kroketpunt-eigenaar.md.</b></p>':'')
         +`<div class="list">${rij('Contract',m.contract?link(m.contractUrl,kort(m.contract)):'nog niet geslagen')}`
         +rij('Botwallet',m.botAdres?link(m.botUrl,kort(m.botAdres)):'–')
-        +rij('Gas (test-ETH)',m.gas!=null?esc(m.gas)+' ETH':'nog onbekend')
+        +rij('Gas (test-ETH) bij de laatste sync',m.gas!=null?fmtEth(m.gas)+' ETH':'nog onbekend')
+        +rij('Faucet-sleutel',m.faucetSleutel?'aanwezig':'<b class="bad">afwezig</b>')
         +rij('Laatste sync',ls?esc(datum(ls.tijd))+' · '+(ls.txUrl?link(ls.txUrl,tx(ls.transacties)):tx(ls.transacties)):'nog nooit')
         +rij('Laatste poging',r?esc(ST[r.status]||r.status)+' · '+esc(datum(r.tijd))+(r.reden?' · '+esc(r.reden):''):'nog nooit')
         +rij('Wallets',+m.wallets===1?'1 lid':fmtN(+m.wallets||0)+' leden')
         +rij('Eigen wallet gekoppeld',+m.gekoppeld===1?'1 lid':fmtN(+m.gekoppeld||0)+' leden')
         +`</div><div class="row" style="margin-top:12px"><button class="btn gold" data-actie="muntSync">🪙 Nu synchroniseren</button></div>`})(),
-    'h-munt':(()=>{const m=d.munt||{};return m.bezig?'bezig':!m.aan?'uit':!m.contract?'niet geslagen':m.laatsteRun&&m.laatsteRun.status==='fout'?'fout':'aan'})(),
+    'h-munt':(()=>{const m=d.munt||{},r=m.laatsteRun||{};return m.bezig?'bezig':!m.aan?'uit':!m.contract?'niet geslagen':r.vast?'vastgelopen':r.status==='fout'?'fout':'aan'})(),
+    // De laatste 20 overboekingen uit MetaMask, met een link naar de transactie op Basescan (alleen die host).
+    'r-munt-over':(()=>{const ob=(d.munt||{}).overboekingen||[];
+      if(!ob.length)return'<div class="leeg kort">nog geen overboekingen uit MetaMask</div>';
+      const tx=o=>typeof o.txUrl==='string'&&o.txUrl.startsWith('https://sepolia.basescan.org/tx/')?`<a href="${esc(o.txUrl)}" target="_blank" rel="noopener noreferrer">${esc(String(o.txHash).slice(0,10))}…</a>`:'–';
+      return`<div class="dtw"><table class="dt"><thead><tr><th>tijd</th><th class="l">van</th><th class="l">naar</th><th>bedrag</th><th class="l">uitkomst</th><th class="l">transactie</th></tr></thead><tbody>`
+        +ob.map(o=>`<tr><td>${o.tijd?esc(datum(o.tijd)):'–'}</td><td class="l">${esc(o.van)}</td><td class="l">${esc(o.naar)}</td><td>${fmtN(o.bedrag)}</td>`
+          +`<td class="l u">${o.telt?'<span class="good">✓ geteld</span>':`<span class="bad">↩ teruggedraaid</span> <small class="muted">${esc(o.reden||'')}</small>`}</td><td class="l">${tx(o)}</td></tr>`).join('')
+        +'</tbody></table></div>'})(),
+    // Per kas een voortgangsbalk saldo/prijs van het doel (de grafiek eronder toont het saldo per dag).
+    'r-munt-kassen':(()=>{const ks=(d.munt||{}).kassen||[];
+      if(!ks.length)return'<div class="leeg kort">nog geen verbondskas: een kas ontstaat zodra er een verbond is</div>';
+      return`<div class="kaslijst">${ks.map(k=>{const p=k.prijs?Math.max(0,Math.min(100,k.saldo/k.prijs*100)):0;
+        return`<div class="kasl"><span><b>${esc(k.naam)}</b><small>${k.doel?'doel: '+esc(k.doel):'nog geen doel gekozen'}</small></span>`
+          +(k.prijs?`<div class="meter" role="meter" aria-label="${esc(k.naam)}" aria-valuenow="${+k.saldo||0}" aria-valuemax="${+k.prijs}"><i style="width:${p.toFixed(1)}%"></i></div>`:'<span class="kgeen muted">–</span>')
+          +`<b class="num">${fmtN(k.saldo)}${k.prijs?' / '+fmtN(k.prijs):''}</b></div>`}).join('')}</div>`})(),
+    // Is de blockchain bij? De keten is de stand van de laatste synchronisatie, het spel die van nu.
+    'r-munt-bij':(()=>{const pl=(d.munt||{}).perLid||[];if(!pl.length)return'';
+      const op=pl.filter(l=>l.keten!=null),af=op.filter(l=>l.keten!==l.spel).length,nog=pl.length-op.length;
+      if(!op.length)return'<p class="hint">Nog niemand op de keten: dat gebeurt bij de eerste synchronisatie.</p>';
+      return`<p class="hint">${af?`<b class="bad">⚠ ${fmtN(af)} ${af===1?'lid wijkt':'leden wijken'} af</b>`:'<span class="good">✓ De blockchain is bij</span>'}${nog?` · ${fmtN(nog)} nog niet op de keten`:''}. Vlak na een wijziging in het spel loopt de keten hooguit een halve minuut achter.</p>`})(),
     'h-emoji':(()=>{const g=d.emojiGieterij||{};const n=(g.voorstellen||[]).filter(v=>v.status==='gevonden').length;return n?n+' klaar om op te nemen':(g.aan===false?'uit':(g.voorIedereen?'aan':'proef'))})(),
     'r-effecten':`<div class="row" style="margin-bottom:12px"><span class="muted">Niveau</span><div class="seg" role="group">${['uit','laag','normaal','wild'].map(n=>`<button type="button" class="${n===rg.niveau?'on':''}" data-do="niveau" data-v="${n}">${n}</button>`).join('')}</div><span class="muted">Schatkist <b style="color:var(--txt)">${fmtN(rg.schatkist||0)} pt</b></span></div>`
       +(effecten.length?effectChips(effecten):'<div class="muted">geen lopende effecten</div>'),
@@ -945,7 +1059,7 @@ function lijsten(d){
 function badges(d){
   const nb=d.nuBezig||{},rg=nb.regie||{},cas=(d.spel||{}).casino||{},rd=nb.raid||{};
   const n=(rg.effecten||[]).length+(rg.verrassing?1:0)+(rg.zaak?1:0)+(rd.actief?1:0)+((nb.veiling||{}).open?1:0)+((nb.gelekaart||{}).actief?1:0)+((nb.tribunaal||{}).fase?1:0);
-  return{live:n?n+' lopend':'',casino:cas.aan===false?'dicht':'',weekvijand:rd.actief?fmtN(rd.hp)+' HP':''};
+  return{live:n?n+' lopend':'',casino:cas.aan===false?'dicht':'',weekvijand:rd.actief?fmtN(rd.hp)+' HP':'',munt:((d.munt||{}).laatsteRun||{}).vast?'vast':''};
 }
 
 // ── formulieren: één keer opgebouwd na de eerste data, daarna nooit meer (verversen wist niets) ──
@@ -990,7 +1104,9 @@ function formulieren(d){
 <div class="row" style="margin-top:14px"><button class="btn gold" data-save>💾 Opslaan</button><button class="btn" data-actie="resetCooldowns">♻️ Reset cooldowns</button><button class="btn" data-actie="ververseQuota">📊 Ververs quota</button><button class="btn" data-actie="statusMeldingen">📬 Statusmeldingen nu sturen</button><button class="btn" data-actie="appHomeVerversen">🏠 App Home verversen</button></div>`,
     'f-rotte':`<div class="fgrid"><div>${chk('i_rotteKroket',(d.rotteKroket||{}).aan,'De Rotte Kroket aan','Om de week sluipt er een verrader tussen de leden. Elk vinkje hier slaat zichzelf meteen op.')}
       <label class="field"><span>Eerste ronde: een maandag${tip('De rondes lopen om de week vanaf deze maandag. Leeg = de klok trekt nooit; dan kan het alleen met de knop Nu trekken.')}</span><input type="date" id="i_rotteKroketAnker" value="${esc((d.rotteKroket||{}).anker||'')}"></label></div></div>`,
-    'f-munt':`<div class="fgrid"><div>${chk('i_muntAan',!!(d.munt||{}).aan,'Kroketpunt (KROK) aan','Aan: elke nacht om 05:10 zet de Kroket God de kroketpunten van elk lid als KROK op de blockchain, en leden zien hun wallet met /kroketgod wallet en in De Tempel. Uit: geen synchronisatie en geen koppelen; de ranglijst blijft gewoon werken. Slaat zichzelf meteen op.')}</div></div>`,
+    'f-munt':`<div class="fgrid"><div>${chk('i_muntAan',!!(d.munt||{}).aan,'Kroketpunt (KROK) aan','Aan: de Kroket God zet de kroketpunten van elk lid als KROK op de blockchain (met contract versie 2 binnen een halve minuut na elke wijziging, anders elke nacht om 05:10), en leden zien hun wallet met /kroketgod wallet en in De Tempel. Uit: geen synchronisatie en geen koppelen; de ranglijst blijft gewoon werken. Slaat zichzelf meteen op.')}`
+      +`${chk('i_muntOverboeken',!!(d.munt||{}).overboekenAan,'Overboeken','Aan: een overboeking in MetaMask naar een bondgenoot of naar de kas van het eigen verbond telt in het spel: hoogstens 10 kroketpunten per lid per dag, naar een bondgenoot pas na 24 uur verbond. Uit: elke overboeking wordt teruggedraaid en het lid hoort waarom. Slaat zichzelf meteen op.')}`
+      +`${chk('i_muntFaucet',!!(d.munt||{}).faucetAan,'Test-ETH automatisch bijvullen','Aan: de Kroket God vraagt test-ETH aan bij de kraan van Coinbase, voor zichzelf (onder 0,0002) en voor de eigen wallets van leden, zodat niemand zelf test-ETH hoeft te halen. Werkt alleen met een faucet-sleutel in de .env. Uit: er wordt niets aangevraagd. Slaat zichzelf meteen op.')}</div></div>`,
     'f-meme':`<div class="fgrid"><div>${chk('i_memeVanDeDag',(d.meme||{}).aan!==false,'Meme van de Dag aan','Elke werkdag om 15:30 kiest de Kroket God een moment uit het gesprek van vandaag en plaatst er een geanimeerde meme van, met de emoji-versie in de draad. Niet in het weekend, op feestdagen of op een stille dag. Elk vinkje hier slaat zichzelf meteen op.')}</div>
   <label class="field"><span>Drempel${tip('De keurmeester geeft elke meme een cijfer van 1 tot 10 (een gewone dag is 4 tot 6). Alleen met minstens dit cijfer komt hij in het kanaal; anders slaat de Kroket God de dag over. De knop Meme nu maken en de proef negeren de drempel.')}</span><select id="i_memeDrempel">${[['soepel','soepel (6+)'],['normaal','normaal (7+)'],['streng','streng (8+)']].map(([v,t])=>`<option value="${v}"${(s.memeDrempel||'normaal')===v?' selected':''}>${t}</option>`).join('')}</select></label>
   <label class="field"><span>Hooguit per week${tip('Zoveel memes per week (maandag tot en met zondag), ook als er meer grappig genoeg zijn. Een meme via de knop telt mee, een proef niet.')}</span><select id="i_memePerWeek">${[[1,'1'],[2,'2'],[3,'3'],[5,'5 (elke werkdag)']].map(([v,t])=>`<option value="${v}"${+(s.memePerWeek||3)===v?' selected':''}>${t}</option>`).join('')}</select></label></div></div>`,
@@ -1116,7 +1232,8 @@ const later=ms=>()=>setTimeout(tick,ms||800);
 const ZELF_OPSLAAN={i_stil:'stilModus',i_weekend:'weekendRust',i_dm:'statusMeldingen',i_menties:'menties',i_test:'alleenTestkanaal',
   i_spaar:'spaarstand',i_allianties:'alliantiesActief',i_straattaal:'straattaal',i_emojiRegels:'emojiRegels',i_emojiSlim:'emojiSlim',
   i_casinoAan:'casinoAan',i_rotteKroket:'rotteKroket',i_memeVanDeDag:'memeVanDeDag',i_emojiGieterij:'emojiGieterij',
-  i_emojiVoorIedereen:'emojiVoorIedereen',i_emojiTekening:'emojiTekening',i_emojiSpot:'emojiSpot',i_emojiZelfkritiek:'emojiZelfkritiek',i_tempelUitnodiging:'tempelUitnodiging',i_muntAan:'muntAan'};
+  i_emojiVoorIedereen:'emojiVoorIedereen',i_emojiTekening:'emojiTekening',i_emojiSpot:'emojiSpot',i_emojiZelfkritiek:'emojiZelfkritiek',i_tempelUitnodiging:'tempelUitnodiging',i_muntAan:'muntAan',
+  i_muntOverboeken:'muntOverboeken',i_muntFaucet:'muntFaucet'};
 document.addEventListener('change',e=>{const t=e.target;if(!t||t.type!=='checkbox')return;
   if(t.hasAttribute('data-prov')){post('/api/instellingen',{providerUit:providersUit()},'Opgeslagen').then(later(300));return;}
   const k=ZELF_OPSLAAN[t.id];if(k)post('/api/instellingen',{[k]:t.checked},'Opgeslagen').then(later(300));});
