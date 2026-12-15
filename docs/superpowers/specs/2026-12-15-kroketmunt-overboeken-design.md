@@ -12,18 +12,22 @@ ook weer een doel van maken om samen te sparen voor extra powerups etc. maak ook
 dashboard met grafiekjes en statistieken."
 
 En over hoe overboeken moet gaan: "ik wil dat het via een wallet app gaat". Over hoe snel: "de blockchain moet
-altijd up to date zijn. kroketpunten zijn namelijk ook altijd inzichtelijk dus dat maakt geen verschil." Het idee van de munt was al dat elk lid
+altijd up to date zijn. kroketpunten zijn namelijk ook altijd inzichtelijk dus dat maakt geen verschil." En over
+wat er op de blockchain staat: "een transactie is dus ook een crypto transactie op de blockchain", en daarna de
+keuze dat ook betalingen in het spel als echte overboekingen op de blockchain komen. Het idee van de munt was al dat elk lid
 een eigen wallet koppelt; overboeken in MetaMask geeft die wallet iets te doen.
 
 ## Doelen
 
 1. De blockchain is altijd bij: hij volgt de spelstand binnen een halve minuut, niet pas 's nachts.
-2. Een lid met een eigen wallet boekt kroketpunten over in zijn wallet-app (MetaMask) naar een bondgenoot of naar
+2. Elke betaling in het spel is een eigen transactie op de blockchain, van wie betaalt naar wie ontvangt: lid aan
+   lid (roof, duel, gun), of tussen een lid en de Kroket God (casino, winkel, zakgeld, beloningen).
+3. Een lid met een eigen wallet boekt kroketpunten over in zijn wallet-app (MetaMask) naar een bondgenoot of naar
    de kas van zijn verbond, en het spel neemt dat over.
-3. Een verbond spaart samen in een verbondskas die de maandagreset overleeft, voor vier beloningen die alleen
+4. Een verbond spaart samen in een verbondskas die de maandagreset overleeft, voor vier beloningen die alleen
    verbonden kunnen krijgen.
-4. Leden hoeven niets van gas of faucets te weten: de bot zorgt dat zij en hijzelf genoeg test-ETH hebben.
-5. Het dashboard krijgt een eigen pagina "Kroketpunt" met tegels, grafieken en de laatste overboekingen.
+5. Leden hoeven niets van gas of faucets te weten: de bot zorgt dat zij en hijzelf genoeg test-ETH hebben.
+6. Het dashboard krijgt een eigen pagina "Kroketpunt" met tegels, grafieken en de laatste overboekingen.
 
 ## Niet-doelen
 
@@ -32,7 +36,6 @@ een eigen wallet koppelt; overboeken in MetaMask geeft die wallet iets te doen.
 - Overboeken buiten het eigen verbond, en geld uit de kas halen.
 - Mainnet, echte waarde, handel, een koers of een beurs.
 - Overboekingen laten meetellen voor de Gunst (roem voor gulheid). Dat blijft `/kroketgod gun`.
-- Een nieuw contract. Het huidige contract heeft `transfer` al, en terugzetten gaat met `zetSaldi`.
 
 ## Anti-doelen (dan is het mislukt, ook al werkt het)
 
@@ -78,6 +81,10 @@ bij.** De ranglijst is ook altijd te zien, dus de blockchain verraadt niets wat 
 Elke wijziging als eigen transactie loopt vast op openstaande transacties, dus de bot bundelt: na de eerste
 wijziging wacht hij 30 seconden en schrijft dan alles in één keer weg (keuze van Claude). Dat is hooguit één
 transactie per halve minuut, meestal veel minder.
+
+**Wat er op de blockchain staat.** Alleen bijgewerkte saldi (bijmaken en verbranden, zoals versie 1), of elke
+betaling als overboeking van wie betaalt naar wie ontvangt. **Jasper koos: elke betaling als overboeking.** Dat
+vraagt een nieuwe versie van het contract, en daar zijn we vroeg genoeg voor: KROK staat nog uit.
 
 **Gas voor leden.** De bot regelt het via de faucet-API van Coinbase (**gekozen door Jasper**), of leden halen het
 zelf bij de faucet. Zelf halen vraagt een Coinbase-account en een CAPTCHA, en dat is precies de drempel die we niet
@@ -128,13 +135,50 @@ een privébericht met de reden, bijvoorbeeld:
 
 Er komt geen bericht in het kanaal per overboeking. Op de blockchain is alles toch openbaar te zien.
 
+### Elke betaling een eigen transactie
+
+Jasper wil op de blockchain zien wie wie betaalde, niet alleen bijgewerkte saldi. Daarvoor komt er een nieuwe
+versie van het contract (zie Contract, versie 2).
+
+- **Boekingen.** Elke wijziging van een spelstand wordt een boeking `{ van, naar, bedrag, soort }`, met het bedrag
+  dat echt veranderde (na de ondergrens van 0). De bot bundelt ze elke 30 seconden in één transactie.
+- **Tussen leden.** Waar het spel punten bij het ene lid afhaalt en bij het andere bijschrijft, wordt dat één
+  boeking van lid naar lid. Bekend: roof, duel, `/kroketgod gun`, de inzet tegen de koning en de zondebok
+  (`verplaatsPunten`), en premies. De bouwer zoekt de rest op: elke plek waar in één handeling twee leden
+  tegengesteld veranderen.
+- **Met de Kroket God.** Al het andere is een betaling aan of van de Kroket God: inzet en winst in het casino,
+  winkel en wapens, zakgeld, ingrepen van de regisseur, beloningen. Op de blockchain is de Kroket God het adres van
+  de botwallet. Heeft dat adres te weinig, dan maakt het contract het tekort eerst bij. `pasScoreAan` krijgt
+  daarvoor een optionele tegenpartij; zonder tegenpartij is het de Kroket God.
+- **Maandagreset.** Wat leden en de Kroket God aan het eind van de week over hebben, wordt verbrand (naar het
+  nuladres): de punten gaan op nul.
+- **Verbondskas.** Storten is een overboeking in MetaMask. Inwisselen is een betaling van de kas aan de Kroket God.
+  Een opgeheven kas gaat ook naar de Kroket God (in het spel naar de Vetpot).
+- **Gelijkzetten.** Na elke bundel vergelijkt de bot de blockchain met het spel. Wat nog afwijkt (een wijziging
+  zonder boeking, een herstart met een verloren wachtrij, een teruggedraaide overboeking), zet hij recht met
+  `zetSaldi`. De blockchain klopt zo altijd met het spel, ook als een boeking ontbreekt.
+- Staat KROK uit, dan worden er geen boekingen bewaard. Bij het aanzetten zet één run alles gelijk.
+
+### Contract, versie 2
+
+- Alles van versie 1 blijft: naam Kroketpunt, symbool KROK, 0 decimalen, `transfer`, `approve`, `transferFrom`,
+  `zetSaldi`, `alleHouders`, een vaste eigenaar.
+- Nieuw: `boek(address[] van, address[] naar, uint256[] bedrag)`, alleen voor de eigenaar. Per regel een
+  `Transfer(van, naar, bedrag)`. Heeft `van` te weinig, dan maakt het contract het tekort eerst bij
+  (`Transfer(0, van, tekort)`). Een bundel mag nooit omvallen omdat de blockchain achterliep. Regels met bedrag 0
+  slaat hij over.
+- Overstappen: de bot slaat versie 2 met een aangepast `munt-uitrol.js` (met Jasper's akkoord, zoals bij versie 1),
+  zet daarna op versie 1 alle saldi op 0 en bewaart het oude adres als `vorigContract`. Gekoppelde wallets blijven
+  gekoppeld. Wie KROK al in MetaMask had, voegt de nieuwe KROK toe; De Tempel zegt dat op de wallet-kaart, met het
+  nieuwe contractadres.
+
 ### Automatisch bijwerken
 
-- Elke wijziging die een saldo op de blockchain raakt, maakt de munt "vuil": een spelstand, een kas, of een
-  gekoppelde wallet.
+- Elke boeking, en elke wijziging die een saldo op de blockchain raakt (een kas, een gekoppelde wallet), maakt de
+  munt "vuil".
 - 30 seconden na de eerste vuile wijziging sinds de vorige run draait de synchronisatie. Loopt er nog een
   transactie, dan wacht hij tot die bevestigd is. De bestaande
-  `synchroniseer` doet al het juiste werk: hij leest de saldi en schrijft alleen wat afwijkt.
+  run schrijft eerst de boekingen (`boek`) en zet daarna met de bestaande `synchroniseer` recht wat nog afwijkt.
 - Vlak voor elke run verwerkt de bot eerst de nieuwe overboekingen, zodat een run geen overboeking wist die nog
   niet verwerkt is. Mist hij er toch een (de overboeking komt in een blok tussen lezen en schrijven), dan maakt dat
   niet uit. De gebeurtenis staat in de logs en wordt bij de volgende ronde alsnog verwerkt, waarna de run daarop
@@ -295,7 +339,8 @@ gebruik van de laatste 7 dagen) · laatste synchronisatie (tijd en status).
 **Grafieken** (30 dagen, tenzij anders):
 
 1. KROK in omloop per dag: een lijn, met de maandagreset als zaagtand en de maandagen gemarkeerd.
-2. Overboekingen per dag: gestapelde staven in kroketpunten, geteld en teruggedraaid.
+2. Transacties per dag in kroketpunten, gestapeld per soort: lid aan lid, aan de Kroket God, van de Kroket God,
+   overboekingen in MetaMask (geteld), teruggedraaid.
 3. Verbondskassen: per kas een voortgangsbalk saldo/doel, en eronder het kassaldo per dag.
 4. Per lid nu: spelstand naast saldo op de keten. Laat zien of de blockchain bij is.
 5. Test-ETH: saldo van de botwallet per dag (lijn) en faucet-aanvragen per dag (staven).
@@ -312,6 +357,7 @@ De grafieken volgen de bestaande grafiekhulpen in `dashboard.html` en de dataviz
 
 ### Eigenaarsstappen (Jasper)
 
+0. Akkoord geven op het slaan van versie 2 van het contract (kost rond 0,00001 test-ETH; de bot doet het).
 1. Een Secret API Key maken bij Coinbase: https://portal.cdp.coinbase.com/api-keys/secret, project kiezen, tabblad
    Secret API Keys, Create API key, algoritme Ed25519. Het venster toont id en geheim één keer.
 2. In een terminal `ssh -t` naar de server en `docker exec -it kroketgod node scripts/munt-faucetsleutel.js`
@@ -341,6 +387,8 @@ Vrij in te vullen, zolang het ontwerp klopt:
 - `synchroniseer` krijgt de kassen als extra doelen, en `maakPlan` mag een kasadres nooit op 0 zetten omdat het
   "niet in het spel" zit.
 - Precieze teksten, de pushsoort-naam en de plek van de kaarten binnen het tabblad Ik.
+- Contract versie 2: tests op de lokale EVM-proef voor `boek` (gewone regel, tekort bijmaken, bedrag 0, alleen
+  eigenaar) en dat versie 1 en 2 dezelfde naam, symbool en decimalen hebben.
 - Tests: een scenario op de lokale EVM-proef (`evmproef.js`): een geldige overboeking telt; een overboeking naar een
   vreemde wordt teruggezet; een storting in de kas; een doel dat inwisselt; een overboeking die net na de
   maandagreset wordt afgewezen. Daarnaast een test per regel uit de tabel Valsspelen, met een tweede contract met
@@ -351,6 +399,9 @@ Vrij in te vullen, zolang het ontwerp klopt:
 ## Keuzes van Claude, ter controle voor Jasper
 
 - 30 seconden bundelen voor het bijwerken; elke 20 seconden overboekingen lezen.
+- De Kroket God is op de blockchain het adres van de botwallet; heeft hij te weinig, dan maakt het contract het
+  tekort bij. Bij de maandagreset wordt wat over is verbrand.
+- Een betaling zonder bekende tegenpartij gaat naar of komt van de Kroket God.
 - Een overboeking over de daggrens telt helemaal niet.
 - Een ontvanger krijgt een privébericht; een afzender alleen als het teruggedraaid wordt.
 - Geen kanaalbericht per overboeking; wel één vaste regel bij een ingewisselde beloning of een opgeheven kas.
