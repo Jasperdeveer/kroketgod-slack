@@ -12059,7 +12059,7 @@ function muntSpel() {
 // (muntWisselIn): een boeking kas → Kroket God, een push per bondgenoot, één regel in het kanaal en de beloning.
 // Alleen met KROK 2 (muntKasOpen); de kassen bijhouden mag altijd.
 const KAS_DICHT = 'De verbondskas gaat open zodra de Kroket God Kroketpunt 2 heeft geslagen.';
-const KAS_GEBRUIK = 'Gebruik: `/kroketgod kas` om uw verbondskas te bekijken, of `/kroketgod kas doel [naam]` om het doel te kiezen.';
+const KAS_GEBRUIK = 'Gebruik: `/kroketgod kas` om uw verbondskas te bekijken, of `/kroketgod kas doel verbondskanon|verbondseer|verbondsschild|gouden_verbond` om het doel te kiezen.';
 const KAS_LIDWOORD = { verbondskanon: 'het', verbondseer: 'de', verbondsschild: 'het', gouden_verbond: 'het' };
 // Welke power-ups elke beloning geeft, voor de duur van de beloning. Het kanon is een schot, geen power-up; het Gouden
 // Verbond geeft daarbij nog het teken in de ranglijst tot de maandagreset (geefVerbondsbeloning).
@@ -12082,12 +12082,17 @@ function muntKoppelKassen() {
     writeJSON(KAS_BESTAND, staat);
     for (const kas of opgeheven) {
       if (!(kas.saldo > 0)) continue;
+      // De Vetpot heeft een plafond (VETPOT_MAX): de regel noemt wat er echt in landt, de overloop is van de
+      // Kroket God. De boeking blijft het hele saldo (kas → Kroket God). Landt er niets, dan geen regel.
       const vetpot = loadVetpot();
-      saveVetpot({ ...vetpot, pot: naInleg(vetpot.pot, kas.saldo).pot });
+      const na = naInleg(vetpot.pot, kas.saldo);
+      const geland = Math.max(0, kas.saldo - na.overloop);
+      saveVetpot({ ...vetpot, pot: na.pot });
       muntBoek({ van: `kas:${kas.nummer}`, naar: muntboeking.GOD, bedrag: kas.saldo, soort: 'kas' });
-      console.log(`🔗 Verbondskas ${kas.nummer} opgeheven: ${munt.kroketpuntenTekst(kas.saldo)} naar de Vetpot.`);
+      console.log(`🔗 Verbondskas ${kas.nummer} opgeheven: ${munt.kroketpuntenTekst(geland)} naar de Vetpot, ${munt.kroketpuntenTekst(kas.saldo - geland)} naar de Kroket God.`);
+      if (!(geland > 0)) continue;
       postToChannel(app.client, process.env.SLACK_CHANNEL_ID,
-        `🔗 De kas van het verbond van ${bijnamenVan(kas.leden)} gaat naar de Vetpot: ${munt.kroketpuntenTekst(kas.saldo)}.`)
+        `🔗 De kas van het verbond van ${bijnamenVan(kas.leden)} gaat naar de Vetpot: ${munt.kroketpuntenTekst(geland)}.`)
         .catch((err) => console.error('⚠️ Verbondskas: het opheffen niet in het kanaal gemeld:', err.data?.error || err.message));
     }
   } catch (err) {
@@ -12137,10 +12142,14 @@ function muntWisselIn(nummer) {
     for (const id of leden) muntMeld(id, 'munt-beloning', { beloning: u.sleutel, prijs: u.prijs });
     console.log(`🔗 Verbondskas ${nummer}: ${beloning.naam} ingewisseld voor ${munt.kroketpuntenTekst(u.prijs)}.`);
     const regel = `🔗 Het verbond van ${namen} spaarde samen ${munt.kroketpuntenTekst(u.prijs)} voor ${KAS_LIDWOORD[u.sleutel]} ${beloning.naam}.`;
+    // Eerst de regel, dan het kanonschot, elk met een eigen .catch: mislukt de regel, dan meldt het kanon zich toch.
+    // Anders blijft een genadeslag (raid al op actief=false, 0 HP) onbeslecht: geen beloning, geen buit terug.
     return (async () => {
-      await postToChannel(app.client, process.env.SLACK_CHANNEL_ID, regel);
-      if (schot) await schot.meld();
-    })().catch((err) => console.error('⚠️ Verbondskas: de inwisseling niet in het kanaal gemeld:', err.data?.error || err.message));
+      await postToChannel(app.client, process.env.SLACK_CHANNEL_ID, regel)
+        .catch((err) => console.error('⚠️ Verbondskas: de inwisseling niet in het kanaal gemeld:', err.data?.error || err.message));
+      if (schot) await schot.meld()
+        .catch((err) => console.error('⚠️ Verbondskas: het schot van het Verbondskanon niet afgehandeld:', err.data?.error || err.message));
+    })();
   } catch (err) {
     console.error('⚠️ Verbondskas: inwisselen mislukt:', err?.message || err);
     return null;
