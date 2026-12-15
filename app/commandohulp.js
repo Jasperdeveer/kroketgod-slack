@@ -206,7 +206,19 @@
     const voor = t.slice(0, c);
     if (!voor.startsWith('/')) return { items: [] };
     const tot = c + (/^\S*/.exec(t.slice(c))[0].length);
-    const metBereik = (items) => ({ items: items.map((i) => (i.soort === 'keuze' ? { ...i, tot } : i)) });
+    // Staat de cursor midden in een naam van meer woorden ("De Gr|ote Bal"), dan vervangt dat lid ook de rest van
+    // die naam; anders blijft "Bal" achter en staat er "De Grote Bal Bal".
+    const totVan = (i) => {
+      if (i.rol !== 'lid') return tot;
+      const naam = i.invoeg.trimEnd();
+      const getypt = t.slice(i.van, c);
+      if (!normaal(naam).startsWith(normaal(getypt))) return tot;
+      const rest = naam.slice(getypt.length);
+      const e = c + rest.length;
+      if (rest && normaal(t.slice(c, e)) === normaal(rest) && (e >= t.length || /[\s,]/.test(t[e]))) return Math.max(tot, e);
+      return tot;
+    };
+    const metBereik = (items) => ({ items: items.map((i) => (i.soort === 'keuze' ? { ...i, tot: totVan(i) } : i)) });
 
     const begin = /^\/(\S*)$/.exec(voor);
     if (begin) {
@@ -264,19 +276,46 @@
     return [gebruik, ...oud.filter((x) => x !== gebruik)].slice(0, max);
   }
 
-  // iOS opent het toetsenbord soms met de hoofdlettertoets aan ("/kroketgod Ranglijst"), en de bot kent
-  // alleen kleine commandowoorden. Alleen het eerste woord, en alleen als het een bekend commando is:
-  // een vrije vraag ("Wat vind jij…") en alles daarna blijven zoals ze getypt zijn.
-  function kleinCommando(tekst, regels) {
+  // iOS opent het toetsenbord soms met de hoofdlettertoets aan ("/kroketgod Ranglijst"), en de bot kent alleen kleine
+  // commandowoorden. Alleen het eerste woord, en alleen met bewijs dat het een commando is: het kale woord van een
+  // sjabloon dat niets meer eist, of daarna het vaste woord of de keuze die het sjabloon eist, of een lid. Een vrije
+  // vraag die toevallig met een commandowoord begint ("Frituur jij ook zelf?") blijft een vrije vraag: anders maakt de
+  // app een openbaar beeld of verbruikt hij een dagbeurt die niemand vroeg.
+  function kleinCommando(tekst, regels, leden) {
     const t = typeof tekst === 'string' ? tekst : '';
     const m = /^(\s*\/kroketgod\s+)(\S+)/i.exec(t);
     if (!m) return t;
     const woord = m[2].toLowerCase();
     if (woord === m[2]) return t;
-    const bekend = (Array.isArray(regels) ? regels : [])
-      .some((r) => r && typeof r.gebruik === 'string' && r.gebruik.split(/\s+/)[0].toLowerCase() === woord);
-    return bekend ? m[1] + woord + t.slice(m[0].length) : t;
+    const rest = t.slice(m[0].length).trim();
+    const namen = (Array.isArray(leden) ? leden : []).map((l) => normaal(l && l.naam).trim()).filter(Boolean);
+    const isLid = (r) => {
+      const z = normaal(r.replace(/^@/, ''));
+      return namen.some((n) => z === n || (z.startsWith(n) && /[\s,]/.test(z[n.length])));
+    };
+    const bewezen = (Array.isArray(regels) ? regels : []).some((r) => {
+      if (!r || typeof r.gebruik !== 'string') return false;
+      const delen = parseSjabloon(r.gebruik);
+      if (!delen.length || delen[0].soort !== 'lit' || normaal(delen[0].tekst) !== normaal(woord)) return false;
+      const volgend = delen[1];
+      if (!rest) return !volgend || !!volgend.optioneel;
+      if (!volgend) return false;
+      if (volgend.soort === 'lit' || volgend.soort === 'keuze') {
+        const opties = volgend.soort === 'lit' ? [volgend.tekst] : volgend.opties;
+        return opties.some((o) => normaal(o) === normaal(rest.split(/\s+/)[0]));
+      }
+      if (volgend.soort === 'lid' || volgend.soort === 'leden') return isLid(rest);
+      return false; // vrije tekst direct na het woord: geen bewijs
+    });
+    return bewezen ? m[1] + woord + t.slice(m[0].length) : t;
   }
 
-  return { MET_NOEMING, RECENT_SLEUTEL, parseSjabloon, normaal, afstand, analyseer, kies, sjabloonVan, onthoud, kleinCommando };
+  // Anonieme commando's (fluister anoniem, klacht) komen nooit in "Laatst gebruikt": wie over uw schouder meekijkt,
+  // zou anders zien dat u net iets anoniem deed. Het sjabloon moet bestaan; de uitleg zegt of het anoniem is.
+  function onthoudbaar(gebruik, regels) {
+    const r = (Array.isArray(regels) ? regels : []).find((x) => x && x.gebruik === gebruik);
+    return !!r && !normaal(`${r.gebruik} ${r.uitleg || ''}`).includes('anoniem');
+  }
+
+  return { MET_NOEMING, RECENT_SLEUTEL, parseSjabloon, normaal, afstand, analyseer, kies, sjabloonVan, onthoud, kleinCommando, onthoudbaar };
 }));

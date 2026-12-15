@@ -76,7 +76,8 @@
     const bestandVeld = $('.invoer-bestand');
     const lijst = $('.noemlijst');
     const status = $('.invoer-status');
-    const commandoKnop = $('.invoer-commandoknop');
+    // Een oude index.html uit de cache (zonder de knop) naast deze nieuwe code: een losse knop, zodat de rest werkt.
+    const commandoKnop = $('.invoer-commandoknop') || document.createElement('button');
     if (draad) ta.placeholder = 'Antwoord in deze draad';
     lijstTeller += 1;
     lijst.id = `invoerlijst-${lijstTeller}`;
@@ -213,8 +214,9 @@
       } catch { return []; }
     }
     function bewaarRecent(ruw) {
-      const gebruik = H && H.sjabloonVan(ruw, hulpRegels());
-      if (!gebruik) return;
+      const regels = hulpRegels();
+      const gebruik = H && H.sjabloonVan(ruw, regels);
+      if (!gebruik || !H.onthoudbaar(gebruik, regels)) return;
       try { localStorage.setItem(H.RECENT_SLEUTEL, JSON.stringify(H.onthoud(leesRecent(), gebruik))); } catch { /* vol of privé: dan niet */ }
     }
 
@@ -380,6 +382,7 @@
       const namen = Object.fromEntries(leden().map((l) => [l.id, l.naam]));
       const { tekst, mentions } = O.vanSlack(m.text, namen);
       zetFoto(null);
+      sluitLijst(); // een open commandolijst hoort bij de oude tekst
       bewerkTs = m.ts;
       gekozen = mentions;
       ta.value = tekst;
@@ -403,7 +406,7 @@
       if (!ruw.trim() && !foto) return;
       if (alleenCommando && !magPraten() && !COMMANDO.test(ruw.trim())) ruw = `/kroketgod ${ruw.trim()}`;
       const commando = !foto && !bewerkTs && COMMANDO.test(ruw.trim());
-      if (commando && H) ruw = H.kleinCommando(ruw, hulpRegels());
+      if (commando && H) ruw = H.kleinCommando(ruw, hulpRegels(), leden());
       const tekst = O.naarSlack(ruw, gekozen);
       if (!commando && [...tekst].length > MAX_TEKENS) { T().toast(T().fout('te_lang')); return; }
 
