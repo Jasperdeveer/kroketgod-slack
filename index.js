@@ -1723,10 +1723,20 @@ function consumeerOverslaan(key) {
   return true;
 }
 
-function pasScoreAan(userId, delta) {
+const muntboeking = require('./lib/muntboeking.js'); // hier al: pasScoreAan gebruikt hem (zie KROKETPUNT)
+
+// Kroketpunt 2: wat echt veranderde (na de bodem van 0) wordt een boeking voor de blockchain (muntBoek).
+// `tegenpartij` weggelaten: de Kroket God. Een userId: een boeking met dat lid. null: geen boeking, want de
+// andere helft van een paar boekt hem (de verliezer geeft de winnaar als tegenpartij, de winnaar null).
+function pasScoreAan(userId, delta, tegenpartij = muntboeking.GOD) {
   const scores = loadScores();
-  scores[userId] = Math.max(0, (scores[userId] || 0) + delta);
+  const oud = scores[userId] || 0;
+  scores[userId] = Math.max(0, oud + delta);
   saveScores(scores);
+  if (tegenpartij !== null) {
+    const soort = tegenpartij === muntboeking.GOD ? 'spel' : 'lid';
+    muntBoek(muntboeking.uitDelta(userId, Math.round(scores[userId] - oud), tegenpartij, soort));
+  }
   return scores[userId];
 }
 
@@ -1744,6 +1754,7 @@ function verplaatsPunten(vanId, naarId, gewenst) {
   scores[vanId] = Math.max(0, (scores[vanId] || 0) - echt);
   scores[naarId] = Math.max(0, (scores[naarId] || 0) + echt);
   saveScores(scores);
+  muntBoek(muntboeking.uitDelta(vanId, -Math.round(echt), naarId, 'lid')); // één boeking lid→lid
   return echt;
 }
 
@@ -1778,6 +1789,7 @@ function zorgVoorZakgeld(week = getMondayOfWeek()) {
   for (const id of krijgen) scores[id] = Math.max(0, scores[id] || 0) + ZAKGELD;
   writeJSON('zakgeld.json', naUitkering(state, week, ids));
   saveScores(scores);
+  for (const id of krijgen) muntBoek(muntboeking.uitDelta(id, ZAKGELD)); // van de Kroket God
   console.log(`💰 Zakgeld (${ZAKGELD}) uitgedeeld voor de week van ${week} aan ${krijgen.length} lid/leden` +
     `${krijgen.length < ids.length ? `, ${ids.length - krijgen.length} met vakantie overgeslagen` : ''}.`);
   return krijgen;
@@ -1915,7 +1927,7 @@ async function pasScoreAanMetCheck(client, userId, delta, opties = {}) {
   }
   const scores = loadScores();
   const oude = scores[userId] || 0;
-  const nieuwe = pasScoreAan(userId, delta);
+  const nieuwe = pasScoreAan(userId, delta, opties.tegenpartij); // weggelaten: de Kroket God (zie pasScoreAan)
   if (delta > 0) {
     await controleerAchievements(client, userId, oude, nieuwe, opties);
     // pasRoemAan krijgt bewust GEEN naspel-bundel: een rang-verheffing is zeldzaam en permanent en
@@ -11774,6 +11786,28 @@ const muntketen = require('./lib/muntketen.js');
 const MUNT_BESTAND = 'munt.json';
 const muntStaat = () => ({ ...munt.LEGE_STAAT, ...readJSON(MUNT_BESTAND, munt.LEGE_STAAT) });
 const muntBewaar = (s) => writeJSON(MUNT_BESTAND, s);
+
+// Kroketpunt 2: elke spelbetaling een boeking (pasScoreAan, verplaatsPunten, zakgeld). De rij `boekingen` in munt.json
+// gaat later als één overboeking per boeking naar de keten (lib/muntmotor.js). Alleen met de munt aan en versie 2 van
+// het contract. Gelijkzetten zet de saldi altijd recht, dus een gemiste boeking kost alleen het spoor op de keten, nooit
+// punten: daarom mag een fout hier het spel nooit stoppen. De weekreset boekt niets (gelijkzetten verbrandt).
+function muntBoek(boeking) {
+  if (!boeking || !instelling('muntAan')) return;
+  try {
+    const staat = muntStaat();
+    if (staat.versie !== 2) return;
+    const rij = staat.boekingen || [];
+    if (rij.length >= muntboeking.MAX_RIJ) console.warn(`⚠️ Kroketpunt: de rij boekingen is vol (${muntboeking.MAX_RIJ}); de oudste valt weg, gelijkzetten vangt de saldi op.`);
+    muntBewaar({ ...staat, boekingen: muntboeking.voegToe(rij, boeking) });
+    muntVuil();
+  } catch (err) {
+    console.error('⚠️ Kroketpunt: boeking niet bewaard:', err.message);
+  }
+}
+
+// Er staat iets nieuws voor de keten. Hier komt de ronde van de munt-motor in te staan (30 s na de eerste vuile
+// wijziging); zolang die bedrading er niet is, doet hij niets.
+function muntVuil() {}
 registreerFeature({
   naam: 'kroketpunt',
   state: [MUNT_BESTAND],
@@ -13790,7 +13824,7 @@ async function voerDuel(client, userId, doelId, channelId, wapenId = null) {
   if (doelId === verliesId) pushMelding(doelId, 'aanval', talisman ? 'duel_talisman' : 'duel_verloren', { uitdager: uitdager.bijnaam, inzet }, 'kanaal');
   else pushMelding(doelId, 'aanval', 'duel_gewonnen', { uitdager: uitdager.bijnaam, inzet }, 'kanaal');
   if (talisman) verwijderPowerup(verliesId, 'duel_talisman');
-  else pasScoreAan(verliesId, -inzet);
+  else pasScoreAan(verliesId, -inzet, winId); // Kroketpunt: het verlies is één boeking naar de winnaar
   // Een duel dat u NIET zelf begon en verloor is eenzijdig onrecht: dat kerft. Begon u het
   // zelf, dan zocht u het op en kerft het niet — dat is de hele definitie van eenzijdig.
   // Of er een claim openging, zodat het vonnis de verliezer kan pingen. Zonder dat liep de
@@ -13821,7 +13855,9 @@ async function voerDuel(client, userId, doelId, channelId, wapenId = null) {
   // onder het vonnis. Beide duellisten staan er meteen in, ook de verliezer — die wil wéten dat er
   // iets met hem gebeurd is.
   const naspel = maakNaspel([userId, doelId], userId);
-  await pasScoreAanMetCheck(client, winId, inzet, { channelId, naspel });
+  // Kroketpunt: de verliezer boekte hierboven al naar de winnaar (null: niet nog eens). Ving een talisman het verlies
+  // op, dan komt de winst van de Kroket God (undefined).
+  await pasScoreAanMetCheck(client, winId, inzet, { channelId, naspel, tegenpartij: talisman ? undefined : null });
   // Premiejacht: stond er deze week een premie op het hoofd van de verliezer? De winnaar int hem.
   let premieBlok = '';
   const premie = readJSON('premie.json', {});
@@ -14005,8 +14041,8 @@ async function voerRoof(client, userId, doelId, channelId) {
     const kluis = roofbareStand(doelId);
     const zakgeldVeilig = tegenRoofBeschermd(doelId);
     const buit = Math.min(kluis, 6, Math.max(2, Math.ceil(kluis * 0.5)));
-    pasScoreAan(doelId, -buit);
-    pasScoreAan(userId, buit);
+    pasScoreAan(doelId, -buit, userId); // Kroketpunt: één boeking van het slachtoffer naar de dief
+    pasScoreAan(userId, buit, null);
     logGebeurtenis('roof', userId, `${dader.bijnaam} beroofde ${doelLid.bijnaam} van ${buit} kroketpunten`);
     boekVerlies(doelId, buit, userId, 'roof_gelukt');
     geefWeerwoord(doelId, userId, 'een geslaagde roof op uw kluis');
@@ -14028,8 +14064,8 @@ async function voerRoof(client, userId, doelId, channelId) {
     return { ok: true, tekst: `🥷 _De roof is geslaagd: ${buit} kroketpunten buitgemaakt._` };
   }
   const boete = ROOF_BOETE;
-  pasScoreAan(userId, -boete);
-  pasScoreAan(doelId, boete);
+  pasScoreAan(userId, -boete, doelId); // Kroketpunt: één boeking van de dief naar het doelwit
+  pasScoreAan(doelId, boete, null);
   logGebeurtenis('roof', userId, `${dader.bijnaam} faalde een kroketroof op ${doelLid.bijnaam}${beschermd ? ' (afgeketst op de Zegen van de Paneerlaag)' : ''} — ${boete} punten smartengeld`);
   const reden = beschermd
     ? `maar het doelwit droeg de Zegen van de Paneerlaag: de heilige korst kaatste de rooftocht onverbiddelijk af`
@@ -17622,8 +17658,8 @@ async function voerGunst(client, vanId, naarId, channelId) {
   // verdienste van de ontvanger, dus het levert hem geen roem, geen relikwie en geen zegen op.
   // De gulheid van de GEVER wordt wél beloond, maar pas zondagnacht en op netto — zie
   // keerGulheidUit. Zo levert heen-en-weer schuiven per constructie niets op.
-  pasScoreAan(vanId, -1);
-  pasScoreAan(naarId, 1);
+  pasScoreAan(vanId, -1, naarId); // Kroketpunt: één boeking van gever naar ontvanger
+  pasScoreAan(naarId, 1, null);
   legRelatieVast(vanId, naarId, 'eer');   // een gunst is een warme draad in het weefsel én het paarboek
 
   const vanNaam = members[vanId].bijnaam;

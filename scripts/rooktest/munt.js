@@ -6,6 +6,9 @@
 //   laatsteSync onveranderd, laatsteRun met de reden, en het dashboard toont dat.
 // - De munt uit (instelling) of zonder contract: het commando zegt dat hij nog geslagen moet worden, zonder fout.
 // - help, kroketprompts, de cron (05:10) en de back-up kennen de munt; de zaadzin staat nergens in uitvoer of logs.
+// - Elke spelbetaling wordt een boeking in munt.json (Kroketpunt 2): zakgeld van de Kroket God, een casinoverlies naar
+//   hem, en een paar (roof, duel, gunst, troon) als één boeking lid→lid met het echte bedrag. Per lid klopt de som van
+//   de boekingen met het verschil in scores.json. Een volle rij laat de oudste vallen. KROK uit of geen versie 2: niets.
 // De zaadzin is de openbaar bekende testzin; hij beheert niets van waarde.
 // Draaien: `node scripts/rooktest/munt.js` (vanuit de repo-root).
 'use strict';
@@ -18,8 +21,12 @@ function voorStart({ schrijf }) {
   schrijf('instellingen.json', { weekendRust: false, stilModus: false, muntAan: true });
   const { getAddress } = require('ethers');
   const { adresDeriveerder } = require('../../lib/muntketen.js');
-  schrijf('munt.json', { contract: getAddress(CONTRACT.toLowerCase()), eigenaar: adresDeriveerder(TESTZIN).botAdres, volgendNummer: 0, leden: {}, laatsteSync: null, laatsteRun: null });
+  // Versie 2 van het contract: pas dan bewaart het spel boekingen (stap 9).
+  schrijf('munt.json', { contract: getAddress(CONTRACT.toLowerCase()), eigenaar: adresDeriveerder(TESTZIN).botAdres, volgendNummer: 0, leden: {}, laatsteSync: null, laatsteRun: null, versie: 2 });
 }
+// Een vaste klok: donderdag 11:00, na de inhaalslagen van 09:00. De opstart haalt dan de weekreset in en deelt het
+// zakgeld van de week uit (de seed staat op 16 november), en het zakgeld is niet meer tegen roof beschermd.
+const KLOK = '2026-12-17T11:00:00+01:00';
 
 require('./harnas.js')(async (h) => {
   const repo = path.join(__dirname, '..', '..');
@@ -37,6 +44,7 @@ require('./harnas.js')(async (h) => {
     console[k] = (...a) => { const r = a.map((x) => (x && x.stack) || String(x)).join(' '); if (!/^[✔✖]/.test(r)) log += `${r}\n`; orig(...a); };
   }
 
+  const opstartRij = muntJson().boekingen || []; // wat de opstart boekte (weekreset en zakgeld), voor stap 9
   const scores = { UA: 5, UB: 1, UC: 0, UD: 3, UE: 2, UF: 4 };
   h.schrijf('scores.json', scores);
 
@@ -127,8 +135,108 @@ require('./harnas.js')(async (h) => {
   h.ok(h.index.geplandeCronMeta.some((c) => c.label === 'Kroketpunt (KROK) op de blockchain'), 'cron 05:10 is gepland');
   h.ok(backupBestanden().includes('munt.json'), 'munt.json zit in de back-up');
 
-  // ── 9. Nergens de zaadzin ──
+  // ── 9. Elke spelbetaling een boeking (Kroketpunt 2) ──
+  const { GOD, MAX_RIJ } = require(path.join(repo, 'lib', 'muntboeking.js'));
+  const { ZAKGELD } = require(path.join(repo, 'lib', 'zakgeld.js'));
+  const rij = () => muntJson().boekingen || [];
+  // De opstart haalde de weekreset in (boekt niets: gelijkzetten verbrandt) en deelde daarna het zakgeld uit: per lid
+  // één boeking van de Kroket God.
+  const leden = Object.keys(h.lees('members.json'));
+  h.ok(leden.every((id) => rij().some((b) => b.van === GOD && b.naar === id && b.bedrag === ZAKGELD && b.soort === 'spel')),
+    `zakgeld: per lid een boeking van ${ZAKGELD} van de Kroket God (${JSON.stringify(rij().slice(0, 8))})`);
+  h.ok(!opstartRij.some((b) => b.naar === GOD), `de weekreset bij de opstart boekte niets naar de Kroket God (${JSON.stringify(opstartRij.filter((b) => b.naar === GOD))})`);
+
+  // Elke verandering van een stand staat precies één keer in de rij: per lid is wat binnenkwam min wat uitging gelijk
+  // aan het verschil in scores.json. Bij een paar boekt de verliezer naar de winnaar en de winst zelf niet nog eens.
+  const meet = async (wat, fn) => {
+    const voorScores = h.lees('scores.json');
+    const voorLengte = rij().length;
+    const uit = await fn();
+    const nieuw = rij().slice(voorLengte);
+    const na = h.lees('scores.json');
+    const netto = {};
+    for (const b of nieuw) { netto[b.naar] = (netto[b.naar] || 0) + b.bedrag; netto[b.van] = (netto[b.van] || 0) - b.bedrag; }
+    const scheef = [...new Set([...Object.keys(na), ...Object.keys(voorScores)])].filter((id) => (na[id] || 0) - (voorScores[id] || 0) !== (netto[id] || 0));
+    h.ok(scheef.length === 0, `${wat}: elke verandering van een stand precies één keer geboekt (${JSON.stringify({ nieuw, scheef })})`);
+    return { uit, nieuw, voorScores, na };
+  };
+  const random = Math.random;
+  // Een vaste kans, met een verwaarloosbaar verschil per trek: Bottleneck maakt er job-id's van, en twee gelijke id's
+  // lieten berichten van de opstart (die nog doorloopt) mislukken.
+  const metKans = async (kans, fn) => {
+    let n = 0;
+    Math.random = () => kans + (n++ % 1000) * 1e-12;
+    try { return await fn(); } finally { Math.random = random; }
+  };
+  const lidBoekingen = (daad) => daad.nieuw.filter((b) => b.soort === 'lid');
+  const gelijk = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+  h.schrijf('scores.json', { UA: 20, UB: 30, UC: 10, UD: 10, UE: 10, UF: 10 });
+  h.schrijf('cooldowns.json', {});
+  h.schrijf('daglimieten.json', {});
+
+  // Roof (slaagt bij kans 0,01): één boeking van het slachtoffer naar de dief, met de echte buit.
+  let daad = await meet('roof', () => metKans(0.01, () => h.commando('UA', 'roof Bravo')));
+  const buit = daad.voorScores.UB - daad.na.UB;
+  h.ok(/roof is geslaagd/.test(daad.uit) && buit > 0, `de roof slaagde (${daad.uit.trim()})`);
+  h.ok(gelijk(lidBoekingen(daad), [{ van: 'UB', naar: 'UA', bedrag: buit, soort: 'lid' }]), `roof: één boeking lid→lid van ${buit} (${JSON.stringify(daad.nieuw)})`);
+
+  // Casinoverlies: dobbelen op "boven 7" met twee enen (kans 0); de inzet gaat naar de Kroket God.
+  const dobbel = (hash) => ({ view: { id: 'V1', hash, private_metadata: JSON.stringify({ spel: 'dobbelen', inzet: 1 }) } });
+  daad = await meet('casino', () => metKans(0, () => h.klik('casino_zet_boven', 'UC', {}, dobbel('m1'))));
+  h.ok(daad.na.UC === daad.voorScores.UC - 1 && daad.nieuw.some((b) => gelijk(b, { van: 'UC', naar: GOD, bedrag: 1, soort: 'spel' })),
+    `casinoverlies: een boeking van 1 naar de Kroket God (${JSON.stringify(daad.nieuw)})`);
+
+  // Duel (de uitdager verliest bij kans 0,99): de inzet in één boeking van Alfa naar Delta.
+  daad = await meet('duel', () => metKans(0.99, () => h.index.voerDuel(h.client, 'UA', 'UD', 'CKANAAL')));
+  h.ok(daad.uit?.ok && lidBoekingen(daad).length === 1 && lidBoekingen(daad)[0].van === 'UA' && lidBoekingen(daad)[0].naar === 'UD' && lidBoekingen(daad)[0].bedrag > 0,
+    `duel: één boeking lid→lid van de verliezer naar de winnaar (${JSON.stringify(daad.nieuw)})`);
+
+  // Gunst: één punt van Echo naar Foxtrot.
+  daad = await meet('gunst', () => h.commando('UE', 'gun Foxtrot'));
+  h.ok(gelijk(lidBoekingen(daad), [{ van: 'UE', naar: 'UF', bedrag: 1, soort: 'lid' }]), `gunst: één boeking lid→lid van 1 (${JSON.stringify(daad.nieuw)})`);
+
+  // Troon: Bravo is koning met 1 punt en verliest (kans 0,01); verplaatsPunten boekt alleen die ene punt.
+  h.schrijf('troon.json', { koningId: 'UB', sinds: new Date().toISOString() });
+  h.schrijf('scores.json', { ...h.lees('scores.json'), UA: 20, UB: 1 });
+  daad = await meet('troon', () => metKans(0.01, () => h.commando('UA', 'troon uitdagen')));
+  h.ok(h.lees('troon.json').koningId === 'UA' && gelijk(lidBoekingen(daad), [{ van: 'UB', naar: 'UA', bedrag: 1, soort: 'lid' }]),
+    `troon: één boeking lid→lid van wat er echt verplaatst werd (${JSON.stringify(daad.nieuw)})`);
+
+  // pasScoreAan zelf: het echte verschil na de bodem van 0; een tegenpartij geeft een boeking met dat lid, null geen.
+  h.schrijf('scores.json', { ...h.lees('scores.json'), UF: 3 });
+  let lengte = rij().length;
+  h.index.pasScoreAan('UF', -10);
+  h.index.pasScoreAan('UF', -1);
+  h.index.pasScoreAan('UF', 2, 'UA');
+  h.index.pasScoreAan('UF', 2, null);
+  h.ok(gelijk(rij().slice(lengte), [{ van: 'UF', naar: GOD, bedrag: 3, soort: 'spel' }, { van: 'UA', naar: 'UF', bedrag: 2, soort: 'lid' }]) && h.lees('scores.json').UF === 4,
+    `pasScoreAan: 3 (niet 10), niets op 0, met een lid, niets bij null (${JSON.stringify(rij().slice(lengte))})`);
+
+  // Een volle rij: de oudste valt eraf, met één logregel zonder namen.
+  h.schrijf('munt.json', { ...muntJson(), boekingen: Array.from({ length: MAX_RIJ }, (_, i) => ({ van: GOD, naar: 'UA', bedrag: 1, soort: 'spel', i })) });
+  const logVoor = log.length;
+  h.index.pasScoreAan('UE', 2);
+  const vol = rij();
+  h.ok(vol.length === MAX_RIJ && vol[0].i === 1 && gelijk(vol.at(-1), { van: GOD, naar: 'UE', bedrag: 2, soort: 'spel' }), `volle rij: ${MAX_RIJ} boekingen, de oudste eraf`);
+  const volLog = log.slice(logVoor);
+  h.ok(/vol/.test(volLog) && !/UE|Echo/.test(volLog), `volle rij: een logregel zonder namen (${volLog.trim()})`);
+  h.schrijf('munt.json', { ...muntJson(), boekingen: [] });
+
+  // Met KROK uit, of zonder versie 2 van het contract, bewaart het spel geen boekingen.
+  h.index.saveInstellingen({ muntAan: false });
+  lengte = rij().length;
+  const ucVoor = h.lees('scores.json').UC;
+  await metKans(0, () => h.klik('casino_zet_boven', 'UC', {}, dobbel('m2')));
+  h.index.pasScoreAan('UD', 1);
+  h.ok(h.lees('scores.json').UC === ucVoor - 1 && rij().length === lengte, `KROK uit: het spel loopt, maar geen boekingen (${JSON.stringify(rij())})`);
+  h.index.saveInstellingen({ muntAan: true });
+  h.schrijf('munt.json', { ...muntJson(), versie: 1 });
+  h.index.pasScoreAan('UD', 1);
+  h.ok(rij().length === lengte, 'zonder versie 2 van het contract: geen boekingen');
+  h.schrijf('munt.json', { ...muntJson(), versie: 2 });
+
+  // ── 10. Nergens de zaadzin ──
   const alles = log + JSON.stringify(h.antwoorden) + JSON.stringify(h.ephemeral) + JSON.stringify(h.posts) + JSON.stringify(stats)
     + JSON.stringify(muntJson()) + JSON.stringify(h.index.appStand('UA'));
   h.ok(!alles.includes(TESTZIN), 'de zaadzin staat nergens in uitvoer, logs, stand, dashboard of munt.json');
-}, { voorStart, env: { MUNT_ZAADZIN: TESTZIN, MUNT_RPC: 'http://127.0.0.1:9' } });
+}, { voorStart, klok: KLOK, env: { MUNT_ZAADZIN: TESTZIN, MUNT_RPC: 'http://127.0.0.1:9' } });
