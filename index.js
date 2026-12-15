@@ -177,6 +177,7 @@ const { loadInstellingen, instelling, saveInstellingen, dashboardPatchFout } = r
 const { maakRegister } = require('./lib/appregister.js');
 const { startAppServer, USER_SCOPE: APP_USER_SCOPE, leesBody: leesBegrensd, maakEmojiKaart } = require('./lib/appserver.js');
 const { bouwStand } = require('./lib/appstand.js');
+const { bouwCommandoRegels } = require('./lib/commandoregels.js');
 const { bouwOpenstaand, volgendMomentInWeek, plusDagen, MOMENT: OPEN_MOMENT } = require('./lib/appopenstaand.js');
 const { vangtOp } = require('./lib/appclient.js');
 const { uitnodigingBlokken: tempelUitnodigingBlokken } = require('./lib/tempeluitnodiging.js');
@@ -21054,6 +21055,12 @@ function appStand(userId) {
       dagZegen: speelt && (() => { const z = regie.effectActief(regieStaat(), 'zegendag', Date.now()); return !!z && !(z.data?.gezegend || []).includes(userId); })(),
     },
     commandos: [...perWoord.values()],
+    // Alle sjablonen voor de commandohulp in Het Kanaal (lib/commandoregels.js): dezelfde bronnen en filters, niet per woord.
+    commandoregels: bouwCommandoRegels({
+      register: geheimeCommandos(userId),
+      help: alleCommandos().map((c) => ({ cmd: c.gebruik, uitleg: c.verwacht })),
+      fortuinCode: FORTUIN_CODE,
+    }),
   });
 }
 

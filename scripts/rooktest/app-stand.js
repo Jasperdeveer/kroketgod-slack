@@ -136,6 +136,16 @@ harnas(async (h) => {
   const baas = appStand(OPPERKROKET_ID);
   h.ok(baas.rollen.beheerder === true && beheer.every((b) => baas.commandos.some((c) => c.gebruik === b || c.woord === b.split(' ')[0])),
     'de beheerder ziet de beheerregels');
+  // ── Commandoregels (de commandohulp in Het Kanaal): alle sjablonen, ook de varianten per eerste woord ──
+  const regels = Array.isArray(s.commandoregels) ? s.commandoregels.map((c) => c.gebruik) : [];
+  h.ok(['troon uitdagen', 'alliantie verbreek', 'fluister anoniem [naam] [tekst]', 'duel [naam]', 'eer [namen] voor [reden]'].every((g) => regels.includes(g)),
+    `commandoregels heeft ook de varianten per eerste woord (${regels.length} regels)`);
+  h.ok(regels.length > 0 && regels.every((g) => !g.startsWith('/kroketgod') && !g.startsWith('[')), 'commandoregels zonder /kroketgod en zonder vrije tekst vooraan');
+  h.ok(new Set(regels).size === regels.length, 'commandoregels zonder dubbelen');
+  h.ok(s.commandoregels.every((c) => Object.keys(c).join() === 'gebruik,uitleg'), 'elke commandoregel heeft alleen gebruik en uitleg');
+  h.ok(!regels.some((g) => beheer.includes(g)), 'UA ziet geen beheerregel in commandoregels');
+  h.ok(beheer.every((b) => (baas.commandoregels || []).some((c) => c.gebruik === b)), 'de beheerder ziet alle beheerregels in commandoregels');
+  h.ok(s.commandos.every((c) => regels.some((g) => g.split(' ')[0] === c.woord)), 'elk commandowoord van de stand heeft een regel in commandoregels');
 
   // ── Rollen, op de manier van de handlers ──
   h.ok(Object.values(s.rollen).every((v) => v === false), `UA heeft geen rol (${JSON.stringify(s.rollen)})`);
@@ -147,6 +157,7 @@ harnas(async (h) => {
   const ue = appStand('UE');
   h.ok(ue.rollen.opperkroket === true && ue.rollen.beheerder === false && !ue.commandos.some((c) => beheer.includes(c.gebruik)),
     'UE heeft de rang Opperkroket (decreet), maar is geen beheerder en ziet geen beheerregel');
+  h.ok(Array.isArray(ue.commandoregels) && !ue.commandoregels.some((c) => beheer.includes(c.gebruik)), 'UE ziet ook in commandoregels geen beheerregel');
   // R27: op een zegendag mag ieder lid één keer zegenen (mag.dagZegen), zoals de zegen-handler toetst.
   h.ok(appStand('UA').mag.dagZegen === false, 'zonder zegendag is mag.dagZegen onwaar');
   const zegendag = (gezegend) => h.schrijf('regie.json', { schatkist: 0, zaak: null, log: [], verrassing: null,
@@ -268,6 +279,10 @@ harnas(async (h) => {
   // ── De fortuincode ──
   h.ok(geheimeCommandos('UA').some((i) => i.cmd === FORTUIN), `controle: ${FORTUIN} staat in het register`);
   h.ok(!na.includes(FORTUIN), 'de fortuincode staat niet in de stand');
+  for (const wie of ['UA', OPPERKROKET_ID]) {
+    const r = appStand(wie).commandoregels;
+    h.ok(Array.isArray(r) && r.length > 0 && !JSON.stringify(r).toLowerCase().includes(FORTUIN), `de fortuincode staat niet in de commandoregels (${wie === 'UA' ? 'lid' : 'beheerder'})`);
+  }
 
   // ── Geheime rollen in de app (eindreview I1): UA is nog steeds de Verborgen Hand én de verrader. Hun knoppen staan
   // alleen in "Ook vandaag" van Vandaag, nooit als kaart in Spelen (de tab die leden aan elkaar laten zien). ──
