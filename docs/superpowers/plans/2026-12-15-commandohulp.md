@@ -41,7 +41,7 @@
 
 ---
 
-### Taak 1: `commandoregels` op de server
+### Task 1: `commandoregels` op de server
 
 **Files:**
 - Create: `lib/commandoregels.js`, `lib/commandoregels.test.js`
@@ -93,7 +93,7 @@
   Eerst draaien met Stap 7 uitgezet (RED), dan aan (GREEN): `node scripts/rooktest/app-stand.js` → exit 0.
 - [ ] **Stap 9:** commit `Kroketgod: de stand geeft De Tempel alle commandosjablonen mee (commandoregels)`.
 
-### Taak 2: `app/commandohulp.js`, het pure rekenwerk
+### Task 2: `app/commandohulp.js`, het pure rekenwerk
 
 **Files:**
 - Create: `app/commandohulp.js` (UMD: Node `module.exports`, browser `window.CommandoHulp`), `lib/appcommandohulp.test.js`
@@ -211,7 +211,7 @@ is de lijst dicht. Wat open is, hangt van `voor` af:
 - [ ] **Stap 4:** dezelfde test → PASS, daarna `npm test` → exit 0.
 - [ ] **Stap 5:** commit `De Tempel: commandohulp rekent uit wat er na /kroketgod past (puur, getest)`.
 
-### Taak 3: de `/`-knop en de lijst in het invoerveld
+### Task 3: de `/`-knop en de lijst in het invoerveld
 
 **Files:**
 - Modify: `app/index.html`, `app/kanaal-invoer.js`, `app/app.css`, `app/sw.js`, `lib/appserver.js`, `app/app.js`
@@ -293,7 +293,7 @@ is de lijst dicht. Wat open is, hangt van `voor` af:
 - [ ] **Stap 6:** `node --test lib/appkanaalinvoer.test.js` → PASS, en `npm test` → exit 0.
 - [ ] **Stap 7:** commit `De Tempel: /-knop en voorspellende commandolijst in Het Kanaal (schil 18)`.
 
-### Taak 4: in de browser en in de simulator nagaan
+### Task 4: in de browser en in de simulator nagaan
 
 - [ ] **Stap 1:** `preview_start appmodus-proef` (stand app, seedleden). Inloggen als UA via de proefhelper, Het
   Kanaal openen, mobiel formaat.
