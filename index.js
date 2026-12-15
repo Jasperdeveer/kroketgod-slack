@@ -179,6 +179,7 @@ const { startAppServer, USER_SCOPE: APP_USER_SCOPE, leesBody: leesBegrensd, maak
 const { bouwStand } = require('./lib/appstand.js');
 const { bouwOpenstaand, volgendMomentInWeek, plusDagen, MOMENT: OPEN_MOMENT } = require('./lib/appopenstaand.js');
 const { vangtOp } = require('./lib/appclient.js');
+const { uitnodigingBlokken: tempelUitnodigingBlokken } = require('./lib/tempeluitnodiging.js');
 const { maakSchermen } = require('./lib/appschermen.js');
 const appPostvak = require('./lib/apppostvak.js');
 // Pushmeldingen voor De Tempel (lib/apppush.js): VAPID-sleutels, abonnementen en voorkeuren in apppush.json (0o600,
@@ -496,14 +497,16 @@ const app = maakApp({
           }
           const bordVelden = () => ['decreetVanDeDag', 'decreetIntensiteit', 'stemmingOverride'].map(k => instelling(k)).join('|');
           const bordVoor = bordVelden();
-          const homeVoor = instelling('homeVersie');
+          const homeVelden = () => ['homeVersie', 'tempelUitnodiging'].map(k => instelling(k)).join('|');
+          const homeVoor = homeVelden();
           const nieuw = saveInstellingen(patch);
           logAudit('instellingen', Object.keys(patch || {}).join(', '));
           // Decreet of stemming gewijzigd? Dan meteen het wereldbord bij (het dashboard stuurt altijd
           // alle velden mee, dus vergelijken en niet naar de sleutels in de patch kijken).
           if (bordVelden() !== bordVoor) updateWereldbord(app.client, true).catch(() => {});
-          // Andere Home-versie? Dan krijgt iedereen die meteen, niet pas bij het openen van de tab.
-          if (instelling('homeVersie') !== homeVoor) voerDashboardActie('appHomeVerversen', {}).catch(() => {});
+          // Andere Home-versie of de uitnodiging naar De Tempel aan/uit? Dan krijgt iedereen dat meteen, niet pas bij
+          // het openen van de tab.
+          if (homeVelden() !== homeVoor) voerDashboardActie('appHomeVerversen', {}).catch(() => {});
           res.writeHead(200, { 'Content-Type': 'application/json', 'Access-Control-Allow-Origin': '*' });
           res.end(JSON.stringify({ ok: true, instellingen: nieuw }));
         } catch (err) {
@@ -3139,6 +3142,8 @@ const VERBONDSVERZOEK_WEIGERING = {
 // Knoppen in oude berichten van weggehaalde functies (Vetwissel, Ambten, Beurs): stil bevestigen,
 // anders toont Slack een foutmelding.
 app.action(/^(wissel_|ambt_|beurs_koop_)/, async ({ ack }) => { await ack(); });
+// De knop "Open De Tempel" op de Home is een link: Slack opent hem zelf, de bot hoeft alleen te bevestigen.
+app.action('tempel_openen', async ({ ack }) => { await ack(); });
 
 app.action(/^verbond_(accepteer|weiger)$/, async ({ ack, body, client }) => {
   await ack();
@@ -21052,7 +21057,8 @@ function appStand(userId) {
   });
 }
 
-function bouwAppHomeBlocks(userId, melding = '', extraBlocks = []) {
+// opties.inApp: de Home is voor De Tempel zelf (de app-client), niet voor Slack.
+function bouwAppHomeBlocks(userId, melding = '', extraBlocks = [], opties = {}) {
   const members = loadMembers();
   const lid = members[userId];
   if (!lid) {
@@ -21089,6 +21095,12 @@ function bouwAppHomeBlocks(userId, melding = '', extraBlocks = []) {
   if (melding) topGroep('melding', [{ type: 'section', text: { type: 'mrkdwn', text: kapTekst(`> ${melding}`, 3000) } }]);
   // Blokken die een commando als antwoord gaf (bv. het tribunaalbord), direct onder de melding.
   if (extraBlocks.length) topGroep('extra', [...extraBlocks.slice(0, 20), { type: 'divider' }]);
+  // De uitnodiging naar De Tempel, voor wie de app nog niet gebruikt (de eigenaar als voorbeeld). Nooit in De Tempel
+  // zelf, en in stand app is elke Home die van de app.
+  topGroep('tempel', tempelUitnodigingBlokken({
+    aan: instelling('tempelUitnodiging') !== false, basisUrl: process.env.APP_BASIS_URL, isEigenaar: userId === OPPERKROKET_ID,
+    heeftApp: appSessies.heeftApp(userId), inApp: !!opties.inApp || ZONDER_SLACK,
+  }));
 
   // ── Wie u bent ──
   // Was een monospace-tabel van zes regels (rang, volgende rang, punten, roem, positie,
@@ -21282,11 +21294,11 @@ async function herstelKaartbeelden() {
 // De Home 2.0 van één lid. `opties.beelden`: { [action_id | 'weekvijand']: https-URL } voor de kaarten (K3).
 function bouwAppHome2Blocks(userId, melding = '', extraBlocks = [], opties = {}) {
   const beelden = opties.beelden || {};
-  const klassiek = bouwAppHomeBlocks(userId, melding, extraBlocks);
+  const klassiek = bouwAppHomeBlocks(userId, melding, extraBlocks, { inApp: opties.inApp });
   if (!loadMembers()[userId]) return klassiek; // geen lid: het korte bericht van de klassieke Home
   const nu = Date.now();
   const verbannen = isVerbannen(userId);
-  const bovenkant = klassiek.filter((b) => /^top_(kop|melding|extra|wie|voortgang|perkament|rottekroket)_/.test(b.block_id || ''));
+  const bovenkant = klassiek.filter((b) => /^top_(kop|melding|extra|tempel|wie|voortgang|perkament|rottekroket)_/.test(b.block_id || ''));
   const d = verbannen ? { opdrachten: [], info: [], acties: [], status: {}, deadlines: [] } : uwBeurtDelen(userId, nu);
 
   // Waarschuwingen: hoogstens 3 (verbannen eerst); de knoppen staan in de sectie UW BEURT eronder.
@@ -21389,6 +21401,7 @@ async function publiceerHome(client, userId, melding = '', extraBlocks = []) {
     }
     return;
   }
+  const inApp = vangtOp(client, userId); // de Home gaat naar De Tempel, niet naar Slack
   // Home 2.0 voor wie hem krijgt; weigert Slack hem (of faalt het bouwen), dan krijgt dit lid de klassieke Home.
   if (homeKrijgt2(userId)) {
     kaartbeeldenOpAchtergrond(); // ontbrekende beelden komen bij de volgende publicatie
@@ -21398,7 +21411,7 @@ async function publiceerHome(client, userId, melding = '', extraBlocks = []) {
       try {
         await viaLimiter(client, userId, () => client.views.publish({
           user_id: userId,
-          view: { type: 'home', blocks: bouwAppHome2Blocks(userId, melding, extraBlocks, { beelden: beeldenPogingen[i] }) },
+          view: { type: 'home', blocks: bouwAppHome2Blocks(userId, melding, extraBlocks, { beelden: beeldenPogingen[i], inApp }) },
         }));
         return;
       } catch (err) {
@@ -21415,7 +21428,7 @@ async function publiceerHome(client, userId, melding = '', extraBlocks = []) {
   try {
     await viaLimiter(client, userId, () => client.views.publish({
       user_id: userId,
-      view: { type: 'home', blocks: kapHomeBlocks(bouwAppHomeBlocks(userId, melding, extraBlocks)) },
+      view: { type: 'home', blocks: kapHomeBlocks(bouwAppHomeBlocks(userId, melding, extraBlocks, { inApp })) },
     }));
   } catch (err) {
     const fout = err.data?.error || err.message;
@@ -21427,7 +21440,7 @@ async function publiceerHome(client, userId, melding = '', extraBlocks = []) {
       try {
         await viaLimiter(client, userId, () => client.views.publish({
           user_id: userId,
-          view: { type: 'home', blocks: kapHomeBlocks(bouwAppHomeBlocks(userId, melding, extraBlocks)) },
+          view: { type: 'home', blocks: kapHomeBlocks(bouwAppHomeBlocks(userId, melding, extraBlocks, { inApp })) },
         }));
         return;
       } catch (err2) {
