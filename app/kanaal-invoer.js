@@ -312,11 +312,14 @@
       let nieuw = null;
       if (!kaal || /^\/\S*$/.test(kaal)) nieuw = '/kroketgod ';
       else if (!COMMANDO.test(kaal)) nieuw = `/kroketgod ${ta.value.trimStart()}`;
-      ta.focus();
+      // Eerst tekst en cursor, dan pas de focus: krijgt een leeg veld de focus, dan opent iOS het
+      // toetsenbord met de hoofdlettertoets aan en wordt "ranglijst" "Ranglijst".
       if (nieuw !== null) {
         ta.value = nieuw;
         ta.setSelectionRange(nieuw.length, nieuw.length);
       }
+      ta.focus();
+      if (nieuw !== null) ta.setSelectionRange(nieuw.length, nieuw.length);
       groei();
       werkKnoppenBij();
       werkLijstBij();
@@ -399,8 +402,9 @@
       let ruw = ta.value;
       if (!ruw.trim() && !foto) return;
       if (alleenCommando && !magPraten() && !COMMANDO.test(ruw.trim())) ruw = `/kroketgod ${ruw.trim()}`;
-      const tekst = O.naarSlack(ruw, gekozen);
       const commando = !foto && !bewerkTs && COMMANDO.test(ruw.trim());
+      if (commando && H) ruw = H.kleinCommando(ruw, hulpRegels());
+      const tekst = O.naarSlack(ruw, gekozen);
       if (!commando && [...tekst].length > MAX_TEKENS) { T().toast(T().fout('te_lang')); return; }
 
       bezig = true;

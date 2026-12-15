@@ -264,5 +264,19 @@
     return [gebruik, ...oud.filter((x) => x !== gebruik)].slice(0, max);
   }
 
-  return { MET_NOEMING, RECENT_SLEUTEL, parseSjabloon, normaal, afstand, analyseer, kies, sjabloonVan, onthoud };
+  // iOS opent het toetsenbord soms met de hoofdlettertoets aan ("/kroketgod Ranglijst"), en de bot kent
+  // alleen kleine commandowoorden. Alleen het eerste woord, en alleen als het een bekend commando is:
+  // een vrije vraag ("Wat vind jij…") en alles daarna blijven zoals ze getypt zijn.
+  function kleinCommando(tekst, regels) {
+    const t = typeof tekst === 'string' ? tekst : '';
+    const m = /^(\s*\/kroketgod\s+)(\S+)/i.exec(t);
+    if (!m) return t;
+    const woord = m[2].toLowerCase();
+    if (woord === m[2]) return t;
+    const bekend = (Array.isArray(regels) ? regels : [])
+      .some((r) => r && typeof r.gebruik === 'string' && r.gebruik.split(/\s+/)[0].toLowerCase() === woord);
+    return bekend ? m[1] + woord + t.slice(m[0].length) : t;
+  }
+
+  return { MET_NOEMING, RECENT_SLEUTEL, parseSjabloon, normaal, afstand, analyseer, kies, sjabloonVan, onthoud, kleinCommando };
 }));
