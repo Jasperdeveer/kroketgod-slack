@@ -12310,6 +12310,10 @@ function muntNaRonde(bron, u, nu) {
   if (deedIets || foutMelden || bron === 'dashboard' || bron === 'nacht') {
     (u.status === 'fout' ? console.error : console.log)(`${u.status === 'fout' ? '⚠️' : '🪙'} Kroketpunt (${bron}): ${tekst}`);
   }
+  // Een kas die tijdens een pauze van de verbonden haar doel haalde, wisselt in zodra de pauze voorbij is: hier, na de
+  // eerste ronde daarna. Eén keer, want daarna staat het saldo onder het doel. Pas na muntBewaar hierboven, zodat de
+  // boeking kas → Kroket God niet wordt overschreven. Synchroon en gooit nooit; de kanaalregel vangt zijn eigen fouten.
+  if (alliantiesActief()) muntWisselAllesIn();
   return tekst;
 }
 

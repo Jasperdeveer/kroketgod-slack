@@ -728,13 +728,28 @@ require('./harnas.js')(async (h) => {
   a = await h.commando('UA', 'ranglijst');
   h.ok(/Alfa[^\n:]*🔗[^\n]*:/.test(a) && /Bravo[^\n:]*🔗[^\n]*:/.test(a) && !/Charlie[^\n:]*🔗/.test(a), `de ranglijst: het teken achter Alfa en Bravo (${a.slice(0, 400)})`);
 
-  // Op pauze wisselt er niets in.
+  // Op pauze wisselt er niets in, ook niet na een ronde. Na de pauze wisselt de volgende ronde de volle kas één keer in,
+  // met één kanaalregel (final review M1).
   h.schrijf('powerups.json', {});
   h.index.saveInstellingen({ alliantiesActief: false });
   zetKas(30);
   await h.commando('UA', 'kas doel verbondsschild');
   h.ok(kas0().saldo === 30 && powerups('UA').length === 0, 'verbonden op pauze: de kas wisselt niet in');
+  const schildregels = () => posten().filter((t) => t === SCHILDREGEL).length;
+  const schildVoor = schildregels();
+  await ronde();
+  h.ok(kas0().saldo === 30 && powerups('UA').length === 0 && muntJson().laatsteRun?.status === 'klaar',
+    `verbonden op pauze: ook na een ronde niets ingewisseld (${JSON.stringify(kas0())})`);
   h.index.saveInstellingen({ alliantiesActief: true });
+  await ronde();
+  h.ok(kas0().saldo === 0 && ['UA', 'UB'].every((id) => heeft(id, ['zegen', 'vloekvrij', 'terugslagvrij'])),
+    `na de pauze wisselt de volgende ronde de volle kas in (${JSON.stringify(kas0())})`);
+  for (let i = 0; i < 300 && schildregels() === schildVoor; i++) await h.wacht(50);
+  await ronde();
+  await h.wacht(2500); // ruim na de Slack-limiter (één bericht per 1,2 s): een tweede regel stond er dan al
+  h.ok(kas0().saldo === 0 && schildregels() === schildVoor + 1,
+    `na de pauze één keer ingewisseld met één kanaalregel, ook na nog een ronde (${JSON.stringify(posten().slice(-3))})`);
+  h.schrijf('powerups.json', {});
 
   // Het verbond houdt op: het saldo naar de Vetpot, met een boeking en één regel.
   zetKas(12);
