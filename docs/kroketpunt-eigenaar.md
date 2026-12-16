@@ -177,6 +177,23 @@ Wat je kunt doen, in deze volgorde:
    Een herstart haalt een hangende transactie niet weg, want die staat bij het netwerk en niet bij de bot. Hij helpt
    wel als de bot zelf vastzit. Zodra hij weer draait, volgt binnen een halve minuut de volgende ronde.
 
+## Voor leden: KROK in Phantom op de iPhone (aanbevolen)
+
+1. Installeer Phantom uit de App Store en maak een nieuwe wallet aan. Gebruik liever een aparte wallet en niet een die u
+   al voor andere crypto gebruikt. Schrijf de herstelzin op papier en deel hem met niemand, ook niet met de Kroket God.
+2. Zet Base aan: profielplaatje linksboven, instellingen, actieve netwerken, Base.
+3. Zet bij Ontwikkelaarsinstellingen de testnetmodus aan en kies onder EVM Base Sepolia. Ontbreekt Base Sepolia, zet de
+   testnetmodus dan uit, doe stap 2 en zet hem weer aan.
+4. In De Tempel: tab Ik, kaart Kroketpunt (KROK), "Zet KROK in Phantom". Phantom opent een pagina van De Tempel. Tik daar
+   op de knop, verbind en onderteken één bericht (dat kost niets). Binnen een minuut staat KROK bij uw tokens.
+
+Met de hand kan ook: in Phantom op het beginscherm Storten, crypto ontvangen, het adres bij Base kopiëren (het begint met
+0x; een adres zonder 0x is van Solana en werkt niet) en plakken in De Tempel bij "Koppel uw eigen wallet".
+
+Voor de beheerder: Phantom vindt KROK zelf en kent geen verzoek om een munt toe te voegen. De pagina vraagt daar dus geen
+netwerk en geen munt, alleen verbinden en ondertekenen. Dat Phantom KROK op Base Sepolia toont, is op 16 december 2026 op
+een iPhone gezien; de documentatie van Phantom belooft het niet.
+
 ## Voor leden: KROK in MetaMask op de iPhone
 
 De kortste weg:

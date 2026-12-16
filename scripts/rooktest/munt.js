@@ -562,7 +562,7 @@ require('./harnas.js')(async (h) => {
   h.ok(gelijk(h.index.appStand('UB').munt.overboeken?.adressen, [{ naam: 'Alfa', adres: EIGEN }]) && obUB.includes(`data-munt-kopieer="${EIGEN}"`) && obUB.includes('Alfa')
     && obUB.includes(`data-munt-kopieer="${kasAdres0}"`) && /vandaag nog 10 van 10/.test(obUB),
   `Ik-tab Bravo (bondgenoot): het eigen adres van Alfa en de kas met kopieerknop op Overboeken, vandaag nog 10 van 10 (${obUB.slice(0, 600)})`);
-  h.ok(obUB.includes('Koppel uw eigen wallet om over te boeken. Ontvangen kan altijd.') && obUB.includes('data-munt-koppel') && !obUB.includes('Stuur KROK in MetaMask'),
+  h.ok(obUB.includes('Koppel uw eigen wallet om over te boeken. Ontvangen kan altijd.') && obUB.includes('data-munt-koppel') && !obUB.includes('Stuur KROK in uw wallet-app'),
     'Ik-tab Bravo (botwallet): de koppelmelding met de koppelknop, geen uitleg voor MetaMask');
   const obUA = kaartIn(ikUA, 'Overboeken');
   h.ok(obUA.includes(`data-munt-kopieer="${ubAdres2}"`) && obUA.includes('Bravo') && obUA.includes(`data-munt-kopieer="${kasAdres0}"`) && !obUA.includes('data-munt-koppel'),
@@ -839,11 +839,15 @@ require('./harnas.js')(async (h) => {
     h.ok(!u.ok && /handtekening/.test(u.tekst) && muntJson().leden.UB.eigen === voor, `een vreemde handtekening koppelt niets (${u.tekst})`);
     u = await koppelVia({ code: 'x', adres: mm.address, handtekening: await mm.signMessage(koppelBericht(code)) });
     h.ok(!u.ok && /klopt niet/.test(u.tekst), `een kapotte code koppelt niets (${u.tekst})`);
+    const metDeHand = Wallet.createRandom(); // eerst met de hand gekoppeld, daarna toch de knop
+    await h.commando('UB', `wallet koppel ${metDeHand.address}`);
+    u = await koppelVia({ code, adres: metDeHand.address, handtekening: await metDeHand.signMessage(koppelBericht(code)) });
+    h.ok(u.ok && /al gekoppeld/.test(u.tekst) && muntJson().leden.UB.eigen === metDeHand.address, `een wallet die al met de hand gekoppeld is: al gekoppeld, geen fout (${u.tekst})`);
     const logVoor = log.length;
     u = await koppelVia({ code, adres: mm.address.toLowerCase(), handtekening: await mm.signMessage(koppelBericht(code)) });
     h.ok(u.ok && /^Gekoppeld/.test(u.tekst) && u.tekst.includes(mm.address), `de eigen handtekening koppelt (${u.tekst})`);
     h.ok(muntJson().leden.UB.eigen === mm.address && muntJson().leden.UB.kroketVoorContract === nuContract, 'munt.json: UB heeft de MetaMask-wallet, in checksum-vorm');
-    h.ok(/koppelde een eigen wallet \(MetaMask\)/.test(log.slice(logVoor)) && !log.slice(logVoor).includes(mm.address), 'log: wie koppelde via MetaMask, zonder adres');
+    h.ok(/koppelde een eigen wallet \(via de knop\)/.test(log.slice(logVoor)) && !log.slice(logVoor).includes(mm.address), 'log: wie koppelde via de knop, zonder adres');
     u = await koppelVia({ code, adres: mm.address, handtekening: await mm.signMessage(koppelBericht(code)) });
     h.ok(u.ok && /al gekoppeld/.test(u.tekst) && muntJson().leden.UB.eigen === mm.address, `dezelfde code en wallet nog eens (de pagina is opnieuw geladen): al gekoppeld (${u.tekst})`);
     const ander = Wallet.createRandom();

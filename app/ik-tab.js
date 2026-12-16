@@ -96,16 +96,18 @@
   // De kopieerknop van de munt-kaarten; de klik staat onderaan (data-munt-kopieer).
   const kopieer = (waarde, wat) => `<button type="button" class="knop knop--klein munt-kopieer" data-munt-kopieer="${esc(waarde)}" aria-label="Kopieer ${esc(wat)}">Kopieer</button>`;
   const KOPPELKNOP = '<button type="button" class="knop knop--breed munt-koppel" data-munt-koppel="1">Koppel uw eigen wallet</button>';
-  // De knop "Zet KROK in MetaMask": opent app/krok.html in de browser van de MetaMask-app (deeplink van MetaMask). Daar
-  // zet één tik het netwerk en de munt erin; met de eenmalige koppelcode (&k=, lib/muntkoppelcode.js) koppelt de pagina
-  // daarna ook de wallet, na één handtekening. De deeplink staat ook in app/krok.js (metamaskLink).
+  // De knoppen "Zet KROK in Phantom" en "Zet KROK in MetaMask": openen app/krok.html in de browser van die app. Met de
+  // eenmalige koppelcode (&k=, lib/muntkoppelcode.js) koppelt de pagina de wallet na één handtekening; in MetaMask zet hij
+  // ook het netwerk en de munt erin. De deeplinks staan ook in app/krok.js (phantomLink, metamaskLink).
   const CONTRACT = /^0x[0-9a-fA-F]{40}$/;
   const KOPPELCODE = /^\d{1,6}\.[0-9a-z]{1,12}\.[A-Za-z0-9_-]{32}$/;
   const appHost = () => (typeof location !== 'undefined' && location.host ? location.host : 'tempel.jspr.media');
-  function metamaskKnop(contract, code) {
+  function walletKnoppen(contract, code) {
     const k = typeof code === 'string' && KOPPELCODE.test(code) ? `&k=${code}` : '';
-    const link = `https://metamask.app.link/dapp/${appHost()}/app/krok.html?c=${contract}${k}`;
-    return `<a class="knop knop--breed munt-metamask" href="${esc(link)}" target="_blank" rel="noopener noreferrer">Zet KROK in MetaMask</a>`;
+    const pagina = `${appHost()}/app/krok.html?c=${contract}${k}`;
+    const knop = (app, link) => `<a class="knop knop--breed munt-link" href="${esc(link)}" target="_blank" rel="noopener noreferrer">Zet KROK in ${app}</a>`;
+    return knop('Phantom', `https://phantom.com/ul/browse/${encodeURIComponent(`https://${pagina}`)}?ref=${encodeURIComponent(`https://${appHost()}`)}`)
+      + knop('MetaMask', `https://metamask.app.link/dapp/${pagina}`);
   }
 
   // Kroketpunt (KROK, lib/munt.js muntVoorLid via de stand): het eigen saldo, het adres met kopieerknop, de link naar de
@@ -117,7 +119,7 @@
     let binnen = lijst(m.regels).map((r) => `<p class="munt-regel">${esc(r)}</p>`).join('');
     if (m.status === 'actief' && typeof m.adres === 'string' && m.adres) {
       binnen += `<div class="munt-adres"><small>${m.eigen ? 'Uw eigen wallet' : 'Uw botwallet'}</small><code>${esc(m.adres)}</code>${kopieer(m.adres, 'uw adres')}</div>`;
-      if (typeof m.contract === 'string' && CONTRACT.test(m.contract)) binnen += metamaskKnop(m.contract, m.koppelcode);
+      if (typeof m.contract === 'string' && CONTRACT.test(m.contract)) binnen += walletKnoppen(m.contract, m.koppelcode);
       const url = typeof m.verkennerUrl === 'string' && m.verkennerUrl.startsWith('https://') ? linkUrl(m.verkennerUrl) : null;
       if (url) binnen += `<a class="knop knop--breed munt-link" href="${esc(url)}" target="_blank" rel="noopener noreferrer">Bekijk op de blockchain</a>`;
       const gegevens = lijst(m.gegevens).filter((g) => g && typeof g.label === 'string' && typeof g.waarde === 'string');
@@ -153,7 +155,7 @@
       binnen += `<p class="munt-melding">${esc(o.nieuweKrokTekst)}</p>`;
       if (tekstVan(o.contract)) binnen += `<div class="munt-adres"><small>Het contract van KROK</small><code>${esc(o.contract)}</code>${kopieer(o.contract, 'het contractadres van KROK')}</div>`;
     }
-    if (o.kan) binnen += '<p class="munt-regel">Stuur KROK in MetaMask: Verzenden → KROK → plak een adres.</p>';
+    if (o.kan) binnen += '<p class="munt-regel">Stuur KROK in uw wallet-app: Verzenden → KROK → plak een adres.</p>';
     else if (tekstVan(o.melding)) binnen += `<p class="munt-melding">${esc(o.melding)}</p>`;
     const rijen = lijst(o.adressen).filter((a) => a && typeof a.naam === 'string' && tekstVan(a.adres)).map((a) => [a.naam, a.adres, `het adres van ${a.naam}`]);
     if (tekstVan(o.kasAdres)) rijen.push(['Verbondskas', o.kasAdres, 'het adres van uw verbondskas']);

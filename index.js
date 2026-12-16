@@ -11870,7 +11870,7 @@ registreerFeature({
   state: [MUNT_BESTAND, KAS_BESTAND, MUNTHISTORIE_BESTAND],
   help: [
     { gebruik: '/kroketgod wallet', verwacht: 'uw kroketpunten als Kroketpunt (KROK) op de blockchain: saldo, adres en link (alleen voor u)' },
-    { gebruik: '/kroketgod wallet koppel [adres]', verwacht: 'koppel uw eigen wallet (bijvoorbeeld MetaMask); binnen een minuut staan uw kroketpunten daar' },
+    { gebruik: '/kroketgod wallet koppel [adres]', verwacht: 'koppel uw eigen wallet (bijvoorbeeld Phantom); binnen een minuut staan uw kroketpunten daar' },
     { gebruik: '/kroketgod wallet ontkoppel', verwacht: 'terug naar de botwallet die de Kroket God voor u bewaart' },
     { gebruik: '/kroketgod kas', verwacht: 'de verbondskas van uw verbond: saldo, doel, inleg en het adres om te storten (alleen voor u)' },
     // De naam van een beloning als keuze, niet [naam]: in de sjabloontaal is [naam] een medelid (lib/commandoregister.js),
@@ -11921,7 +11921,7 @@ function muntKoppelCodeVoor(userId) {
   return muntKoppelKluis.geef(nummer);
 }
 
-// POST /app/munt/koppel (lib/appserver.js), vanuit app/krok.html in de browser van MetaMask, zonder sessie. De code
+// POST /app/munt/koppel (lib/appserver.js), vanuit app/krok.html in de browser van Phantom of MetaMask, zonder sessie. De code
 // zegt welk lid (en verloopt), de handtekening dat het lid de wallet beheert. Geeft { ok, tekst } voor op de pagina.
 async function muntKoppelViaMetaMask({ code, adres, handtekening } = {}) {
   const fout = (soort) => ({ ok: false, tekst: muntKoppelCode.FOUTEN[soort] });
@@ -11934,11 +11934,11 @@ async function muntKoppelViaMetaMask({ code, adres, handtekening } = {}) {
   if ((await magApp(userId)) !== 'ja') return fout('toegang');
   if (!muntKoppelCode.toetsHandtekening(code, adres, handtekening)) return fout('handtekening');
   const nogEens = muntKoppelKluis.lees(code); // tijdens magApp kan dezelfde code al gebruikt zijn
-  if (nogEens.fout === 'gebruikt' && muntStaat().leden[userId]?.eigen?.toLowerCase() === adres.toLowerCase()) {
+  if ((!nogEens.fout || nogEens.fout === 'gebruikt') && muntStaat().leden[userId]?.eigen?.toLowerCase() === adres.toLowerCase()) {
     return { ok: true, tekst: muntKoppelCode.AL_GEKOPPELD };
   }
   if (nogEens.fout) return fout(nogEens.fout);
-  const uitkomst = muntKoppel(userId, adres, muntStaat(), 'MetaMask');
+  const uitkomst = muntKoppel(userId, adres, muntStaat(), 'via de knop');
   if (uitkomst.adres) muntKoppelKluis.gebruik(code);
   return { ok: !!uitkomst.adres, tekst: munt.koppelTekst(uitkomst) };
 }
