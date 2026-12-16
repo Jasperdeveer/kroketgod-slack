@@ -185,16 +185,23 @@ De kortste weg:
    die u al voor andere crypto gebruikt: wie uw adres kent, kan het anders aan die andere crypto koppelen. Schrijf
    de herstelzin op papier en deel hem met niemand, ook niet met de Kroket God.
 2. In De Tempel: tab Ik, kaart Kroketpunt (KROK), "Zet KROK in MetaMask". MetaMask opent een pagina van De Tempel.
-   Tik daar op "Zet KROK in MetaMask" en keur in MetaMask alles goed (verbinden, netwerk Base Sepolia, de munt KROK).
-   Daarna staat uw MetaMask-adres op die pagina, met een kopieerknop (app/krok.html, app/krok.js).
-3. Koppel het adres. Terug in De Tempel: tab Ik, kaart Kroketpunt (KROK), "Koppel uw eigen wallet", en plak het
-   adres. In Slack kan het ook: `/kroketgod wallet koppel 0x...`.
+   Tik daar op "Zet KROK in MetaMask" en keur in MetaMask alles goed: verbinden, netwerk Base Sepolia, de munt KROK en
+   één bericht ondertekenen (dat kost niets). Daarna is uw wallet gekoppeld en staan uw kroketpunten binnen een minuut
+   in MetaMask. Kopiëren en plakken is niet nodig: kopiëren werkt in de browser van MetaMask niet.
+
+Zegt de pagina dat de knop verlopen of al gebruikt is, tik dan in De Tempel opnieuw op "Zet KROK in MetaMask". Lukt
+koppelen zo niet, dan staat uw adres op de pagina en kunt u het in De Tempel ("Koppel uw eigen wallet") of in Slack
+(`/kroketgod wallet koppel 0x...`) invullen.
+
+Voor de beheerder: de knop draagt een eenmalige code (lib/muntkoppelcode.js), 30 minuten geldig en na een herstart van
+de bot niet meer. De code zegt welk lid, de handtekening bewijst dat het lid de wallet beheert; samen koppelen ze via
+POST /app/munt/koppel (app/krok.html, app/krok.js).
 
 Met de hand, als de knop niet werkt (de menu's in MetaMask kunnen per versie iets anders heten; de kaart Kroketpunt
 (KROK) heeft na het koppelen bij elk gegeven een kopieerknop):
 
-1. Kopieer het adres van de wallet: tik bovenaan op de naam van de rekening. Het adres begint met 0x, en koppel het
-   zoals hierboven.
+1. Kopieer het adres van de wallet: tik bovenaan op de naam van de rekening. Het adres begint met 0x. Koppel het in De
+   Tempel: tab Ik, kaart Kroketpunt (KROK), "Koppel uw eigen wallet". In Slack: `/kroketgod wallet koppel 0x...`.
 2. Voeg in MetaMask het netwerk toe (Netwerken, Netwerk toevoegen, handmatig):
    - Netwerknaam: Base Sepolia
    - RPC-URL: https://sepolia.base.org
