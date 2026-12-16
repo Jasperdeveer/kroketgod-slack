@@ -1,17 +1,22 @@
 # Kroketpunt (KROK)
 
-De kroketpunten van het genootschap staan elke nacht om 05:10 ook als munt op een testnetwerk: Kroketpunt, symbool
-KROK, op Base Sepolia. De munt heeft geen waarde en is niet te kopen of te verkopen. `scores.json` blijft de bron:
-de keten volgt de ranglijst, ook bij de weekreset (maandagnacht staat alles op 0, het zakgeld van maandag
-verschijnt in de nacht van dinsdag).
+De kroketpunten van het genootschap staan ook als munt op een testnetwerk: Kroketpunt, symbool KROK, op Base
+Sepolia. De munt heeft geen waarde en is niet te kopen of te verkopen. `scores.json` blijft de bron: de keten volgt
+de ranglijst, ook bij de weekreset (dan staat alles op 0).
+
+Hoe snel de keten volgt, hangt af van de versie van het contract:
+
+- Versie 1: de bot zet de keten elke nacht om 05:10 gelijk, en als je op het dashboard op "Nu synchroniseren"
+  drukt. Het zakgeld van maandag staat er dus pas in de nacht van dinsdag.
+- Versie 2 (zie "Overstap naar versie 2" hieronder): de keten is binnen een minuut bij. Elke betaling in het spel
+  staat als eigen overboeking op de keten, een overboeking in MetaMask naar een bondgenoot of de verbondskas telt in
+  het spel, en de bot vult zelf test-ETH bij. De nachtrun van 05:10 en "Nu synchroniseren" draaien dan gewoon een
+  extra ronde.
 
 Elk lid krijgt een botwallet die de Kroket God beheert. Wie de munt in een eigen wallet-app wil zien, koppelt een
-eigen adres. Doorsturen kan in een wallet-app, maar de bot zet elke nacht alles terug naar de stand van de
-ranglijst.
-
-Met versie 2 van het contract (zie "Overstap naar versie 2" hieronder) is de keten binnen een minuut bij, staat elke
-betaling in het spel als eigen overboeking op de keten, telt een overboeking in MetaMask naar een bondgenoot of de
-verbondskas in het spel, en vult de bot zelf test-ETH bij.
+eigen adres. Doorsturen kan in een wallet-app. Met versie 1 zet de bot bij de volgende synchronisatie alles terug
+naar de stand van de ranglijst. Met versie 2 (en het vinkje "Overboeken" aan) telt een overboeking naar een
+bondgenoot of de verbondskas; de rest draait de bot binnen een minuut terug.
 
 ## Eenmalig door de eigenaar
 
@@ -67,7 +72,8 @@ munt daar opnieuw importeren met het nieuwe contractadres.
 
 - Op het dashboard staat "Het contract hoort niet bij deze botwallet": het contract in `munt.json` hoort niet bij
   de huidige zaadzin. Rol opnieuw uit met `--opnieuw`.
-- Gas op: de nachtrun mislukt en probeert het de volgende nacht opnieuw. Stuur nieuw test-ETH naar de botwallet.
+- Gas op: de synchronisatie mislukt. Met versie 1 probeert de bot het de volgende nacht opnieuw (of meteen, met "Nu
+  synchroniseren"), met versie 2 elke ronde. Stuur nieuw test-ETH naar de botwallet.
 - Netwerk plat: idem. Het spel merkt er niets van.
 
 De zaadzin staat alleen in de `.env` op de server: niet in git, logs, het dashboard of berichten.
@@ -89,10 +95,10 @@ Stappen:
 1. Besluit dat je overstapt. Niemand anders start het script; jij draait het in stap 3.
 
 2. Zet KROK uit: dashboard, pagina Kroketpunt, paneel "Kroketpunt (KROK)", vinkje "Kroketpunt (KROK) aan" uit. Het
-   vinkje slaat zichzelf op. Met KROK uit raakt de bot het oude contract niet meer aan: "Nu synchroniseren" zegt dan
-   "KROK staat uit; er is niets gesynchroniseerd." en de nachtrun van 05:10 slaat over. Een synchronisatie die al
-   liep, maakt zich wel af: staat er bovenaan het paneel nog "er loopt nu een ronde", ververs de pagina dan tot dat
-   weg is.
+   vinkje slaat zichzelf op. Met KROK uit raakt de bot het contract van versie 1 niet meer aan: "Nu synchroniseren"
+   zegt dan "KROK staat uit; er is niets gesynchroniseerd." en de nachtrun van 05:10 slaat over. Een synchronisatie
+   die al liep, maakt zich wel af: staat er bovenaan het paneel nog "er loopt nu een ronde", ververs de pagina dan
+   tot dat weg is.
 
 3. Sla versie 2 op de server:
 
@@ -191,5 +197,6 @@ heeft bij elk gegeven een kopieerknop.
 5. Kies het netwerk Base Sepolia en importeer de munt (Tokens, Token importeren) met het contractadres van de
    kaart. Symbool KROK en 0 decimalen vult MetaMask meestal zelf in.
 
-Na de eerstvolgende nacht (05:10), met versie 2 binnen een minuut, staan uw kroketpunten als KROK in MetaMask. Terug
-naar de botwallet kan altijd: "Terug naar de botwallet" in De Tempel, of `/kroketgod wallet ontkoppel`.
+Met versie 2 van de munt staan uw kroketpunten binnen een minuut als KROK in MetaMask. Met versie 1 gebeurt dat in
+de eerstvolgende nacht, om 05:10. Terug naar de botwallet kan altijd: "Terug naar de botwallet" in De Tempel, of
+`/kroketgod wallet ontkoppel`.
