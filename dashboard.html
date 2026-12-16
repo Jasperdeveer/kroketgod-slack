@@ -980,7 +980,7 @@ function lijsten(d){
         return`<div class="li"><b class="grow">${esc(x.naam)}</b><small>${s}</small>${x.rustdag?`<button class="btn sm" data-do="gokpauze" data-id="${esc(x.userId)}" data-naam="${esc(x.naam)}">opheffen</button>`:''}</div>`}),'niemand in een reeks'),
     'h-gokpauze':fmtN(gp.filter(x=>x.rustdag).length)+' met verbod',
     'r-rotte':(()=>{const r=d.rotteKroket||{};const uit=x=>x.uitgesloten?'uitgesloten':x.ontmaskerd?'ontmaskerd':'ontsnapt';
-      const rijen=(r.rondes||[]).slice().reverse().map(x=>`<div class="li"><b class="grow">${esc(x.verraderNaam)}</b><small>${esc(x.maandag)} · ${esc(x.doel)} ${x.doelGehaald?'gehaald':'niet gehaald'} · ${uit(x)}</small></div>`).join('');
+      const rijen=(r.rondes||[]).slice().reverse().map(x=>`<div class="li"><b class="grow">${esc(x.verraderNaam)}${x.handlangerNaam?` <small>met ${esc(x.handlangerNaam)}</small>`:''}</b><small>${esc(x.maandag)} · ${esc(x.doel)} ${x.doelGehaald?'gehaald':'niet gehaald'} · ${uit(x)}</small></div>`).join('');
       return`<p class="hint">Fase: <b>${esc(r.fase||'geen ronde')}</b> · stemmen: <b>${fmtN(r.stemmen||0)}</b></p>
       <div class="row"><button class="btn gold" data-actie="rotteKroketTrek">🥀 Nu trekken</button><button class="btn dng" data-actie="rotteKroketAfblazen">🌫️ Ronde afblazen</button></div>
       <div class="list">${rijen||'<div class="muted">nog geen onthulde rondes</div>'}</div>`})(),
