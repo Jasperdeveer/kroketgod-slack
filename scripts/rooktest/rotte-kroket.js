@@ -1,6 +1,8 @@
 // Rooktest: De Rotte Kroket 2, met een vaste klok die de test zelf vooruitzet. Run: `node scripts/rooktest/rotte-kroket.js`.
 // Ronde 1 (7-10 dec 2026): trekking, de gelijke Home, het venster, de herinnering, stembord, sabotages met hun meldingen,
-// de twee hints, stemmen, de geheimhoudingsproef net vóór 15:00 en de onthulling. Ronde 2 (21-24 dec): de verrader op
+// de twee hints, stemmen, de geheimhoudingsproef net vóór 15:00 en de onthulling. Tussen trekking en onthulling bewaken
+// twee proeven dat de verrader niets extra krijgt of achterlaat: sporenVan (elke klik, naast die van een gewoon lid) en
+// bezorgproef (elke fluistering en elke Home). Ronde 2 (21-24 dec): de verrader op
 // vakantie. Ronde 3 (4-7 jan 2027): downtime, de verrader ontsnapt. 18 jan: te weinig leden, geen ronde. Ronde 4 (1-4 feb):
 // afgeblazen terwijl de bordpost onderweg is. 15-18 feb: een ronde van vóór Rotte Kroket 2 (zonder kring), en geen bestand.
 // Het weekritme: trekking dinsdag, stembord meteen daarna, hints wo 11:05 en do 09:05, onthulling do 15:00.
@@ -18,6 +20,19 @@ const BIJNAMEN = { UA: 'Zompelbaard', UB: 'Knarsmuts', UC: 'Pruttelpiet', UD: 'W
 const GEEN_RONDE = { telling: {}, overgeslagen: null, hintgeheugen: [], ronde: null, geschiedenis: [] };
 // Teksten die alleen in rottekroket.json (doel, rol) en in het eigen venster horen.
 const ROLTEKST = /U bent deze week de Rotte Kroket|Uw doel|Verzin er zelf een|Uw snipper is aangebrand|Uw snipper: /;
+const HERINNERING = '🥀 _Er ligt een snipper van de Rotte Kroket voor u klaar. Open hem in uw Home of in De Tempel._';
+// Logregels die op de achtergrond komen en niet van een klik: de LLM-keten zonder netwerk, zijn afnemers en de dagtaken.
+// Alleen de vergelijking van sporen (sporenVan) laat ze weg; de scans op namen lezen ze gewoon mee.
+const RUIS = /gpt-oss|LLM-keten|Classificatie faalde|Persona-interjectie|kon niet spreken|quota-check faalde|^TTS fout|^⚠️ Avatar opwarmen|^🎲 Daggasten|De Verborgen Hand is voor vandaag|^🎭 Stemming van de dag/;
+// Elke logregel over het spel die tussen de trekking en de onthulling mag bestaan. Geen ervan noemt een lid.
+const SPELREGEL = /rotte|🥀|snipper|verrader|App Home/i;
+const SPELREGELS = [
+  /^🥀 Rotte Kroket: trekking gedaan \(6 verdachten, 6 in de pool, met de hand\)\.$/,
+  /^🏠 App Home verversen voor 6 leden na opstart$/,
+  /^🏠 App Home geopend door een lid$/,
+  /^⚠️ Rotte Kroket: het openen van een snipper mislukte: expired_trigger_id$/,
+  /^⚠️ Rotte Kroket \(stembord\) mislukt: nep-429: post mislukt$/,
+];
 
 // Alles wat op de console komt, vanaf de start: de scans lezen het terug.
 const logRegels = [];
@@ -74,8 +89,58 @@ harnas(async (h) => {
   const homeGelijk = (wat) => h.ok([bouwAppHomeBlocks, bouwAppHome2Blocks].every((bouw) => kaart('UA', bouw).includes('DE ROTTE KROKET') && new Set(LEDEN.map((id) => kaart(id, bouw))).size === 1),
     `${wat}: de kaart in de Home is voor alle zes leden byte-gelijk (klassiek en 2.0)`);
 
-  // Een klik op "Uw snipper", met alles wat hij naast het venster aanricht.
-  const sporen = () => [h.posts.length, h.updates.length, h.ephemeral.length, h.views.filter((v) => v.fn === 'publish').length, logRegels.filter((r) => !/^[✔✖] /.test(r)).length].join();
+  // ── Sporen ──
+  // Wacht tot de bot stil is: 5 seconden geen aanroep en geen logregel. index.js bundelt een Home-verversing 4 seconden.
+  const gemeten = () => [h.posts, h.updates, h.ephemeral, h.views, h.reactiesGezet, h.uploads, logRegels].map((x) => x.length);
+  const rust = async () => {
+    let vorig = gemeten().join();
+    for (let stil = 0, t = 0; stil < 5000; t += 100) {
+      if (t > 120_000) throw new Error('de bot wordt niet stil');
+      await h.wacht(100);
+      const nu = gemeten().join();
+      stil = nu === vorig ? stil + 100 : 0;
+      vorig = nu;
+    }
+  };
+  // Wat een Home over het spel zegt: de kaart, en elke tekst daarbuiten die het spel noemt.
+  const spelInHome = (view) => {
+    const inKaart = (b) => /^top_rottekroket_/.test(b.block_id || '');
+    const rest = JSON.stringify(view.blocks.filter((b) => !inKaart(b))).match(/[^"]*(?:rotte kroket|snipper|verrader|sabotage)[^"]*/gi) || [];
+    return JSON.stringify([view.blocks.filter(inKaart), rest]);
+  };
+  const bestanden = () => fs.readdirSync(h.state, { recursive: true, withFileTypes: true }).filter((f) => f.isFile()).map((f) => path.join(f.parentPath || f.path, f.name));
+  // Alles wat een handeling van een lid achterlaat, van elke soort, met het lid zelf als LID: zo is het spoor van twee
+  // leden te vergelijken. Van een venster telt alles behalve de inhoud, van een bestand de nieuwe regels (zonder
+  // getallen: tijden), en van rottekroket.json alleen dat het veranderde.
+  const sporenVan = async (id, doe) => {
+    const regels = (f) => { const t = fs.readFileSync(f, 'utf8'); try { return JSON.stringify(JSON.parse(t), null, 1).split('\n'); } catch (_) { return [t]; } };
+    const inhoud = () => new Map(bestanden().map((f) => [path.relative(h.state, f), regels(f)]));
+    await rust();
+    const [posts, updates, ephemeral, views, reacties, uploads, log] = gemeten();
+    const voor = inhoud();
+    await doe();
+    await rust();
+    const gewijzigd = [...inhoud()].filter(([f, t]) => t.join('\n') !== voor.get(f)?.join('\n')).map(([f, t]) => {
+      const oud = new Set(voor.get(f) || []);
+      return `bestand ${f}: ${f === 'rottekroket.json' ? '' : t.filter((x) => !oud.has(x)).join(' ').replace(/\d+/g, '#')}`;
+    });
+    return [
+      ...h.posts.slice(posts).map((x) => `post: ${JSON.stringify([x.kanaal, x.thread, x.text, x.blocks])}`),
+      ...h.updates.slice(updates).map((x) => `update: ${JSON.stringify(x)}`),
+      ...h.ephemeral.slice(ephemeral).map((x) => `fluistering aan ${x.user}: ${x.text}`),
+      ...h.views.slice(views).map(({ fn, args: { view, ...args } }) => (fn === 'publish' ? `home van ${args.user_id}: ${spelInHome(view)}` : `venster ${fn}: ${JSON.stringify([args, { ...view, blocks: undefined }])}`)),
+      ...h.reactiesGezet.slice(reacties).map((x) => `reactie: ${JSON.stringify(x)}`),
+      ...h.uploads.slice(uploads).map((x) => `upload: ${x.filename}`),
+      ...logRegels.slice(log).filter((x) => !RUIS.test(x)).map((x) => `log: ${x}`),
+      ...gewijzigd,
+    ].map((x) => x.replace(new RegExp(`\\b(${id}|${BIJNAMEN[id]})\\b`, 'gi'), 'LID'));
+  };
+  // Twee sporen naast elkaar, met bij een verschil de regels die maar één van de twee heeft.
+  const zelfdeSpoor = (wat, een, ander) => {
+    const alleen = (x, y, naam) => x.filter((r) => !y.includes(r)).map((r) => `\n  alleen bij ${naam}: ${r.slice(0, 300)}`).join('');
+    h.ok(JSON.stringify(een) === JSON.stringify(ander), `${wat}: de verrader en een gewoon lid laten hetzelfde spoor na (${een.length})${alleen(een, ander, 'een gewoon lid')}${alleen(ander, een, 'de verrader')}`);
+  };
+
   const open = async (id) => {
     const n = h.views.length;
     await h.klik('rk_snipper_open', id);
@@ -96,6 +161,8 @@ harnas(async (h) => {
   const { voerDashboardActie, rotteKroketDashboard } = h.index;
   zetKlok('2026-12-07', 11, 2);
   h.schrijf('weekgebeurtenissen.json', { weekStart: getMondayOfWeek(), events: [] });
+  h.schrijf('auditlog.json', { items: [] });
+  await rust();
   const vanaf = { posts: h.posts.length, updates: h.updates.length, ephemeral: h.ephemeral.length, views: h.views.length, log: logRegels.length };
   activiteit(LEDEN.slice(0, 4), amsMoment('2026-12-07', 10, 0));
   const trekVier = await voerDashboardActie('rotteKroketTrek');
@@ -106,7 +173,8 @@ harnas(async (h) => {
   const trekPool = await voerDashboardActie('rotteKroketTrek');
   h.ok(trekPool === 'Pas 2 leden actief vandaag, minimaal 3 nodig.' && !rkStaat().ronde, `twee actieven in de pool: geen trekking (${trekPool})`);
   activiteit(LEDEN, amsMoment('2026-12-07', 10, 0));
-  const trekZes = await voerDashboardActie('rotteKroketTrek');
+  // De echte trekking loopt via de route van het dashboard: die schrijft ook in de audit-log.
+  const trekZes = (await h.route('POST', '/api/actie', { headers: { authorization: 'Bearer nep' }, body: { actie: 'rotteKroketTrek' } })).data.bericht;
   h.ok(trekZes === 'Trekking gedaan.', `zes actieven: wel een trekking (${trekZes})`);
   const ronde = rkStaat().ronde;
   const { verrader } = ronde;
@@ -140,31 +208,61 @@ harnas(async (h) => {
   const [a, b, c, d, e] = LEDEN.filter((id) => id !== verrader);
   const bijnaam = BIJNAMEN[verrader];
 
+  // ── De bezorgproef ──
+  // Tot de onthulling is elke fluistering en elke Home één van deze drie: het antwoord op een eigen klik van dat lid (dat
+  // zet de test bij die klik in `antwoorden`), de ene herinnering met zijn vaste tekst, of iets wat alle leden even vaak
+  // en met dezelfde inhoud krijgen. Voor de verrader geldt precies hetzelfde. Elke proef leest alles sinds de vorige.
+  // `leden`: wie er op dat moment lid is. `spelers`: wie zelf speelde (aanval, gele kaart); hun Home ververst vaker
+  // omdat hun eigen stand verandert, met dezelfde kaart.
+  const gelezen = { ephemeral: vanaf.ephemeral, views: vanaf.views };
+  const antwoorden = [];
+  const eerderHerinnerd = new Set();
+  const bezorgproef = async (wat, { leden = LEDEN, spelers = [] } = {}) => {
+    await rust();
+    const stukken = [
+      ...h.ephemeral.slice(gelezen.ephemeral).map((x) => [x.user, `fluistering: ${x.text}`]),
+      ...h.views.slice(gelezen.views).filter((v) => v.fn === 'publish').map((v) => [v.args.user_id, `home: ${spelInHome(v.args.view)}`]),
+    ];
+    Object.assign(gelezen, { ephemeral: h.ephemeral.length, views: h.views.length });
+    const over = Object.fromEntries(LEDEN.map((id) => [id, stukken.filter(([wie]) => wie === id).map(([, x]) => x)]));
+    const fout = stukken.filter(([wie]) => !LEDEN.includes(wie)).map(([wie, x]) => `${wie} is geen lid: ${x}`);
+    for (const [id, re] of antwoorden.splice(0)) {
+      const i = over[id].findIndex((x) => re.test(x));
+      if (i < 0) fout.push(`${id} kreeg geen antwoord ${re}`);
+      else over[id].splice(i, 1);
+    }
+    for (const id of LEDEN) {
+      const i = over[id].indexOf(`fluistering: ${HERINNERING}`);
+      if (i >= 0 && !eerderHerinnerd.has(id)) { over[id].splice(i, 1); eerderHerinnerd.add(id); }
+    }
+    const maat = over[leden.find((id) => id !== verrader && !spelers.includes(id))].sort();
+    for (const id of LEDEN) {
+      const mijn = over[id].sort();
+      const verwacht = leden.includes(id) ? maat : [];
+      const ruim = spelers.includes(id) ? mijn.filter((x) => !/^home/.test(x) || !new Set([...maat, `home: ${JSON.stringify([JSON.parse(kaart(id)), []])}`]).has(x)) : mijn;
+      const eis = spelers.includes(id) ? verwacht.filter((x) => !/^home/.test(x)) : verwacht;
+      if (JSON.stringify(ruim) !== JSON.stringify(eis)) fout.push(`${id === verrader ? 'de verrader' : 'een gewoon lid'} kreeg ${mijn.length}, een ander ${verwacht.length}: ${mijn.map((x) => x.slice(0, 120)).join(' | ')}`);
+    }
+    h.ok(fout.length === 0, `${wat}: elke fluistering en Home (${stukken.length}) is een antwoord op een eigen klik, de ene herinnering, of voor alle leden gelijk (${maat.length} elk)${fout.map((x) => `\n  ${x}`).join('')}`);
+  };
+  await bezorgproef('de trekking');
+
   // ── Het venster, vóór woensdag 11:05 ──
-  const voorKlik = sporen();
-  const vA = await open(a);
+  let vA;
+  const spoorA = await sporenVan(a, async () => { vA = await open(a); });
   h.ok(vA?.type === 'modal' && vA.callback_id === 'modal_rk_snipper' && vA.close?.text === 'Dicht' && !vA.submit, 'de knop opent een venster met alleen een sluitknop');
   h.ok(/Uw snipper ligt nog in het vet/.test(tekstVan(vA)) && !ROLTEKST.test(tekstVan(vA)) && !genoemd(tekstVan(vA)).length, 'een gewoon lid: de snipper ligt nog in het vet');
-  h.ok(JSON.stringify(vA) === JSON.stringify(await open(b)), 'een ander gewoon lid ziet precies hetzelfde venster');
-  h.ok(sporen() === voorKlik && rkStaat().ronde.geopend.join() === [a, b].join(), 'openen noteert alleen het lid in de ronde: geen post, ephemeral, Home of logregel');
+  h.ok(spoorA.length === 2 && /^venster open: /.test(spoorA[0]) && spoorA[1] === 'bestand rottekroket.json: ', `openen laat alleen het venster en een aantekening in rottekroket.json na: geen post, fluistering, Home, reactie, logregel of ander bestand (${spoorA.map((x) => x.slice(0, 60))})`);
+  h.ok(JSON.stringify(vA) === JSON.stringify(await open(b)) && rkStaat().ronde.geopend.join() === [a, b].join(), 'een ander gewoon lid ziet precies hetzelfde venster, en beiden staan als geopend in de ronde');
   h.ok((await Promise.all([h.klik('rk_snipper_open', a), h.klik('rk_snipper_open', a)])) && rkStaat().ronde.geopend.join() === [a, b].join(), 'nog eens openen (een dubbelklik) noteert niemand dubbel');
   const vreemd = await venster('UX');
   h.ok(/niet op de lijst/.test(vreemd) && !vreemd.includes('\n') && !rkStaat().ronde.geopend.includes('UX'), `wie geen verdachte is, leest één regel (${vreemd})`);
 
-  // Mislukt het openen, dan hoort het lid dat, en de log noemt alleen wat er misging.
-  const regelsFout = logRegels.length;
-  const ephemeralFout = h.ephemeral.length;
-  h.schakel.slack = (ns, fn) => { if (ns === 'views' && fn === 'open') throw Object.assign(new Error(`stuk voor ${c}`), { data: { error: 'expired_trigger_id' } }); };
-  await h.klik('rk_snipper_open', a);
-  h.schakel.slack = null;
-  h.ok(logRegels.slice(regelsFout).filter((r) => /snipper|stuk voor/.test(r) || genoemd(r).length).join('\n') === '⚠️ Rotte Kroket: het openen van een snipper mislukte: expired_trigger_id'
-    && h.ephemeral.slice(ephemeralFout).map((x) => x.user).join() === a && /ging iets mis/.test(h.ephemeral.at(-1).text), 'een mislukt venster: één logregel zonder lid, en een fluistering aan wie klikte');
-
   // ── De herinnering: voor iedereen dezelfde, één keer, na een half uur en alleen voor wie zijn venster niet opende ──
-  const HERINNERING = '🥀 _Er ligt een snipper van de Rotte Kroket voor u klaar. Open hem in uw Home of in De Tempel._';
   let berichtTs = 1800000100;
   const bericht = async (id) => { await h.gebeurtenis('message', { user: id, text: 'de mosterd is op', channel: 'CKANAAL', ts: `${++berichtTs}.000100` }); await h.wacht(50); };
-  const herinneringen = () => h.ephemeral.slice(vanaf.ephemeral).filter((x) => /snipper van de Rotte Kroket/.test(x.text));
+  let herinnerVanaf = h.ephemeral.length;
+  const herinneringen = () => h.ephemeral.slice(herinnerVanaf).filter((x) => /snipper van de Rotte Kroket/.test(x.text));
   zetKlok('2026-12-07', 11, 20);
   await bericht(verrader); await bericht(c);
   h.ok(herinneringen().length === 0, 'achttien minuten na de trekking: nog geen herinnering');
@@ -174,7 +272,8 @@ harnas(async (h) => {
   await bericht(c);
   h.ok(await wachtTot(() => herinneringen().length === 1) && await wachtTot(() => !rkStaat().ronde.herinnerd.length), 'een herinnering die niet aankomt, telt niet');
   h.schakel.slack = null;
-  h.ephemeral.length = vanaf.ephemeral;
+  antwoorden.push([c, /snipper van de Rotte Kroket/]); // de poging die niet aankwam, staat wel in h.ephemeral
+  herinnerVanaf = h.ephemeral.length;
   await Promise.all([bericht(c), bericht(c), bericht(verrader), bericht(a)]);
   await wachtTot(() => herinneringen().length >= 2);
   await h.wacht(3000);
@@ -186,7 +285,9 @@ harnas(async (h) => {
   h.ok(!(await beschuldig('1800000002.000100')), 'tijdens de ronde krijgt een beschuldiging geen vlag');
 
   // De verrader leest zijn rol in hetzelfde venster, achter dezelfde knop.
-  const vVerrader = await open(verrader);
+  let vVerrader;
+  const spoorV = await sporenVan(verrader, async () => { vVerrader = await open(verrader); });
+  zelfdeSpoor('voor het eerst openen', spoorA, spoorV);
   const DOEL = { 'vijand-ontsnapt': 'weekvijand', 'weinig-offers': 'offeren', 'gele-kaart': 'gele kaart', 'werf-handlanger': 'Werf een handlanger', 'druk-evenement': 'rotte evenement', 'valse-verdenking': 'minstens twee stemmen' };
   h.ok(/\*U bent deze week de Rotte Kroket\.\* Niemand weet het, en zo moet het blijven\./.test(tekstVan(vVerrader)) && tekstVan(vVerrader).includes(`*Uw doel:*`)
     && tekstVan(vVerrader).includes(DOEL[ronde.doel]) && /Uw snipper is leeg\. Verzin er zelf een, en wees overtuigend\. Aangebrande snippers bestaan ook\./.test(tekstVan(vVerrader)),
@@ -195,10 +296,22 @@ harnas(async (h) => {
   const { blocks: bA, ...omslagA } = vA;
   h.ok(JSON.stringify(omslagV) === JSON.stringify(omslagA), 'titel, sluitknop en kenmerken van zijn venster zijn die van ieder ander');
 
-  // De App Home openen: de log noemt dan geen naam.
-  const regels0 = logRegels.length;
-  await h.gebeurtenis('app_home_opened', { user: verrader, tab: 'home' });
-  h.ok(logRegels.slice(regels0).includes('🏠 App Home geopend door een lid'), 'tijdens de ronde logt het openen van een Home geen naam');
+  // Nog eens openen, een venster dat mislukt, en de App Home openen: ook dat spoor is voor beiden gelijk. Een mislukt
+  // venster geeft één logregel zonder lid en een fluistering aan wie klikte; de Home openen noemt in de log geen naam.
+  const rondje = (id) => sporenVan(id, async () => {
+    await open(id);
+    h.schakel.slack = (ns, fn) => { if (ns === 'views' && fn === 'open') throw Object.assign(new Error(`stuk voor ${id}`), { data: { error: 'expired_trigger_id' } }); };
+    await open(id);
+    h.schakel.slack = null;
+    await h.gebeurtenis('app_home_opened', { user: id, tab: 'home' });
+    antwoorden.push([id, /^fluistering: _Er ging iets mis/], [id, /^home: /]);
+  });
+  const rondjeA = await rondje(a);
+  h.ok(rondjeA.filter((x) => /^log: /.test(x)).join('\n') === 'log: ⚠️ Rotte Kroket: het openen van een snipper mislukte: expired_trigger_id\nlog: 🏠 App Home geopend door een lid'
+    && rondjeA.filter((x) => /^fluistering aan LID: _Er ging iets mis/.test(x)).length === 1 && rondjeA.filter((x) => /^home van LID/.test(x)).length === 1,
+  `een mislukt venster en de Home openen: twee logregels zonder lid, één fluistering en één Home aan wie klikte (${rondjeA.map((x) => x.slice(0, 40))})`);
+  zelfdeSpoor('nog eens openen, een mislukt venster en de Home', rondjeA, await rondje(verrader));
+  await bezorgproef('de vensters en de herinnering');
 
   // ── Het stembord, meteen na de trekking. De eerste bordpost mislukt (Slack hapert): de volgende tik post hem, één keer. ──
   const faalEenKeer = (re) => { let gefaald = false; h.schakel.faalPost = (args) => !gefaald && re.test(args.text || '') && (gefaald = true); };
@@ -211,9 +324,8 @@ harnas(async (h) => {
 
   // ── Sabotages (de oude knoppen, zonder plek in de Home) ──
   const { rkSaboteer } = h.index;
-  const voorSabotage = sporen();
-  for (const knop of ['rk_sabotage_ranzig', 'rk_sabotage_greep', 'rk_sabotage_gerucht']) await h.klik(knop, a);
-  h.ok(sporen() === voorSabotage && rkStaat().ronde.sabotages.length === 0, 'een sabotageklik van een ander lid laat geen enkel spoor na');
+  const spoorSabotage = await sporenVan(a, async () => { for (const knop of ['rk_sabotage_ranzig', 'rk_sabotage_greep', 'rk_sabotage_gerucht']) await h.klik(knop, a); });
+  h.ok(spoorSabotage.length === 0 && rkStaat().ronde.sabotages.length === 0, `een sabotageklik van een ander lid laat geen enkel spoor na (${spoorSabotage})`);
   h.schrijf('vetpot.json', { pot: 20, geopend: true });
   const pot = () => h.lees('vetpot.json').pot;
   zetKlok('2026-12-08', 12, 20);
@@ -268,7 +380,11 @@ harnas(async (h) => {
     const tekst = await venster(id);
     h.ok(tekst === verwacht, `woensdag na de hint: de snipper van een gewoon lid (${s.soort}): ${tekst}`);
   }
-  h.ok(/Verzin er zelf een/.test(await venster(verrader)), 'de snipper van de verrader blijft leeg');
+  const spoorGaar = await sporenVan(a, () => open(a));
+  let gaarV;
+  zelfdeSpoor('openen als de snippers gaar zijn', spoorGaar, await sporenVan(verrader, async () => { gaarV = await open(verrader); }));
+  h.ok(spoorGaar.length === 1 && /Verzin er zelf een/.test(tekstVan(gaarV)), 'de snipper van de verrader blijft leeg, en nog eens openen laat alleen het venster na');
+  await bezorgproef('maandag tot en met de eerste hint');
 
   // ── Donderdag 09:05: de tweede hint. Eén verdachte is net vertrokken: die heet "een vergeten lid". ──
   h.ok((await tik('2026-12-10', 9, 0)).length === 0, 'donderdag 09:00: nog niets');
@@ -278,6 +394,7 @@ harnas(async (h) => {
   h.ok(JSON.stringify(await tik('2026-12-10', 9, 5)) === '["aanwijzing"]' && rkStaat().ronde.aanwijzingen.length === 2, 'donderdag 09:05: de tweede hint');
   const overDonderdag = Object.keys(ronde.snippers).find((id) => ronde.snippers[id].over === weg);
   h.ok(!overDonderdag || /het is niet een vergeten lid/.test(await venster(overDonderdag)), 'ook een snipper over een vertrokken lid noemt hem zo');
+  await bezorgproef('de tweede hint', { leden: LEDEN.filter((id) => id !== weg) });
   h.schrijf('members.json', allen);
   const hint4 = hintPosts()[1]?.text || '';
   h.ok(hint4.includes(`*${BIJNAMEN[vrij4]}*`) && regelVan(hint4, /Nog verdacht/) === nogVerdachtRegel([vrij3, vrij4]).replace(BIJNAMEN[weg], 'een vergeten lid')
@@ -290,6 +407,7 @@ harnas(async (h) => {
   h.schrijf('verbanning.json', { [verrader]: { tot: new Date(Date.now() + 3_600_000).toISOString() } });
   const e0 = h.ephemeral.length;
   await h.klik('rk_sabotage_ranzig', verrader);
+  antwoorden.push([verrader, /^home: /]); // de oude weigering staat in zijn eigen Home (taak 6 vervangt deze knoppen)
   h.ok(h.ephemeral.length === e0 && rkStaat().ronde.sabotages.length === 2, 'een geblokkeerde verrader saboteert niet, en het kanaal merkt niets');
   h.schrijf('verbanning.json', {});
   const kort = await h.verstuur('modal_rk_gerucht', verrader, { rk_gerucht_tekst: { rk_gerucht_tekst: { value: 'ja' } } });
@@ -334,6 +452,7 @@ harnas(async (h) => {
   h.ok(modal?.callback_id === 'modal_rk_stem' && opties.length === 5 && !opties.includes(a), 'de modal toont de verdachten zonder de kiezer');
   for (const [kiezer, keuze] of [[a, verrader], [b, verrader], [c, a]]) {
     h.ok(await h.verstuur('modal_rk_stem', kiezer, stemKeuze(keuze)) === undefined, 'een stem aangenomen');
+    antwoorden.push([kiezer, /^fluistering: .*u wijst \*/]);
   }
   h.ok(/3 van 6 hebben gestemd/.test(bord()), 'het bord toont alleen het aantal: 3 van 6');
   h.ok(!genoemd(bord()).length, 'het bord noemt niemand');
@@ -341,22 +460,26 @@ harnas(async (h) => {
   h.ok((await tik('2026-12-10', 14, 55)).length === 0 && rkStaat().ronde.aanwijzingen.length === 2 && rkStaat().ronde.sabotages.length === 3 && !rkStaat().ronde.tussenstanden.length,
     'donderdag 14:55, na twee hints en drie sabotages: nog geen onthulling, en geen tussenstand afgevinkt');
 
-  // ── De geheimhoudingsproef: alles wat een ander dan de verrader sinds de trekking kon zien of lezen ──
+  await bezorgproef('donderdag, met aanvallen, een gele kaart en stemmen', { spelers: [a, b, c] });
+
+  // ── De geheimhoudingsproef: geen spoor sinds de trekking noemt de verrader ──
   // De verrader staat terecht onder "Nog verdacht", in de stemlijst, bij de handdrukknoppen in de Home (elk ander lid)
   // en in de stembevestiging aan wie op hem stemde. Die gaan er hier uit; verder noemt geen spoor hem.
-  // Zijn eigen vensters (views.open legt geen gebruiker vast) zijn te herkennen aan zijn rol.
+  // Zijn eigen Home noemt hem als lid en zijn eigen venster kent zijn rol: die tellen hier niet mee. Dat hij er niet
+  // meer of andere krijgt dan een ander, bewijzen de bezorgproef en de vergelijking van sporen hierboven.
   const stemmen = rkStaat().ronde.stemmen;
   const zonderLedenlijst = (_, v) => (v?.block_id === 'rk_stem' || /^handdruk_/.test(v?.action_id || '') ? undefined
     : typeof v === 'string' ? v.replace(/Nog verdacht: [^\n]*/g, '') : v);
   const zichtbaar = [
     ...h.posts.slice(vanaf.posts).map((p) => ['post', JSON.stringify(p, zonderLedenlijst)]),
     ...h.updates.slice(vanaf.updates).map((u) => ['update', JSON.stringify(u, zonderLedenlijst)]),
-    ...h.ephemeral.slice(vanaf.ephemeral).filter((x) => x.user !== verrader)
+    ...h.ephemeral.slice(vanaf.ephemeral)
       .map((x) => ['ephemeral', stemmen[x.user] === verrader ? x.text.replace(`u wijst *${bijnaam}* aan`, '') : x.text]),
     ...h.views.slice(vanaf.views).filter((v) => !(v.fn === 'publish' && v.args.user_id === verrader) && !/U bent deze week de Rotte Kroket/.test(JSON.stringify(v.args)))
       .map((v) => [`views.${v.fn}`, JSON.stringify(v.args, zonderLedenlijst)]),
     ...logRegels.slice(vanaf.log).filter((r) => !/^[✔✖] /.test(r)).map((r) => ['console', r]), // zonder de regels van h.ok zelf
     ['weekgebeurtenissen.json', JSON.stringify(h.lees('weekgebeurtenissen.json'))],
+    ['auditlog.json', JSON.stringify(h.lees('auditlog.json'))],
     ['dashboard', JSON.stringify(rotteKroketDashboard())],
   ];
   const plekVan = (tekst) => [new RegExp(`\\b${verrader}\\b`), new RegExp(`\\b${bijnaam}\\b`, 'i')].map((re) => tekst.search(re)).find((i) => i >= 0);
@@ -365,13 +488,21 @@ harnas(async (h) => {
   const elkeBron = ['post', 'update', 'ephemeral', 'views.publish', 'views.open', 'console'].every((x) => zichtbaar.some(([y]) => y === x));
   h.ok(elkeBron && lekken.length === 0,
     `geheimhouding: ${zichtbaar.length} sporen van elke soort, geen noemt de verrader${lekken.length ? `\n  ${lekken.join('\n  ')}` : ''}`);
-  // Geen enkele logregel van het spel noemt een lid, wie dan ook.
-  const spelRegels = logRegels.slice(vanaf.log).filter((r) => !/^[✔✖] /.test(r) && /rotte|🥀|snipper|App Home/i.test(r));
-  h.ok(spelRegels.length > 0 && !spelRegels.some((r) => genoemd(r).length), `geen logregel van de Rotte Kroket noemt een id of bijnaam (${spelRegels.length} regels)`);
+  // Elke logregel over het spel staat op de lijst SPELREGELS, en die noemt geen lid: ook een regel zonder naam valt dus op.
+  const spelRegels = logRegels.slice(vanaf.log).filter((r) => !/^[✔✖] /.test(r) && SPELREGEL.test(r));
+  const onbekend = spelRegels.filter((r) => !SPELREGELS.some((re) => re.test(r)));
+  h.ok(spelRegels.length > 0 && onbekend.length === 0, `elke logregel over de Rotte Kroket (${spelRegels.length}) is een bekende regel zonder lid${onbekend.map((r) => `\n  ${r}`).join('')}`);
+  // De audit-log en de weekgebeurtenissen kennen de trekking, maar noemen de verrader en de rest van de kring niet.
+  // Alleen wat a, b en c in deze test zelf deden of kregen (een aanval, een gele kaart) draagt hun naam.
+  const audit = h.lees('auditlog.json').items;
+  const week = h.lees('weekgebeurtenissen.json').events;
+  const eigenDaad = (x) => [a, b, c].includes(x.userId) && x.type !== 'rottekroket';
+  const kringGenoemd = [...audit, ...week.filter((x) => !eigenDaad(x))].filter((x) => genoemd(JSON.stringify(x)).some((id) => ronde.kring.includes(id)));
+  h.ok(audit.some((x) => x.samenvatting === 'rotteKroketTrek') && week.some((x) => x.type === 'rottekroket' && x.userId === null) && kringGenoemd.length === 0,
+    `de audit-log (${audit.length}) en de weekgebeurtenissen (${week.length}) kennen de trekking, maar noemen niemand uit de kring${kringGenoemd.map((x) => `\n  ${JSON.stringify(x)}`).join('')}`);
   // Op schijf staat de rol alleen in rottekroket.json: geen venster, rol of snipper in een ander bestand.
-  const bestanden = fs.readdirSync(h.state, { recursive: true, withFileTypes: true }).filter((f) => f.isFile()).map((f) => path.join(f.parentPath || f.path, f.name));
-  const rolOpSchijf = bestanden.filter((f) => path.basename(f) !== 'rottekroket.json' && (ROLTEKST.test(fs.readFileSync(f, 'utf8')) || /"(kring|snippers|handlanger)"/.test(fs.readFileSync(f, 'utf8'))));
-  h.ok(bestanden.some((f) => path.basename(f) === 'rottekroket.json') && rolOpSchijf.length === 0, `de rol en de snippers staan alleen in rottekroket.json (${bestanden.length} bestanden, ${rolOpSchijf.map((f) => path.relative(h.state, f))})`);
+  const rolOpSchijf = bestanden().filter((f) => path.basename(f) !== 'rottekroket.json' && (ROLTEKST.test(fs.readFileSync(f, 'utf8')) || /"(kring|snippers|handlanger)"/.test(fs.readFileSync(f, 'utf8'))));
+  h.ok(bestanden().some((f) => path.basename(f) === 'rottekroket.json') && rolOpSchijf.length === 0, `de rol en de snippers staan alleen in rottekroket.json (${bestanden().length} bestanden, ${rolOpSchijf.map((f) => path.relative(h.state, f))})`);
 
   // ── De onthulling (nog de oude) ──
   h.schrijf('scores.json', Object.fromEntries(LEDEN.map((id) => [id, id === verrader ? 3 : 10])));
@@ -445,6 +576,7 @@ harnas(async (h) => {
     const r = rkStaat().ronde;
     h.ok(uit.includes('trekking') && r?.maandag === maandag && r.handmatig === false && h.posts.slice(p).some((x) => /ROTTE KROKET IS OPGESTAAN/.test(x.text || '')),
       `${dinsdag} 11:02: de klok trekt een verrader en kondigt de ronde aan`);
+    h.ok(/> Wie hem nu al aanwijst, verdient 3 punten\. Woensdag 2, donderdag nog maar 1\.\n/.test(h.posts.slice(p).find((x) => /ROTTE KROKET IS OPGESTAAN/.test(x.text || ''))?.text), 'getrokken op dinsdag belooft de aankondiging 3 punten');
     return r;
   };
 
@@ -487,6 +619,19 @@ harnas(async (h) => {
   const zwijgt = h.posts.slice(pZwijg).filter((p) => /DE FRITUUR ZWIJGT/.test(p.text || ''));
   h.ok(zwijgt.length === 1 && !/SPREEKT IEMAND VRIJ|vervalst/.test(zwijgt[0].text) && rkStaat().ronde.aanwijzingen[0]?.vrij === null, `zonder vrijspraak zwijgt de frituur\n${zwijgt[0]?.text}`);
   homeGelijk('na een zwijgende hint');
+  // De hintpost mislukt: de hint staat vast in de ronde en dus op de kaart. Alle Homes verversen toch, en hij wordt niet opnieuw gepost.
+  rkBewaar({ ...rkStaat(), ronde: { ...rkStaat().ronde, aanwijzingen: [], hints: r3.hints } });
+  await rust();
+  const vFaal = h.views.length;
+  const hintsFaal = hintPosts().length;
+  faalEenKeer(/SPREEKT IEMAND VRIJ/);
+  await tik('2027-01-06', 11, 15);
+  await rust();
+  const naFaal = gepubliceerd(vFaal);
+  h.ok(hintPosts().length === hintsFaal && rkStaat().ronde.aanwijzingen[0]?.vrij === r3.hints[3] && iedereen(vFaal) && naFaal.length === LEDEN.length
+    && naFaal.every((v) => spelInHome(v.args.view).includes(BIJNAMEN[r3.hints[3]])), `de hintpost mislukt: de hint staat toch in de Home van alle leden (${naFaal.length} Homes ververst)`);
+  h.ok((await tik('2027-01-06', 11, 20)).length === 0 && hintPosts().length === hintsFaal && rkStaat().ronde.aanwijzingen.length === 1, 'en de volgende tik post de hint niet opnieuw');
+  h.schakel.faalPost = false;
   // Dit doel is gehaald: een ander kreeg een gele kaart (het echte pad zit in ronde 1).
   rkBewaar({ ...rkStaat(), ronde: { ...rkStaat().ronde, doel: 'gele-kaart', geleKaarten: [LEDEN.find((id) => id !== v3)] } });
   h.ok(doelGehaald('gele-kaart', { geleKaartenAnderen: 1 }), 'controle: met die kaart is het doel gehaald');
@@ -529,6 +674,9 @@ harnas(async (h) => {
     await metNul(() => h.index.voerTrekkingUit(h.client, { handmatig: true, nu: amsMoment('2027-01-20', 10, 59) }));
     h.ok(rkStaat().ronde?.doel === verwacht, `na het doel ${vorig} volgt een ander doel (${rkStaat().ronde?.doel})`);
   }
+  // Die trekkingen waren op woensdag: een stem is dan nog 2 punten waard, en dat belooft de aankondiging ook.
+  const woensdagPost = h.posts.filter((p) => /ROTTE KROKET IS OPGESTAAN/.test(p.text || '')).at(-1).text;
+  h.ok(/> Wie hem nu al aanwijst, verdient 2 punten\. Donderdag nog maar 1\.\n/.test(woensdagPost) && !/3 punten|Woensdag 2/.test(woensdagPost), `getrokken op woensdag belooft de aankondiging 2 punten: ${regelVan(woensdagPost, /aanwijst/)}`);
   await nieuweRonde('2027-02-01');
   let afblazen = null;
   h.schakel.faalPost = (args) => { if (!afblazen && /HET STEMBORD/.test(args.text || '')) afblazen = h.index.rotteKroketAfblazen(h.client); return false; };

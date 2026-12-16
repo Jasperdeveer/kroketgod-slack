@@ -358,7 +358,7 @@ const {
 } = require('./lib/verborgenhand.js');
 const {
   MIN_VERDACHTEN, MIN_POOL, AANWIJZING_MOMENTEN, amsDelen, amsMoment, maandagVan, isRondeweek, verdachten, trekkingspool, kiesVerrader,
-  DOELEN, kiesDoel, magHandmatig, dueStappen, stem: rkStem, uitslag: rkUitslag, doelGehaald, PUNTEN,
+  DOELEN, kiesDoel, magHandmatig, dueStappen, stemWaarde, stem: rkStem, uitslag: rkUitslag, doelGehaald, PUNTEN,
   RK_UITGESLOTEN, magSaboteren, meldMoment, toetsGerucht, ontsnapGerucht, GREEP_PUNTEN, GERUCHT_MAX,
 } = require('./lib/rottekroket.js');
 const { maakHintplan, hintVoor, nogVerdacht, kiesAlibi, onthoud: onthoudHintzin, ALIBI_TELLERS } = require('./lib/rottehints.js');
@@ -4160,12 +4160,13 @@ const RK_DOEL_TEKST = {
 // De twee knoppen van de Rotte Kroket, voor elk lid dezelfde: in de Home en onder de berichten in het kanaal.
 const RK_STEMKNOP = { type: 'button', action_id: 'rk_stem_open', style: 'primary', text: { type: 'plain_text', text: 'Wijs de verrader aan' } };
 const RK_KNOPPEN = [{ type: 'button', action_id: 'rk_snipper_open', text: { type: 'plain_text', text: '🥀 Uw snipper', emoji: true } }, RK_STEMKNOP];
-const RK_AANKONDIGING =
+// De laatste zin belooft wat een stem op het moment van de trekking waard is: met de hand kan ook nog op woensdag.
+const rkAankondiging = (nu) =>
   '🥀 *DE ROTTE KROKET IS OPGESTAAN* 🥀\n\n' +
   '> Er ligt een rotte kroket tussen de goede. Open uw snipper: één van u leest daar slecht nieuws.\n' +
   '> Woensdag en donderdag spreekt de frituur iemand vrij, en woensdag ligt er voor ieder van u een eigen snipper klaar. Deel hem, of houd hem voor u.\n' +
   '> Er blijven altijd drie verdachten over. Alleen samen krijgt u hem te pakken.\n' +
-  '> Wie hem nu al aanwijst, verdient 3 punten. Woensdag 2, donderdag nog maar 1.\n\n' +
+  `> Wie hem nu al aanwijst, verdient ${stemWaarde(nu)} punten. ${stemWaarde(nu) > 2 ? 'Woensdag 2, donderdag' : 'Donderdag'} nog maar 1.\n\n` +
   '— De Almachtige Kroket God';
 const RK_GEEN_RONDE = '🥀 _Deze week sluipt er geen Rotte Kroket rond. Het genootschap was te stil voor verraad._';
 const RK_HERINNERING = '🥀 _Er ligt een snipper van de Rotte Kroket voor u klaar. Open hem in uw Home of in De Tempel._';
@@ -4215,7 +4216,7 @@ async function voerTrekkingUit(client, { handmatig = false, nu = Date.now() } = 
   rkBewaar({ ...staat, ronde, telling: { ...staat.telling, [verrader]: (staat.telling[verrader] || 0) + 1 } });
   console.log(`🥀 Rotte Kroket: trekking gedaan (${verdacht.length} verdachten, ${pool.length} in de pool${handmatig ? ', met de hand' : ''}).`);
 
-  try { await postToChannel(client, KANAAL(), RK_AANKONDIGING, { knoppen: RK_KNOPPEN }); }
+  try { await postToChannel(client, KANAAL(), rkAankondiging(nu), { knoppen: RK_KNOPPEN }); }
   catch (err) { console.error('⚠️ Rotte Kroket: aankondiging mislukt:', err.data?.error || err.message); }
   logGebeurtenis('rottekroket', null, 'Een Rotte Kroket is opgestaan');
   rkVerversHomes(client);
@@ -4666,8 +4667,9 @@ async function rotteKroketTik(client, { nu = Date.now() } = {}) {
         const s = rkStaat();
         const met = rkNeemHint(s, amsDelen(nu).weekdag);
         rkBewaar(met); // eerst vastleggen, dan posten
-        await postToChannel(client, KANAAL(), rkHintPost(met.ronde), { knoppen: RK_KNOPPEN });
-        rkVerversHomes(client);
+        // Mislukt de post, dan komt hij niet terug: de hint staat vast en daarmee op de kaart. Alle Homes verversen dus altijd.
+        try { await postToChannel(client, KANAAL(), rkHintPost(met.ronde), { knoppen: RK_KNOPPEN }); }
+        finally { rkVerversHomes(client); }
       } else if (stap === 'stembord') {
         const s = rkStaat();
         rkBewaar({ ...s, ronde: { ...s.ronde, stembord: { kanaal: KANAAL(), ts: null } } }); // eerst vastleggen, dan posten
