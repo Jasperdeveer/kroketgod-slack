@@ -1,7 +1,8 @@
 // Rooktest: Kroketpunt (KROK), de kroketpunten als memecoin, met de echte index.js en het echte commando.
 // - /kroketgod wallet toont het eigen saldo en adres; koppel en ontkoppel bewaren in munt.json, met een u-zin bij elke fout
 //   (ongeldig, het adres van een ander lid, de botwallet, het contract), en een kleine-letteradres wordt checksum-vorm.
-// - De stand voor De Tempel geeft een lid alleen zijn eigen munt; een ander lid ziet zijn gekoppelde adres nergens.
+// - De stand voor De Tempel geeft een lid alleen zijn eigen munt. Het gekoppelde adres van een lid ziet een bondgenoot op de
+//   kaart Overboeken (tab Ik, app/ik-tab.js); wie geen bondgenoot is, ziet het nergens, niet in de stand en niet op Ik.
 // - Een synchronisatie zonder netwerk (de RPC wijst naar een dichte poort) mislukt netjes: scores onveranderd,
 //   laatsteSync onveranderd, laatsteRun met de reden, en het dashboard toont dat.
 // - De munt uit (instelling) of zonder contract: het commando zegt dat hij nog geslagen moet worden, zonder fout.
@@ -23,6 +24,9 @@
 //   zonder vijand, één schot per vijand, het Frituurkanon blijft hetzelfde), Verbondseer (zekere verbondszegen) en
 //   Gouden Verbond (teken in de ranglijst tot maandag). Op pauze niets; een opgeheven kas gaat naar de Vetpot, en zijn
 //   adres blijft geweigerd bij koppelen. De stand geeft kas en overboeken alleen met de eigen bondgenoten.
+// - De Tempel, tab Ik, met de echte stand: de kaarten Overboeken (adressen met kopieerknop, vandaag nog x van 10, met een
+//   botwallet de koppelmelding) en Verbondskas (saldo, doel met balk, Kies als doel, inleg, laatst); zonder verbond geen van
+//   beide (Review Focus 5).
 // De zaadzin is de openbaar bekende testzin; hij beheert niets van waarde.
 // Draaien: `node scripts/rooktest/munt.js` (vanuit de repo-root).
 'use strict';
@@ -49,6 +53,10 @@ require('./harnas.js')(async (h) => {
   const { backupBestanden } = require(path.join(repo, 'lib', 'backup.js'));
   const ledenAdres = adresDeriveerder(TESTZIN);
   const contract = getAddress(CONTRACT.toLowerCase());
+  // De tab Ik van De Tempel zoals de app hem tekent (app/ik-tab.js), met de echte stand; kaartIn haalt één kaart eruit.
+  const IkTab = require(path.join(repo, 'app', 'ik-tab.js'));
+  const ikVan = (id) => IkTab.ikHtml(h.index.appStand(id), [], { acties: [] });
+  const kaartIn = (html, label) => (new RegExp(`<section[^>]*aria-label="${label}"[\\s\\S]*?</section>`).exec(html) || [''])[0];
   const EIGEN = getAddress('0x52908400098527886e0f7030069857d2e4169ee7');
   const muntJson = () => h.lees('munt.json');
 
@@ -99,7 +107,10 @@ require('./harnas.js')(async (h) => {
   const sa = h.index.appStand('UA');
   h.ok(sa.munt && sa.munt.status === 'actief' && sa.munt.adres === EIGEN && sa.munt.eigen === true && sa.munt.gegevens.length === 8, 'stand UA: eigen munt met de acht gegevens');
   const sb = h.index.appStand('UB');
-  h.ok(sb.munt.adres === ledenAdres(muntJson().leden.UB.nummer) && !JSON.stringify(sb).includes(EIGEN), 'stand UB: eigen botadres, nergens het adres van UA');
+  h.ok(sb.munt.adres === ledenAdres(muntJson().leden.UB.nummer) && !JSON.stringify(sb).includes(EIGEN), 'stand UB (geen bondgenoot): eigen botadres, nergens het adres van UA');
+  const ikUB4 = ikVan('UB');
+  h.ok(ikUB4.includes(sb.munt.adres) && !ikUB4.includes(EIGEN) && !kaartIn(ikUB4, 'Overboeken') && !kaartIn(ikUB4, 'Verbondskas'),
+    'Ik-tab UB (geen verbond): het eigen adres, nergens dat van UA, geen kaart Overboeken of Verbondskas');
 
   // ── 5. Ontkoppelen ──
   a = await h.commando('UA', 'wallet ontkoppel');
@@ -520,8 +531,33 @@ require('./harnas.js')(async (h) => {
   h.ok(st.overboeken && gelijk(st.overboeken.adressen, [{ naam: 'Bravo', adres: ubAdres2 }]) && st.overboeken.kasAdres === kasAdres0 && st.overboeken.vandaagNog === 10,
     `stand UA: overboeken naar Bravo en de eigen kas (${JSON.stringify(st.overboeken)})`);
   const stUC = h.index.appStand('UC');
-  h.ok(stUC.munt.kas === null && stUC.munt.overboeken === null && !JSON.stringify(stUC).includes(kasAdres0) && !JSON.stringify(stUC).includes(ubAdres2),
-    'stand UC (geen verbond): geen kas, geen overboeken, nergens het adres van de kas of van Bravo');
+  h.ok(stUC.munt.kas === null && stUC.munt.overboeken === null && !JSON.stringify(stUC).includes(kasAdres0) && !JSON.stringify(stUC).includes(ubAdres2)
+    && !JSON.stringify(stUC).includes(EIGEN),
+  'stand UC (geen verbond): geen kas, geen overboeken, nergens het adres van de kas, van Bravo of het eigen adres van Alfa');
+
+  // De Tempel, tab Ik (Review Focus 5): Bravo is de bondgenoot van Alfa en ziet het eigen adres van Alfa op de kaart
+  // Overboeken; Charlie (geen verbond) ziet het nergens en krijgt geen van beide kaarten.
+  const ikUA = ikVan('UA');
+  const ikUB = ikVan('UB');
+  const ikUC = ikVan('UC');
+  const obUB = kaartIn(ikUB, 'Overboeken');
+  h.ok(gelijk(h.index.appStand('UB').munt.overboeken?.adressen, [{ naam: 'Alfa', adres: EIGEN }]) && obUB.includes(`data-munt-kopieer="${EIGEN}"`) && obUB.includes('Alfa')
+    && obUB.includes(`data-munt-kopieer="${kasAdres0}"`) && /vandaag nog 10 van 10/.test(obUB),
+  `Ik-tab Bravo (bondgenoot): het eigen adres van Alfa en de kas met kopieerknop op Overboeken, vandaag nog 10 van 10 (${obUB.slice(0, 600)})`);
+  h.ok(obUB.includes('Koppel uw eigen wallet om over te boeken. Ontvangen kan altijd.') && obUB.includes('data-munt-koppel') && !obUB.includes('Stuur KROK in MetaMask'),
+    'Ik-tab Bravo (botwallet): de koppelmelding met de koppelknop, geen uitleg voor MetaMask');
+  const obUA = kaartIn(ikUA, 'Overboeken');
+  h.ok(obUA.includes(`data-munt-kopieer="${ubAdres2}"`) && obUA.includes('Bravo') && obUA.includes(`data-munt-kopieer="${kasAdres0}"`) && !obUA.includes('data-munt-koppel'),
+    `Ik-tab Alfa (eigen wallet): Bravo en de kas met kopieerknop, geen koppelknop (${obUA.slice(0, 600)})`);
+  const kasUA = kaartIn(ikUA, 'Verbondskas');
+  h.ok(kasUA.includes('0 kroketpunten') && kasUA.includes('Doel: <b>Verbondsschild</b> (30)') && /<progress class="kg-balk" value="0" max="30"/.test(kasUA)
+    && ['verbondskanon', 'verbondseer', 'gouden_verbond'].every((s) => kasUA.includes(`data-kas-doel="${s}"`)) && !kasUA.includes('data-kas-doel="verbondsschild"')
+    && kasUA.includes('Kies als doel') && kasUA.includes('Uw doel'),
+  `Ik-tab Alfa: de Verbondskas met saldo, doel en balk, en Kies als doel bij de andere drie (${kasUA.slice(0, 600)})`);
+  h.ok(ikUA.indexOf('aria-label="Kroketpunt (KROK)"') < ikUA.indexOf('aria-label="Overboeken"') && ikUA.indexOf('aria-label="Overboeken"') < ikUA.indexOf('aria-label="Verbondskas"'),
+    'Ik-tab Alfa: Overboeken en Verbondskas onder de KROK-kaart');
+  h.ok(!ikUC.includes(EIGEN) && !ikUC.includes(kasAdres0) && !ikUC.includes(ubAdres2) && !kaartIn(ikUC, 'Overboeken') && !kaartIn(ikUC, 'Verbondskas'),
+    'Ik-tab Charlie (geen verbond): geen kaart Overboeken of Verbondskas, nergens een adres van Alfa, Bravo of de kas');
 
   // Storten tot 30: het Verbondsschild. Eerst staat er 20 in (ook op de keten), dan stort Alfa 4 en 6 uit MetaMask.
   zetKas(20);
@@ -532,6 +568,10 @@ require('./harnas.js')(async (h) => {
   keten.legeBlokken(2);
   await ronde();
   h.ok(kas0().saldo === 24 && powerups('UA').length === 0 && !posten().some((t) => /spaarde samen/.test(t)), `24 in de kas: nog niets ingewisseld (${JSON.stringify(kas0())})`);
+  const kasUB = kaartIn(ikVan('UB'), 'Verbondskas');
+  h.ok(kasUB.includes('24 kroketpunten') && /<progress class="kg-balk" value="24" max="30"/.test(kasUB) && kasUB.includes('nog 6 te gaan')
+    && kasUB.includes('Inleg: u 20 · Alfa 4') && kasUB.includes('Laatst: Alfa stortte 4 kroketpunten.'),
+  `Ik-tab Bravo: de Verbondskas na de storting, met inleg en de laatste regel (${kasUB})`);
   pushVoor = pushes.length;
   await keten.lidStuurt(EIGEN, kasAdres0, 6);
   keten.legeBlokken(2);

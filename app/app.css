@@ -1920,6 +1920,21 @@ button.vd-open:disabled { opacity: .55; }
 .munt-gegevens { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 10px; }
 .munt-tip { margin: 0; color: var(--dim); font-size: 13px; line-height: 1.4; }
 .munt-link, .munt-koppel { text-align: center; text-decoration: none; }
+/* Kroketpunt 2 op Ik (ik-tab.js): de kaart Overboeken (adressen kort in beeld, kopieerknop geeft het hele adres) en de
+   kaart Verbondskas (doel met de gewone kg-balk, de vier beloningen met Kies als doel). Een rij: naam, waarde, knop. */
+.munt-melding { margin: 0; padding: 10px 12px; border-radius: 12px; background: var(--goud-zacht); line-height: 1.4; }
+.munt-adressen, .kas-beloningen { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 6px; }
+.munt-adressen li, .kas-beloningen li { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; align-items: center; gap: 10px; min-height: 44px; }
+.munt-adressen-naam { overflow: hidden; font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
+.munt-adressen code { color: var(--goud-licht); font-size: 13px; }
+.kas-kaart .tl-voortgang { margin-top: 0; }
+/* Een beloning: de naam met de prijs eronder, rechts de knop (of "Uw doel"), zodat de hele naam op 375 px past. */
+.kas-beloningen li { grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "naam knop" "prijs knop"; gap: 0 10px; }
+.kas-beloning-naam { grid-area: naam; font-weight: 600; overflow-wrap: anywhere; }
+.kas-beloning-prijs { grid-area: prijs; color: var(--goud); font-size: 13px; font-variant-numeric: tabular-nums; }
+.kas-kies, .kas-beloning-doel { grid-area: knop; width: 8rem; min-height: 44px; }
+.kas-beloning-doel { display: grid; place-items: center; color: var(--goud-licht); font-size: 14px; font-weight: 600; }
+.kas-beloning--doel .kas-beloning-naam { color: var(--goud-licht); }
 .ik-rijen > li + li { border-top: 1px solid var(--lijn); }
 .ik-rij {
   display: flex; align-items: center; gap: 12px; width: 100%; min-height: 52px; padding: 8px 14px; border: 0; background: none;

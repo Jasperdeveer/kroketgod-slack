@@ -1,5 +1,6 @@
 // De Tempel 2.0, Ik (spec §5): uw portret met de roemring naar de volgende rang, drie cijfertegels (punten, positie,
-// roem), uw titels als raster (nog niet behaalde gedimd), de rijen "Van u" (de opties van de Home-keuzelijsten
+// roem), uw titels als raster (nog niet behaalde gedimd), de KROK-kaart met daaronder (alleen in een verbond) de kaarten
+// Overboeken en Verbondskas, de rijen "Van u" (de opties van de Home-keuzelijsten
 // home_menu_status en home_menu_commandos, plus de ACTIES met tab 'ik') en de rij Instellingen, die het bestaande Ik-scherm
 // (meldingen, Face ID, uitloggen, in app.js) erin duwt. De sectie Beheer (ACTIES met tab 'ik' en sectie 'beheer') staat er
 // alleen voor de beheerder; staat er nog niets in, dan een rustige regel. Een Home-optie opent het venster van de bot in
@@ -92,13 +93,16 @@
       + `<ul class="ik-titels tl-raster" aria-label="Titels">${[...aan, ...uit].map(kaart).join('')}</ul></section>`;
   }
 
+  // De kopieerknop van de munt-kaarten; de klik staat onderaan (data-munt-kopieer).
+  const kopieer = (waarde, wat) => `<button type="button" class="knop knop--klein munt-kopieer" data-munt-kopieer="${esc(waarde)}" aria-label="Kopieer ${esc(wat)}">Kopieer</button>`;
+  const KOPPELKNOP = '<button type="button" class="knop knop--breed munt-koppel" data-munt-koppel="1">Koppel uw eigen wallet</button>';
+
   // Kroketpunt (KROK, lib/munt.js muntVoorLid via de stand): het eigen saldo, het adres met kopieerknop, de link naar de
   // verkenner en bij een eigen wallet de gegevens voor de wallet-app. Alle tekst komt van de server (taal op één plek).
   // Uit of nog geen contract: alleen de zin, geen knoppen. Kopiëren en koppelen gaan via data-munt-* (zie onder).
   function muntHtml(stand) {
     const m = stand && stand.munt;
     if (!m || typeof m !== 'object' || !m.titel) return '';
-    const kopieer = (waarde, wat) => `<button type="button" class="knop knop--klein munt-kopieer" data-munt-kopieer="${esc(waarde)}" aria-label="Kopieer ${esc(wat)}">Kopieer</button>`;
     let binnen = lijst(m.regels).map((r) => `<p class="munt-regel">${esc(r)}</p>`).join('');
     if (m.status === 'actief' && typeof m.adres === 'string' && m.adres) {
       binnen += `<div class="munt-adres"><small>${m.eigen ? 'Uw eigen wallet' : 'Uw botwallet'}</small><code>${esc(m.adres)}</code>${kopieer(m.adres, 'uw adres')}</div>`;
@@ -111,9 +115,82 @@
           + '</ul>';
       }
       if (m.tip) binnen += `<p class="munt-tip">${esc(m.tip)}</p>`;
-      binnen += `<button type="button" class="knop knop--breed munt-koppel" data-munt-koppel="1">${m.eigen ? 'Andere wallet koppelen' : 'Koppel uw eigen wallet'}</button>`;
+      binnen += m.eigen ? '<button type="button" class="knop knop--breed munt-koppel" data-munt-koppel="1">Andere wallet koppelen</button>' : KOPPELKNOP;
     }
     return `<section class="ik-sectie munt" aria-label="${esc(m.titel)}"><h2 class="tl-kop">🪙 ${esc(m.titel)}</h2><div class="kaart munt-kaart">${binnen}</div></section>`;
+  }
+
+  // ── Kroketpunt 2: de kaarten Overboeken en Verbondskas onder de KROK-kaart (spec "Wat leden zien in De Tempel") ──
+  // De gegevens komen uit de stand (lib/munt.js overboekVoorLid en lib/verbondskas.js kasVoorLid, door de witte lijst van
+  // lib/appstand.js). Wie in geen verbond zit, krijgt null en dus geen kaart. De adressen in de stand zijn alleen die van de
+  // eigen bondgenoten en de eigen kas: deze kaarten tonen niets anders (Review Focus 5).
+  const DAGGRENS = 10; // lib/muntoverboeking.js DAGGRENS: zoveel kroketpunten boekt een lid per dag hoogstens over
+  const kroketpunten = (n) => `${n} ${n === 1 ? 'kroketpunt' : 'kroketpunten'}`;
+  const tekstVan = (x) => (typeof x === 'string' && x ? x : '');
+  // In beeld kort (0x1a2b…9f3c, zoals MetaMask het toont); de kopieerknop geeft het hele adres.
+  const kortAdres = (a) => (a.length > 12 ? `${a.slice(0, 6)}…${a.slice(-4)}` : a);
+
+  // Overboeken: de adressen van de bondgenoten en de kas met kopieerknop en "vandaag nog x van 10". Kan het (nog) niet,
+  // dan de reden van de server (melding) in plaats van de uitleg voor MetaMask; met een botwallet ook de koppelknop.
+  function overboekenHtml(stand) {
+    const m = stand && stand.munt;
+    const o = m && typeof m === 'object' ? m.overboeken : null;
+    if (!o || typeof o !== 'object') return '';
+    let binnen = '';
+    if (o.nieuweKrok && tekstVan(o.nieuweKrokTekst)) {
+      binnen += `<p class="munt-melding">${esc(o.nieuweKrokTekst)}</p>`;
+      if (tekstVan(o.contract)) binnen += `<div class="munt-adres"><small>Het contract van KROK</small><code>${esc(o.contract)}</code>${kopieer(o.contract, 'het contractadres van KROK')}</div>`;
+    }
+    if (o.kan) binnen += '<p class="munt-regel">Stuur KROK in MetaMask: Verzenden → KROK → plak een adres.</p>';
+    else if (tekstVan(o.melding)) binnen += `<p class="munt-melding">${esc(o.melding)}</p>`;
+    const rijen = lijst(o.adressen).filter((a) => a && typeof a.naam === 'string' && tekstVan(a.adres)).map((a) => [a.naam, a.adres, `het adres van ${a.naam}`]);
+    if (tekstVan(o.kasAdres)) rijen.push(['Verbondskas', o.kasAdres, 'het adres van uw verbondskas']);
+    if (rijen.length) {
+      binnen += `<ul class="munt-adressen" aria-label="Adressen om naar over te boeken">${rijen.map(([naam, adres, wat]) => `<li><span class="munt-adressen-naam">${esc(naam)}</span>`
+        + `<code>${esc(kortAdres(adres))}</code>${kopieer(adres, wat)}</li>`).join('')}</ul>`;
+    }
+    binnen += `<p class="munt-tip">Alleen naar uw bondgenoten en uw kas, hoogstens ${DAGGRENS} per dag.</p>`;
+    if (tekstVan(o.contractTekst)) binnen += `<p class="munt-tip">${esc(o.contractTekst)}</p>`;
+    if (!m.eigen) binnen += KOPPELKNOP;
+    const nog = Math.max(0, Math.min(DAGGRENS, getal(o.vandaagNog)));
+    return '<section class="ik-sectie overboeken" aria-label="Overboeken">'
+      + `<h2 class="tl-kop"><span aria-hidden="true">📤</span> Overboeken <span class="ik-aantal">vandaag nog ${nog} van ${DAGGRENS}</span></h2>`
+      + `<div class="kaart munt-kaart">${binnen}</div></section>`;
+  }
+
+  // Verbondskas: saldo, het doel met een voortgangsbalk (<progress>, zoals elders in De Tempel: geen style=), de vier
+  // beloningen met "Kies als doel" (opent het scherm kas met dat doel al gekozen: dezelfde weg als /kroketgod kas doel),
+  // de inleg (het eigen deel als "u") en de laatste regel.
+  function kasHtml(stand) {
+    const m = stand && stand.munt;
+    const k = m && typeof m === 'object' ? m.kas : null;
+    if (!k || typeof k !== 'object') return '';
+    const saldo = Math.max(0, getal(k.saldo));
+    const beloningen = lijst(k.beloningen).filter((b) => b && typeof b.sleutel === 'string' && b.sleutel);
+    const doel = beloningen.find((b) => b.sleutel === k.doel) || null;
+    const prijs = getal(k.prijs) > 0 ? getal(k.prijs) : null;
+    let binnen = '';
+    if (doel && prijs) {
+      binnen += `<p class="munt-regel">Doel: <b>${esc(doel.naam)}</b> (${prijs})</p>`
+        + `<div class="tl-voortgang"><progress class="kg-balk" value="${Math.min(saldo, prijs)}" max="${prijs}" aria-label="Voortgang naar het doel">${saldo}/${prijs}</progress>`
+        + `<div class="tl-balk-uitleg"><span><b>${saldo}/${prijs}</b></span><span>${saldo >= prijs ? 'het saldo is genoeg' : `nog ${prijs - saldo} te gaan`}</span></div></div>`;
+    } else binnen += '<p class="munt-regel">U hebt nog geen doel gekozen. Kies er hieronder een.</p>';
+    if (beloningen.length) {
+      binnen += `<ul class="kas-beloningen" aria-label="De beloningen">${beloningen.map((b) => {
+        const gekozen = !!doel && b.sleutel === doel.sleutel;
+        return `<li${gekozen ? ' class="kas-beloning--doel"' : ''}><span class="kas-beloning-naam">${esc(b.naam)}</span><small class="kas-beloning-prijs">${kroketpunten(getal(b.prijs))}</small>`
+          + (gekozen ? '<span class="kas-beloning-doel">Uw doel</span>'
+            : `<button type="button" class="knop knop--klein kas-kies" data-kas-doel="${esc(b.sleutel)}" aria-label="${esc(`Kies als doel: ${b.naam}`)}">Kies als doel</button>`)
+          + '</li>';
+      }).join('')}</ul>`;
+    }
+    const ik = stand.ik && typeof stand.ik.naam === 'string' ? stand.ik.naam : null;
+    const inleg = lijst(k.inleg).filter((i) => i && typeof i.naam === 'string');
+    if (inleg.length) binnen += `<p class="munt-tip">Inleg: ${inleg.map((i) => `${esc(i.naam === ik ? 'u' : i.naam)} ${getal(i.bedrag)}`).join(' · ')}</p>`;
+    if (tekstVan(k.laatst)) binnen += `<p class="munt-tip">Laatst: ${esc(k.laatst)}</p>`;
+    return '<section class="ik-sectie kas" aria-label="Verbondskas">'
+      + `<h2 class="tl-kop"><span aria-hidden="true">🔗</span> Verbondskas <span class="ik-aantal">${kroketpunten(saldo)}</span></h2>`
+      + `<div class="kaart munt-kaart kas-kaart">${binnen}</div></section>`;
   }
 
   // ikHtml(stand, homeBlokken, { acties }): homeBlokken (Tempel.homeBlokken) levert de rijen uit de Home-keuzelijsten;
@@ -122,7 +199,7 @@
     if (!stand || typeof stand !== 'object' || !stand.ik || typeof stand.ik !== 'object') return '';
     const acties = (opties && opties.acties) || Acties.ACTIES;
     const home = Array.isArray(homeBlokken) ? homeBlokken : [];
-    let html = portretHtml(stand.ik) + tegelsHtml(stand.ik) + titelsHtml(stand) + muntHtml(stand);
+    let html = portretHtml(stand.ik) + tegelsHtml(stand.ik) + titelsHtml(stand) + muntHtml(stand) + overboekenHtml(stand) + kasHtml(stand);
 
     const eigen = [];
     for (const [menu, standaard] of [[MENU_STATUS, '📖'], [MENU_COMMANDOS, '⌨️']]) {
@@ -148,7 +225,7 @@
     return html;
   }
 
-  const api = { ringBoog, ikHtml, muntHtml };
+  const api = { ringBoog, ikHtml, muntHtml, overboekenHtml, kasHtml };
   if (typeof document === 'undefined') return api;
 
   // ── In de browser: tekenen bij een nieuwe stand of Home, en de tikken ──
@@ -202,6 +279,8 @@
     window.Actiescherm.stuurHomeKeuze(t.dataset.ikMenu, t.dataset.ikKeuze, { vorigePunten: ik ? ik.punten : undefined, terugNaar: 'Ik' });
   });
   // Kroketpunt: een adres of gegeven kopiëren; koppelen opent het walletscherm (app/acties.js) met koppelen gekozen.
+  // Kies als doel opent het scherm kas met dat doel al gekozen; de grote knop stuurt daar /kroketgod kas doel <sleutel>
+  // (dezelfde weg als het menu, en één tik extra omdat een kas met genoeg saldo meteen inwisselt).
   document.addEventListener('click', async (ev) => {
     const k = ev.target.closest('#ik [data-munt-kopieer]');
     if (k) {
@@ -210,7 +289,9 @@
       catch { T.toast('Kopiëren lukte niet. Houd de tekst ingedrukt om hem zelf te kopiëren.'); }
       return;
     }
-    if (ev.target.closest('#ik [data-munt-koppel]')) window.Actiescherm.open('wallet', { vooraf: { soort: 'koppelen' } });
+    if (ev.target.closest('#ik [data-munt-koppel]')) { window.Actiescherm.open('wallet', { vooraf: { soort: 'koppelen' } }); return; }
+    const d = ev.target.closest('#ik [data-kas-doel]');
+    if (d) window.Actiescherm.open('kas', { vooraf: { soort: 'doel', doel: d.dataset.kasDoel } });
   });
   document.addEventListener('animationstart', (ev) => {
     if (ev.animationName === 'ik-ring-in' && ev.target.closest && ev.target.closest('#ik')) ringGezien = ev.target.getAttribute('stroke-dasharray');
