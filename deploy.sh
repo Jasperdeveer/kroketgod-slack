@@ -94,11 +94,11 @@ done
 ssh "$SERVER" "mkdir -p '${SERVER_PAD}/lib/munt' '${SERVER_PAD}/fonts' '${SERVER_PAD}/scripts'"
 scp -q "${LOKAAL_PAD}/lib/"*.js "${SERVER}:${SERVER_PAD}/lib/"
 info "  lib/ ($(ls -1 "${LOKAAL_PAD}/lib/"*.js | wc -l | tr -d ' ') modules)"
-# Kroketpunt (KROK): het contractbestand (geen .js, dus niet in de glob hierboven) en de twee eigenaarsscripts uit
-# docs/kroketpunt-eigenaar.md. lib/munt/evmproef.js is alleen voor de tests en blijft thuis.
+# Kroketpunt (KROK): het contractbestand (geen .js, dus niet in de glob hierboven) en de drie eigenaarsscripts uit
+# docs/kroketpunt-eigenaar.md. lib/munt/evmproef.js en lib/munt/evmketen.js zijn alleen voor de tests en blijven thuis.
 scp -q "${LOKAAL_PAD}/lib/munt/Kroketpunt.json" "${SERVER}:${SERVER_PAD}/lib/munt/"
-scp -q "${LOKAAL_PAD}/scripts/munt-sleutel.js" "${LOKAAL_PAD}/scripts/munt-uitrol.js" "${SERVER}:${SERVER_PAD}/scripts/"
-info "  lib/munt/Kroketpunt.json, scripts/munt-sleutel.js, scripts/munt-uitrol.js"
+scp -q "${LOKAAL_PAD}/scripts/munt-sleutel.js" "${LOKAAL_PAD}/scripts/munt-uitrol.js" "${LOKAAL_PAD}/scripts/munt-faucetsleutel.js" "${SERVER}:${SERVER_PAD}/scripts/"
+info "  lib/munt/Kroketpunt.json, scripts/munt-sleutel.js, scripts/munt-uitrol.js, scripts/munt-faucetsleutel.js"
 scp -q "${LOKAAL_PAD}/fonts/"* "${SERVER}:${SERVER_PAD}/fonts/"
 info "  fonts/"
 # De Fluent-figuren voor de Emojigieterij: ruim 1.500 kleine SVG's, dus in één keer als tar over ssh.

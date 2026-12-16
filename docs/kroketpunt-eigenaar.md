@@ -9,6 +9,10 @@ Elk lid krijgt een botwallet die de Kroket God beheert. Wie de munt in een eigen
 eigen adres. Doorsturen kan in een wallet-app, maar de bot zet elke nacht alles terug naar de stand van de
 ranglijst.
 
+Met versie 2 van het contract (zie "Overstap naar versie 2" hieronder) is de keten binnen een minuut bij, staat elke
+betaling in het spel als eigen overboeking op de keten, telt een overboeking in MetaMask naar een bondgenoot of de
+verbondskas in het spel, en vult de bot zelf test-ETH bij.
+
 ## Eenmalig door de eigenaar
 
 Alle commando's draaien op de server (`ssh jspr@100.101.216.108`).
@@ -68,6 +72,103 @@ munt daar opnieuw importeren met het nieuwe contractadres.
 
 De zaadzin staat alleen in de `.env` op de server: niet in git, logs, het dashboard of berichten.
 
+## Overstap naar versie 2: overboeken en test-ETH
+
+Met versie 1 kan de bot alleen saldi gelijkzetten. Met versie 2 boekt hij ook elke betaling als eigen overboeking, en
+pas dan werken overboeken in MetaMask, de verbondskas en het bijvullen van test-ETH. Leden, nummers en gekoppelde
+wallets blijven; KROK krijgt wel een nieuw contractadres.
+
+Voordat je begint:
+
+- De bot met Kroketpunt 2 staat op de server (de deploy is gedaan).
+- Er staat test-ETH op de botwallet: dashboard, pagina Kroketpunt, tegel "Test-ETH van de bot". De overstap kost rond
+  0,00001.
+
+Stappen:
+
+1. Besluit dat je overstapt. Niemand anders start het script; jij draait het in stap 3.
+
+2. Zet KROK uit: dashboard, pagina Kroketpunt, paneel "Kroketpunt (KROK)", vinkje "Kroketpunt (KROK) aan" uit. Het
+   vinkje slaat zichzelf op. Druk tijdens de overstap niet op "Nu synchroniseren": die knop werkt ook met KROK uit en
+   zou het oude contract weer vullen.
+
+3. Sla versie 2 op de server:
+
+   ```bash
+   ssh jspr@100.101.216.108
+   docker exec kroketgod node scripts/munt-uitrol.js --nieuwe-versie
+   ```
+
+   Het script slaat het nieuwe contract met de botwallet als eigenaar, doet een zelftest, zet op het oude contract
+   alle saldi op 0 en schrijft daarna in één keer `munt.json` bij. Dat duurt hooguit een paar minuten. Aan het eind
+   staat er "Gelukt. munt.json staat op versie 2 met het nieuwe contract." met een link naar de nieuwe munt.
+
+   - Staat er "Zet KROK eerst uit op het dashboard; daarna kan de overstap.": doe eerst stap 2.
+   - Staat er "Overstap mislukt bij ...; munt.json is niet veranderd": er is niets kapot, de bot draait nog op
+     versie 1. Draai hetzelfde commando later opnieuw. Een nieuw contract dat al geslagen was, blijft ongebruikt
+     staan; dat kost alleen wat test-ETH.
+
+4. Maak een Secret API Key bij Coinbase: ga naar https://portal.cdp.coinbase.com/api-keys/secret, kies het project,
+   open het tabblad Secret API Keys, klik op Create API key en kies het algoritme Ed25519. Het venster toont het id en
+   het geheim maar één keer, dus laat het open tot stap 5 klaar is.
+
+5. Zet de sleutel op de server. Gebruik `ssh -t`, want het script vraagt om invoer:
+
+   ```bash
+   ssh -t jspr@100.101.216.108 docker exec -it kroketgod node scripts/munt-faucetsleutel.js
+   ```
+
+   Plak eerst het id en dan het geheim. Het geheim zie je niet terwijl je het plakt. Het script vraagt als proef één
+   keer test-ETH aan voor de botwallet en schrijft de sleutel pas in de `.env` als dat lukt. Zegt het "er is niets
+   geschreven", controleer dan id en geheim of probeer het later opnieuw. Lukt het wel, herstart dan de bot zodat hij
+   de sleutel inleest:
+
+   ```bash
+   ssh jspr@100.101.216.108 docker restart kroketgod
+   ```
+
+6. Zet op het dashboard, paneel "Kroketpunt (KROK)", drie vinkjes aan: "Kroketpunt (KROK) aan", "Overboeken" en
+   "Test-ETH automatisch bijvullen". Binnen een minuut draait de eerste ronde; die zet alle saldi op het nieuwe
+   contract gelijk aan de ranglijst. Klopt alles, dan staat bij "Faucet-sleutel" aanwezig en bij "Laatste poging"
+   klaar.
+
+Wie KROK al in MetaMask had, moet de munt daar opnieuw toevoegen met het nieuwe contractadres. De Tempel zegt dat twee
+weken lang op de wallet-kaart, met het adres erbij.
+
+### Als een transactie van de bot blijft hangen
+
+Normaal is een transactie van de bot binnen een paar seconden bevestigd. De bot wacht per transactie hoogstens twee
+minuten. Staat er daarna nog een transactie van de botwallet open, dan doet elke ronde alleen het lezen van
+overboekingen uit MetaMask. Boeken, gelijkzetten en test-ETH aanvragen wachten tot de transactie bevestigd is of door
+het netwerk is weggegooid. Het spel merkt er niets van: nieuwe boekingen wachten in de rij, en de eerste ronde daarna
+zet alle saldi recht.
+
+Waar je het ziet, op de pagina Kroketpunt van het dashboard:
+
+- Paneel "Kroketpunt (KROK)", rij "Laatste poging": "klaar" met de reden "openstaand" zolang er een transactie
+  open staat. Bij een fout staat daar "fout" met de reden.
+- Geeft de bot drie rondes op rij dezelfde fout, dan staat er in rood "Vastgelopen: dezelfde fout 3 rondes op rij",
+  met de reden, bijvoorbeeld als de test-ETH op is of het netwerk niet bereikbaar is. De bot blijft het elke ronde
+  proberen.
+- Staat er langer dan een kwartier "er loopt nu een ronde" bovenaan het paneel, dan zit de bot zelf vast.
+
+Wat je kunt doen, in deze volgorde:
+
+1. Wacht een kwartier. Base Sepolia is een testnetwerk en kan traag zijn.
+2. Open de botwallet op Basescan: klik in het paneel op het adres bij "Botwallet". Daar zie je of er een transactie
+   wacht (pending) of mislukt is.
+3. Kijk naar de tegel "Test-ETH van de bot". Staat er "onder 0,0002", stuur dan zelf test-ETH naar de botwallet met
+   de faucet van Coinbase (stap 2 van "Eenmalig door de eigenaar"). Met Test-ETH aan en een faucet-sleutel vraagt de
+   bot het binnen tien minuten zelf aan, maar niet zolang er een transactie van hem open staat.
+4. Pas als laatste: herstart de bot.
+
+   ```bash
+   ssh jspr@100.101.216.108 docker restart kroketgod
+   ```
+
+   Een herstart haalt een hangende transactie niet weg, want die staat bij het netwerk en niet bij de bot. Hij helpt
+   wel als de bot zelf vastzit. Zodra hij weer draait, volgt binnen een halve minuut de volgende ronde.
+
 ## Voor leden: KROK in MetaMask op de iPhone
 
 De menu's in MetaMask kunnen per versie iets anders heten. De kaart Kroketpunt (KROK) op de tab Ik in De Tempel
@@ -88,5 +189,5 @@ heeft bij elk gegeven een kopieerknop.
 5. Kies het netwerk Base Sepolia en importeer de munt (Tokens, Token importeren) met het contractadres van de
    kaart. Symbool KROK en 0 decimalen vult MetaMask meestal zelf in.
 
-Na de eerstvolgende nacht (05:10) staan uw kroketpunten als KROK in MetaMask. Terug naar de botwallet kan altijd:
-"Terug naar de botwallet" in De Tempel, of `/kroketgod wallet ontkoppel`.
+Na de eerstvolgende nacht (05:10), met versie 2 binnen een minuut, staan uw kroketpunten als KROK in MetaMask. Terug
+naar de botwallet kan altijd: "Terug naar de botwallet" in De Tempel, of `/kroketgod wallet ontkoppel`.
