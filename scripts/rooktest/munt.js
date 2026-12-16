@@ -2,7 +2,8 @@
 // - /kroketgod wallet toont het eigen saldo en adres; koppel en ontkoppel bewaren in munt.json, met een u-zin bij elke fout
 //   (ongeldig, het adres van een ander lid, de botwallet, het contract), en een kleine-letteradres wordt checksum-vorm.
 // - De stand voor De Tempel geeft een lid alleen zijn eigen munt. Het gekoppelde adres van een lid ziet een bondgenoot op de
-//   kaart Overboeken (tab Ik, app/ik-tab.js); wie geen bondgenoot is, ziet het nergens, niet in de stand en niet op Ik.
+//   kaart Overboeken (tab Ik, app/ik-tab.js); wie geen bondgenoot is (geen verbond of een ander verbond), ziet het
+//   nergens, niet in de stand en niet op Ik.
 // - Een synchronisatie zonder netwerk (de RPC wijst naar een dichte poort) mislukt netjes: scores onveranderd,
 //   laatsteSync onveranderd, laatsteRun met de reden, en het dashboard toont dat.
 // - De munt uit (instelling) of zonder contract: het commando zegt dat hij nog geslagen moet worden, zonder fout.
@@ -558,6 +559,42 @@ require('./harnas.js')(async (h) => {
     'Ik-tab Alfa: Overboeken en Verbondskas onder de KROK-kaart');
   h.ok(!ikUC.includes(EIGEN) && !ikUC.includes(kasAdres0) && !ikUC.includes(ubAdres2) && !kaartIn(ikUC, 'Overboeken') && !kaartIn(ikUC, 'Verbondskas'),
     'Ik-tab Charlie (geen verbond): geen kaart Overboeken of Verbondskas, nergens een adres van Alfa, Bravo of de kas');
+
+  // Fix 1 (Review Focus 5): een lid van een ánder verbond. Delta en Echo sluiten een eigen verbond (de echte weg, met een
+  // eigen kas 1 en een doel); zij zien op Ik en in de stand alleen elkaar en hun eigen kas, nooit het adres van Alfa, van
+  // Bravo of van kas 0. Andersom zien Alfa en Bravo niets van Delta, Echo of kas 1. Daarna de oude allianties en kassen
+  // terug, zodat de nummering van de rest van deze sectie gelijk blijft.
+  const allianties12 = h.lees('allianties.json');
+  const kassen12 = kasJson();
+  await h.commando('UD', 'alliantie Echo');
+  const kasDE = Object.values(kasJson().kassen).find((k) => gelijk([...(k.leden || [])].sort(), ['UD', 'UE']));
+  h.ok(kasDE && kasDE.nummer !== 0 && kas0().leden?.includes('UA'), `Delta en Echo: een eigen verbond met een eigen kas (${JSON.stringify(kasJson().kassen)})`);
+  await h.commando('UD', 'kas doel verbondseer');
+  const kasAdresDE = ledenAdres.kasAdres(kasDE ? kasDE.nummer : -1);
+  const ueAdres = ledenAdres(muntJson().leden.UE.nummer);
+  const udAdres = ledenAdres(muntJson().leden.UD.nummer);
+  const vreemdVoorDE = [EIGEN, kasAdres0, ubAdres2];
+  for (const [id, naam, maat, maatAdres] of [['UD', 'Delta', 'Echo', ueAdres], ['UE', 'Echo', 'Delta', udAdres]]) {
+    const stand = h.index.appStand(id);
+    const json = JSON.stringify(stand);
+    const ik = ikVan(id);
+    const kasKaart = kaartIn(ik, 'Verbondskas');
+    const obKaart = kaartIn(ik, 'Overboeken');
+    h.ok(!vreemdVoorDE.some((x) => json.includes(x)) && !vreemdVoorDE.some((x) => ik.includes(x)),
+      `stand en Ik-tab ${naam} (ander verbond): nergens het eigen adres van Alfa, kas 0 of Bravo`);
+    h.ok(stand.munt.kas?.doel === 'verbondseer' && gelijk(stand.munt.overboeken?.adressen, [{ naam: maat, adres: maatAdres }]) && stand.munt.overboeken?.kasAdres === kasAdresDE
+      && kasKaart.includes('Doel: <b>Verbondseer</b> (25)') && obKaart.includes(`data-munt-kopieer="${maatAdres}"`) && obKaart.includes(`data-munt-kopieer="${kasAdresDE}"`),
+    `stand en Ik-tab ${naam}: de eigen kas (doel Verbondseer) en alleen ${maat} en kas ${kasDE?.nummer} op Overboeken (${JSON.stringify(stand.munt.overboeken)})`);
+  }
+  for (const [id, naam] of [['UA', 'Alfa'], ['UB', 'Bravo']]) {
+    const alles = JSON.stringify(h.index.appStand(id)) + ikVan(id);
+    h.ok(![kasAdresDE, udAdres, ueAdres].some((x) => alles.includes(x)) && h.index.appStand(id).munt.kas?.doel === 'verbondsschild',
+      `stand en Ik-tab ${naam}: nergens Delta, Echo of hun kas; de eigen kas houdt zijn doel`);
+  }
+  await rustig();
+  h.schrijf('allianties.json', allianties12);
+  h.schrijf('verbondskas.json', kassen12);
+  h.ok(gelijk(kasJson(), kassen12) && !h.index.appStand('UD').munt.kas, 'de allianties en kassen van vóór Delta en Echo staan terug');
 
   // Storten tot 30: het Verbondsschild. Eerst staat er 20 in (ook op de keten), dan stort Alfa 4 en 6 uit MetaMask.
   zetKas(20);
