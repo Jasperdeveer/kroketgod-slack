@@ -11926,7 +11926,7 @@ function muntKoppelCodeVoor(userId) {
 async function muntKoppelViaMetaMask({ code, adres, handtekening } = {}) {
   const fout = (soort) => ({ ok: false, tekst: muntKoppelCode.FOUTEN[soort] });
   const gelezen = muntKoppelKluis.lees(code);
-  if (gelezen.fout) return fout(gelezen.fout);
+  if (gelezen.fout && gelezen.fout !== 'gebruikt') return fout(gelezen.fout);
   const staat = muntStaat();
   if (!instelling('muntAan') || !staat.contract || !muntLedenAdres()) return { ok: false, tekst: munt.koppelTekst({ fout: 'uit' }) };
   const userId = Object.keys(staat.leden || {}).find((id) => staat.leden[id]?.nummer === gelezen.nummer);
@@ -11934,6 +11934,9 @@ async function muntKoppelViaMetaMask({ code, adres, handtekening } = {}) {
   if ((await magApp(userId)) !== 'ja') return fout('toegang');
   if (!muntKoppelCode.toetsHandtekening(code, adres, handtekening)) return fout('handtekening');
   const nogEens = muntKoppelKluis.lees(code); // tijdens magApp kan dezelfde code al gebruikt zijn
+  if (nogEens.fout === 'gebruikt' && muntStaat().leden[userId]?.eigen?.toLowerCase() === adres.toLowerCase()) {
+    return { ok: true, tekst: muntKoppelCode.AL_GEKOPPELD };
+  }
   if (nogEens.fout) return fout(nogEens.fout);
   const uitkomst = muntKoppel(userId, adres, muntStaat(), 'MetaMask');
   if (uitkomst.adres) muntKoppelKluis.gebruik(code);

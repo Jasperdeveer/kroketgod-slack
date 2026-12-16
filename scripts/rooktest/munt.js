@@ -845,7 +845,12 @@ require('./harnas.js')(async (h) => {
     h.ok(muntJson().leden.UB.eigen === mm.address && muntJson().leden.UB.kroketVoorContract === nuContract, 'munt.json: UB heeft de MetaMask-wallet, in checksum-vorm');
     h.ok(/koppelde een eigen wallet \(MetaMask\)/.test(log.slice(logVoor)) && !log.slice(logVoor).includes(mm.address), 'log: wie koppelde via MetaMask, zonder adres');
     u = await koppelVia({ code, adres: mm.address, handtekening: await mm.signMessage(koppelBericht(code)) });
-    h.ok(!u.ok && /al gebruikt/.test(u.tekst), `dezelfde code nog eens: al gebruikt (${u.tekst})`);
+    h.ok(u.ok && /al gekoppeld/.test(u.tekst) && muntJson().leden.UB.eigen === mm.address, `dezelfde code en wallet nog eens (de pagina is opnieuw geladen): al gekoppeld (${u.tekst})`);
+    const ander = Wallet.createRandom();
+    u = await koppelVia({ code, adres: ander.address, handtekening: await ander.signMessage(koppelBericht(code)) });
+    h.ok(!u.ok && /al gebruikt/.test(u.tekst) && muntJson().leden.UB.eigen === mm.address, `dezelfde code met een andere wallet: al gebruikt (${u.tekst})`);
+    u = await koppelVia({ code, adres: mm.address, handtekening: await ander.signMessage(koppelBericht(code)) });
+    h.ok(!u.ok && !/al gekoppeld/.test(u.tekst), `een gebruikte code met een vreemde handtekening verraadt niet wat er gekoppeld is (${u.tekst})`);
     const codeUA = h.index.appStand('UA').munt.koppelcode;
     u = await koppelVia({ code: codeUA, adres: mm.address, handtekening: await mm.signMessage(koppelBericht(codeUA)) });
     h.ok(!u.ok && /hoort al bij een ander lid/.test(u.tekst), `de wallet van UB via de code van UA: geweigerd (${u.tekst})`);
