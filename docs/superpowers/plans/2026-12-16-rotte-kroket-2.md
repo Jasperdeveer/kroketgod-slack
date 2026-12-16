@@ -51,7 +51,7 @@ ronde = {
   ranzigVet: bool, geleKaarten: [id],
   deals: [{ aan: id, ts, status: 'open'|'ja'|'nee'|'ingetrokken' }], handlanger: id|null, handlangerUit: bool,
   vervalsing: null | { dag: 3|4, vrij: id },
-  evenement: null | { vorm, startTs, gepost: bool, ts, tot, deelnemers: [id], afgerond: bool, rot: id|null, uitbetaald: bool },
+  evenement: null | { vorm, startTs, gepost: bool, ts, tot, deelnemers: [id], afgerond: bool, rot: id|null },
   momentopname, uitgesloten, onthuld, afgeblazen, onthullingTekst, onthullingGepost,
 }
 ```
@@ -257,6 +257,7 @@ De zin "Verraders tellen hun punten, weggeven doen ze niet." is een spreuk en ge
   - `DOELEN` met drie nieuwe ids `werf-handlanger`, `druk-evenement`, `valse-verdenking`; `kiesDoel(ctx, rng, vorig)` slaat `vorig` over
   - `doelGehaald(doelId, meting)` met extra velden `handlanger: bool`, `evenementVol: bool`, `meesteStemmenAnderen: number`
   - `magHandmatig(nuMs) -> bool`: maandag tot en met woensdag 11:00
+  - `AANWIJZING_MOMENTEN` en `donderdagVan(maandagIso) -> iso` worden geëxporteerd (Task 3 gebruikt ze)
   - `dueStappen` geeft voor een ronde met `kring` ook `evenementStart`, `evenementSluit` en `tussenstand`; voor een ronde zonder `kring` alleen nog `onthulling` en `onthullingPost`
 - Blijft bestaan voor oude rondes: `uitslag` (ongewijzigd), `PUNTEN`. `kiesAanwijzing`, `stem`, `magSaboteren` en `MAX_SABOTAGES` blijven tot Task 5 en 6 ze uit `index.js` halen.
 
@@ -317,7 +318,7 @@ Pas bestaande tests aan waar `MIN_VERDACHTEN` of het stembordmoment verandert; h
 - Create: `lib/rottekeuken.js`, `lib/rottekeuken.test.js`
 
 **Interfaces:**
-- Consumes: `amsDelen`, `amsMoment`, `maandagVan`, `meldMoment`, `GREEP_PUNTEN`, `RK_UITGESLOTEN` uit `./rottekroket.js`; `nogVerdacht`, `vrijgesproken` uit `./rottehints.js`.
+- Consumes: `amsDelen`, `amsMoment`, `maandagVan`, `meldMoment`, `GREEP_PUNTEN`, `RK_UITGESLOTEN`, `AANWIJZING_MOMENTEN`, `donderdagVan` uit `./rottekroket.js`; `nogVerdacht`, `vrijgesproken` uit `./rottehints.js`.
 - Produces:
   - `BEDERF = 6`, `PER_DAG = 2`, `ACTIES = { ranzig, greep, gerucht, handlanger: {kosten: 1}, vervalsing: {kosten: 2}, evenement: {kosten: 2}, groot: {kosten: 2} }` (de eerste drie kosten 1; `max`: handlanger 2, vervalsing, evenement en groot 1)
   - `bederfOver(ronde) -> number`, `actiesVandaag(ronde, nuMs) -> number` (alleen `door: 'verrader'`)
@@ -458,7 +459,7 @@ const EVENEMENTEN = {
   - Meldingen, naast de drie bestaande: handlanger "Onder één snipper ligt een deal. Kijk of het de uwe is."; casino "De frituur van het casino is bedorven. De tafels zijn twee uur dicht."; winkel "Iemand rommelde met de prijskaartjes. In de Aflatenhandel kost alles twee uur lang het dubbele."; duel "De wereld staat op zijn kop: een uur lang wint wie verliest."
   - Deal, in het venster: "*Er ligt een deal onder uw snipper.* De Rotte Kroket zoekt een handlanger. Ontsnapt hij, dan deelt u de inzetten met hem. Wordt hij ontmaskerd, dan kost het u 3 punten. Wie het is, hoort u niet." met "Ik doe mee" en "Nooit".
   - Evenement: kop in hoofdletters met `naam`, de `oproep`, "Meedoen kan tot HH:MM en levert 2 punten op. Gratis is zelden gratis: één van u trekt de rotte kroket en verliest er 3." Uitslag: "*Bravo* beet in de rotte kroket en verliest 3 punten. De anderen smullen: Alfa en Charlie krijgen er 2." Te weinig deelnemers: "Er kwamen te weinig eters. De schaal gaat terug in het vet, en niemand krijgt iets."
-  - Meedoen mag elk lid dat geen balling is. De punten: eerst `afgerond` en `uitbetaald` bewaren, dan `pasScoreAan` (klem op 0), dan posten.
+  - Meedoen mag elk lid dat geen balling is. De punten: eerst `afgerond` en `rot` bewaren, dan `pasScoreAan` (klem op 0), dan posten.
   - Weg: `rkSaboteer` oud, de `rk_sabotage_*`-handlers, `magSaboteren`, `MAX_SABOTAGES` (ook uit de lib en zijn tests).
 - [ ] **Step 4:** `npm test` en de rooktest → groen. **Step 5: Commit** `Kroketgod: de keuken van de Rotte Kroket, met handlanger, vervalste hint, rot evenement en grote sabotage`
 
