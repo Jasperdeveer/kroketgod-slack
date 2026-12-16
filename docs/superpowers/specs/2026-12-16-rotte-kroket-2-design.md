@@ -1,7 +1,6 @@
 # De Rotte Kroket 2: snippers, inzet en de keuken
 
-16 december 2026. Status: concept, wacht op goedkeuring van Jasper. Nagelezen door een tweede lezer die de code
-erbij had.
+16 december 2026. Status: goedgekeurd door Jasper. Nagelezen door een tweede lezer die de code erbij had.
 
 Vervolg op `2026-12-04-rotte-kroket-design.md`. Wat hier niet staat, blijft zoals het daar staat.
 
@@ -92,7 +91,9 @@ Vanaf woensdag 11:05 heeft elke verdachte een snipper: "Het is niet Delta." Rege
 
 - Een snipper noemt een buitenstaander, nooit degene die de woensdaghint volgens plan vrijspreekt en nooit het lid zelf.
 - De buitenstaanders worden zo gelijk mogelijk verdeeld.
-- Is er voor een lid niemand over, dan is zijn snipper aangebrand: "Hier stond iets, maar het vet was te heet."
+- Eén gewoon lid krijgt een aangebrande snipper: "Hier stond iets, maar het vet was te heet." Bij vijf verdachten is dat
+  het lid voor wie niemand over is, bij zes of meer wordt het geloot. Zo is "de mijne was aangebrand" altijd een mogelijke
+  leugen.
 - De snipper van de verrader is leeg: "Verzin er zelf een. Aangebrande snippers bestaan ook."
 - Hints en snippers liggen vast bij de trekking. Een vervalste hint verandert de snippers niet.
 
