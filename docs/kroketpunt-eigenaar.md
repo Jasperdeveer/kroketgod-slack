@@ -179,22 +179,29 @@ Wat je kunt doen, in deze volgorde:
 
 ## Voor leden: KROK in MetaMask op de iPhone
 
-De menu's in MetaMask kunnen per versie iets anders heten. De kaart Kroketpunt (KROK) op de tab Ik in De Tempel
-heeft bij elk gegeven een kopieerknop.
+De kortste weg:
 
 1. Installeer MetaMask uit de App Store en maak een nieuwe wallet aan. Gebruik liever een aparte wallet en niet een
    die u al voor andere crypto gebruikt: wie uw adres kent, kan het anders aan die andere crypto koppelen. Schrijf
    de herstelzin op papier en deel hem met niemand, ook niet met de Kroket God.
-2. Kopieer het adres van de wallet: tik bovenaan op de naam van de rekening. Het adres begint met 0x.
-3. Koppel het adres. In De Tempel: tab Ik, kaart Kroketpunt (KROK), "Koppel uw eigen wallet", en plak het adres. In
-   Slack kan het ook: `/kroketgod wallet koppel 0x...`.
-4. Voeg in MetaMask het netwerk toe (Netwerken, Netwerk toevoegen, handmatig):
+2. In De Tempel: tab Ik, kaart Kroketpunt (KROK), "Zet KROK in MetaMask". MetaMask opent een pagina van De Tempel.
+   Tik daar op "Zet KROK in MetaMask" en keur in MetaMask alles goed (verbinden, netwerk Base Sepolia, de munt KROK).
+   Daarna staat uw MetaMask-adres op die pagina, met een kopieerknop (app/krok.html, app/krok.js).
+3. Koppel het adres. Terug in De Tempel: tab Ik, kaart Kroketpunt (KROK), "Koppel uw eigen wallet", en plak het
+   adres. In Slack kan het ook: `/kroketgod wallet koppel 0x...`.
+
+Met de hand, als de knop niet werkt (de menu's in MetaMask kunnen per versie iets anders heten; de kaart Kroketpunt
+(KROK) heeft na het koppelen bij elk gegeven een kopieerknop):
+
+1. Kopieer het adres van de wallet: tik bovenaan op de naam van de rekening. Het adres begint met 0x, en koppel het
+   zoals hierboven.
+2. Voeg in MetaMask het netwerk toe (Netwerken, Netwerk toevoegen, handmatig):
    - Netwerknaam: Base Sepolia
    - RPC-URL: https://sepolia.base.org
    - Netwerknummer (chain ID): 84532
    - Valuta: ETH
    - Blokverkenner: https://sepolia.basescan.org
-5. Kies het netwerk Base Sepolia en importeer de munt (Tokens, Token importeren) met het contractadres van de
+3. Kies het netwerk Base Sepolia en importeer de munt (Tokens, Token importeren) met het contractadres van de
    kaart. Symbool KROK en 0 decimalen vult MetaMask meestal zelf in.
 
 Met versie 2 van de munt staan uw kroketpunten binnen een minuut als KROK in MetaMask. Met versie 1 gebeurt dat in

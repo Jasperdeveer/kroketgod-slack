@@ -96,6 +96,11 @@
   // De kopieerknop van de munt-kaarten; de klik staat onderaan (data-munt-kopieer).
   const kopieer = (waarde, wat) => `<button type="button" class="knop knop--klein munt-kopieer" data-munt-kopieer="${esc(waarde)}" aria-label="Kopieer ${esc(wat)}">Kopieer</button>`;
   const KOPPELKNOP = '<button type="button" class="knop knop--breed munt-koppel" data-munt-koppel="1">Koppel uw eigen wallet</button>';
+  // De knop "Zet KROK in MetaMask": opent app/krok.html in de browser van de MetaMask-app (deeplink van MetaMask). Daar
+  // zet één tik het netwerk en de munt erin; het adres en de deeplink staan ook in app/krok.js (metamaskLink).
+  const CONTRACT = /^0x[0-9a-fA-F]{40}$/;
+  const appHost = () => (typeof location !== 'undefined' && location.host ? location.host : 'tempel.jspr.media');
+  const metamaskKnop = (contract) => `<a class="knop knop--breed munt-metamask" href="${esc(`https://metamask.app.link/dapp/${appHost()}/app/krok.html?c=${contract}`)}" target="_blank" rel="noopener noreferrer">Zet KROK in MetaMask</a>`;
 
   // Kroketpunt (KROK, lib/munt.js muntVoorLid via de stand): het eigen saldo, het adres met kopieerknop, de link naar de
   // verkenner en bij een eigen wallet de gegevens voor de wallet-app. Alle tekst komt van de server (taal op één plek).
@@ -106,6 +111,7 @@
     let binnen = lijst(m.regels).map((r) => `<p class="munt-regel">${esc(r)}</p>`).join('');
     if (m.status === 'actief' && typeof m.adres === 'string' && m.adres) {
       binnen += `<div class="munt-adres"><small>${m.eigen ? 'Uw eigen wallet' : 'Uw botwallet'}</small><code>${esc(m.adres)}</code>${kopieer(m.adres, 'uw adres')}</div>`;
+      if (typeof m.contract === 'string' && CONTRACT.test(m.contract)) binnen += metamaskKnop(m.contract);
       const url = typeof m.verkennerUrl === 'string' && m.verkennerUrl.startsWith('https://') ? linkUrl(m.verkennerUrl) : null;
       if (url) binnen += `<a class="knop knop--breed munt-link" href="${esc(url)}" target="_blank" rel="noopener noreferrer">Bekijk op de blockchain</a>`;
       const gegevens = lijst(m.gegevens).filter((g) => g && typeof g.label === 'string' && typeof g.waarde === 'string');
