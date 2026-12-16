@@ -11809,7 +11809,7 @@ planCron('30 15 * * 1-5', () => memeVanDeDag(app.client, { modus: 'cron' })
 // muntRonde, één tegelijk. Zonder versie 2 blijft alles bij KROK 1: alleen de nachtrun van muntSyncNu.
 // ══════════════════════════════════════════════════════════════════════════════
 const munt = require('./lib/munt.js');
-// De eenmalige koppelcode voor de knop "Zet KROK in MetaMask" (De Tempel): geldig tot een herstart (het procesgeheim).
+// De eenmalige koppelcode voor de knop "Zet KROK in Phantom" (De Tempel): geldig tot een herstart (het procesgeheim).
 const muntKoppelCode = require('./lib/muntkoppelcode.js');
 const muntKoppelKluis = muntKoppelCode.maakKoppelKluis({ geheim: PROCES_GEHEIM });
 const muntSync = require('./lib/muntsync.js');
@@ -11895,8 +11895,8 @@ function muntVoorLid(userId, staat = muntStaat()) {
   return munt.muntVoorLid(staat, userId, { aan: !!instelling('muntAan'), scoreNu: loadScores()[userId] || 0, ledenAdres: muntLedenAdres() });
 }
 
-// Koppelt een eigen wallet aan een lid: vanuit Slack of De Tempel (wallet koppel) en vanuit de pagina in MetaMask
-// (muntKoppelViaMetaMask). Geeft de uitkomst van munt.toetsKoppeling; bij succes staat het adres in munt.json.
+// Koppelt een eigen wallet aan een lid: vanuit Slack of De Tempel (wallet koppel) en vanuit de pagina in Phantom
+// (muntKoppelViaKnop). Geeft de uitkomst van munt.toetsKoppeling; bij succes staat het adres in munt.json.
 function muntKoppel(userId, tekst, staat, via = '') {
   const ledenAdres = muntLedenAdres();
   // Het adres van een verbondskas is van het verbond, niet van één lid; ook dat van een opgeheven kas (R27).
@@ -11913,7 +11913,7 @@ function muntKoppel(userId, tekst, staat, via = '') {
   return uitkomst;
 }
 
-// De koppelcode voor de knop "Zet KROK in MetaMask" in de stand, of null (munt uit, geen contract, nog geen nummer).
+// De koppelcode voor de knop "Zet KROK in Phantom" in de stand, of null (munt uit, geen contract, nog geen nummer).
 function muntKoppelCodeVoor(userId) {
   const staat = muntStaat();
   const nummer = staat.leden?.[userId]?.nummer;
@@ -11921,9 +11921,9 @@ function muntKoppelCodeVoor(userId) {
   return muntKoppelKluis.geef(nummer);
 }
 
-// POST /app/munt/koppel (lib/appserver.js), vanuit app/krok.html in de browser van Phantom of MetaMask, zonder sessie. De code
+// POST /app/munt/koppel (lib/appserver.js), vanuit app/krok.html in de browser van Phantom, zonder sessie. De code
 // zegt welk lid (en verloopt), de handtekening dat het lid de wallet beheert. Geeft { ok, tekst } voor op de pagina.
-async function muntKoppelViaMetaMask({ code, adres, handtekening } = {}) {
+async function muntKoppelViaKnop({ code, adres, handtekening } = {}) {
   const fout = (soort) => ({ ok: false, tekst: muntKoppelCode.FOUTEN[soort] });
   const gelezen = muntKoppelKluis.lees(code);
   if (gelezen.fout && gelezen.fout !== 'gebruikt') return fout(gelezen.fout);
@@ -17222,7 +17222,7 @@ async function voerRitueelUit(client, { userId, ritueel, rest, channelId, respon
 if (process.env.KROKET_ROOKTEST) module.exports = { maakBeeldBytes, herstelKaartbeelden, startStilleMissie, dagSleutel, stadKeuzes, voegToeAanArchief, regieKlok, voerOffer, voerBamischijfAanval, bouwDashboardData, voerDashboardActie, saveInstellingen, casinoOpen, regieTik, bouwRegieStand, voerIngreepUit, UITVOERDERS, regieStaat, bewaarRegie, stemZaak, sluitZaak, mogAutonoomPosten, werkdagenStil, casinoToegangReden, casinoMax, casinoPlafond, boekCasinoUitslag, sluitGeleKaartPoll, startGeleKaartPoll, voerDuel, voerEer, winkelPrijs, prijsRedenen, prijsToelichting, CRON_LABELS, geplandeCronMeta, BINGO_POOL, bouwDossierBlok, voerRitueelUit, raadpleegStaat, bewaarRaadpleeg, bouwAppHomeBlocks, bouwNaslagVenster, kapHomeBlocks, stemTribunaal, vollooiMissie, telActie, getMondayOfWeek, kiesOpdrachten, opdrachtHaalbaar, opdrachtTekst, opdrachtPool, alleOpdrachten, kenAlliantiePuntenBonus, draagBijAanSeizoen, bedelUitkomst, legDagstandVast, OPPERKROKET_ID, bouwAppHome2Blocks, publiceerHome, homeKrijgt2, homeKaart, homeBeelden, zorgVoorKaartbeelden, voerTrekkingUit, rotteKroketTik, rkStaat, rkBewaar, rkSaboteer, rotteKroketDashboard, rotteKroketAfblazen, memeVanDeDag, memeStaat, memeBewaar, memeDashboard, laadNederlandseFeestdagen, isFeestdagOp,
   emojiLijst, vergeetEmojiLijst: () => { _werkruimteEmoji = null; _emojiOnderweg = null; }, emojiGieterijDashboard, slimmeEmoji, emojiHaken: _emojiHaken, gietEmoji, spotEmoji, spotHaken: _spotHaken,
   app, kanaalOpslag, appRegister, kanaalActies, stand: STAND.stand, backfillArchiefUitSlack, backfillActiviteitUitSlack, magApp, appPush,
-  appStand, muntKoppelViaMetaMask, alleCommandos, geheimeCommandos, openstaandVoor, seintjeItemsVoor, pushRonde, stuurMoment, pasScoreAan, beslechtBamischijfOverwinning, weekvijandBeurt,
+  appStand, muntKoppelViaKnop, alleCommandos, geheimeCommandos, openstaandVoor, seintjeItemsVoor, pushRonde, stuurMoment, pasScoreAan, beslechtBamischijfOverwinning, weekvijandBeurt,
   muntRonde, muntTik, muntVuil, muntSyncNu, legMuntDagVast, muntToestand: () => ({ bezig: _muntBezig, vuil: !!_muntVuilKlok }) }; // vergeet: een nieuwe schakel.emoji geldt meteen
 
 // Wat het dashboard over het casino laat zien (bouwDashboardData) en kan (/api/casino).
@@ -25667,8 +25667,8 @@ function startIPhoneApp() {
         // Pushmeldingen (Taak 12): de routes, en een tik in de app telt als eigen actie.
         push: appPush,
         tik: pushTikken.tik,
-        // Kroketpunt: koppelen vanuit de pagina in MetaMask (POST /app/munt/koppel).
-        muntKoppel: muntKoppelViaMetaMask,
+        // Kroketpunt: koppelen vanuit de pagina in Phantom (POST /app/munt/koppel).
+        muntKoppel: muntKoppelViaKnop,
       },
     });
     appServer = server;
