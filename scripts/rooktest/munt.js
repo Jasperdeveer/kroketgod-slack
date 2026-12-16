@@ -341,6 +341,7 @@ require('./harnas.js')(async (h) => {
   const { maakEvm } = require(path.join(repo, 'lib', 'munt', 'evmproef.js'));
   const { maakEvmKeten } = require(path.join(repo, 'lib', 'munt', 'evmketen.js'));
   const muntketen = require(path.join(repo, 'lib', 'muntketen.js'));
+  const { BEVESTIGINGEN } = require(path.join(repo, 'lib', 'muntmotor.js')); // zoveel lege blokken: dan leest de motor een overboeking
   const evm = await maakEvm(muntketen.laadArtefact(), { god: ledenAdres.botAdres });
   const keten = maakEvmKeten(evm, { botAdres: ledenAdres.botAdres });
   const evmContract = getAddress(evm.contractAdres);
@@ -378,7 +379,7 @@ require('./harnas.js')(async (h) => {
   keten.heeftOpenstaand = async () => true;
   h.schrijf('munt.json', { ...muntJson(), boekingen: [BOEKING] });
   await keten.lidStuurt(EIGEN, ubAdres, 3);
-  keten.legeBlokken(2);
+  keten.legeBlokken(BEVESTIGINGEN);
   let voorS = h.lees('scores.json');
   vanaf = log.length;
   await ronde();
@@ -394,7 +395,7 @@ require('./harnas.js')(async (h) => {
     `één logregel, zonder namen of adressen (${regel.trim()})`);
 
   await keten.lidStuurt(EIGEN, ledenAdres.kasAdres(0), 2);
-  keten.legeBlokken(2);
+  keten.legeBlokken(BEVESTIGINGEN);
   voorS = h.lees('scores.json');
   await ronde();
   const kas = h.lees('verbondskas.json').kassen['0'];
@@ -402,7 +403,7 @@ require('./harnas.js')(async (h) => {
     `storting in de verbondskas: stand eraf, kas erbij, geen boeking (${JSON.stringify(kas)})`);
 
   await keten.lidStuurt(EIGEN, VREEMD, 1);
-  keten.legeBlokken(2);
+  keten.legeBlokken(BEVESTIGINGEN);
   voorS = h.lees('scores.json');
   await ronde();
   h.ok(gelijk(h.lees('scores.json'), voorS), 'naar een vreemd adres telt hij niet: de stand blijft');
@@ -602,7 +603,7 @@ require('./harnas.js')(async (h) => {
   h.ok(await keten.saldo(kasAdres0) === 20, 'de keten staat gelijk: 20 in de kas');
   keten.heeftOpenstaand = async () => true;
   await keten.lidStuurt(EIGEN, kasAdres0, 4);
-  keten.legeBlokken(2);
+  keten.legeBlokken(BEVESTIGINGEN);
   await ronde();
   h.ok(kas0().saldo === 24 && powerups('UA').length === 0 && !posten().some((t) => /spaarde samen/.test(t)), `24 in de kas: nog niets ingewisseld (${JSON.stringify(kas0())})`);
   const kasUB = kaartIn(ikVan('UB'), 'Verbondskas');
@@ -611,7 +612,7 @@ require('./harnas.js')(async (h) => {
   `Ik-tab Bravo: de Verbondskas na de storting, met inleg en de laatste regel (${kasUB})`);
   pushVoor = pushes.length;
   await keten.lidStuurt(EIGEN, kasAdres0, 6);
-  keten.legeBlokken(2);
+  keten.legeBlokken(BEVESTIGINGEN);
   await ronde();
   const SCHILDREGEL = '🔗 Het verbond van Alfa en Bravo spaarde samen 30 kroketpunten voor het Verbondsschild.';
   h.ok(kas0().saldo === 0 && kas0().doel === 'verbondsschild', `30 bereikt: de kas wisselde in, saldo 0 (${JSON.stringify(kas0())})`);
