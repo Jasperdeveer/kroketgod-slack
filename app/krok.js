@@ -1,12 +1,13 @@
 // De MetaMask-hulp van Kroketpunt (KROK). De knop "Zet KROK in MetaMask" op de KROK-kaart in De Tempel (app/ik-tab.js)
-// opent app/krok.html in de browser van de MetaMask-app, met het contract in ?c= en de eenmalige koppelcode in ?k=. Daar
-// doet één knop de vragen aan MetaMask: verbinden, het netwerk Base Sepolia kiezen (of toevoegen als MetaMask het niet
-// kent), de munt KROK toevoegen en, met een code, één bericht ondertekenen. Code, adres en handtekening gaan dan naar
-// POST /app/munt/koppel (lib/muntkoppelcode.js, index.js muntKoppelViaMetaMask), en de wallet is gekoppeld. Kopiëren is
-// niet nodig: dat werkt in de browser van MetaMask niet. Zonder code (of als koppelen mislukt) staat het adres er met een
-// kopieerknop. Geen inline script (CSP), tekst alleen via textContent.
-// Het pure deel draait ook in Node (lib/appkrok.test.js); NETWERK en MUNT moeten gelijk blijven aan lib/munt.js, CODE en
-// koppelBericht aan lib/muntkoppelcode.js.
+// opent app/krok.html in de browser van de MetaMask-app, met het contract in ?c= en de eenmalige koppelcode in ?k=. Eén
+// knop loopt de stappen af (doorloop): verbinden, met een code één bericht ondertekenen en koppelen (POST
+// /app/munt/koppel, lib/muntkoppelcode.js, index.js muntKoppelViaMetaMask), het netwerk Base Sepolia kiezen of toevoegen,
+// en de munt KROK toevoegen. Koppelen gaat voor: MetaMask weigert de munt als in de wallet zelf een ander netwerk
+// aanstaat dan de pagina koos (MetaMask/metamask-mobile#40155), en dat mag het koppelen niet tegenhouden. Een tweede tik
+// doet alleen wat nog niet lukte. Bij een fout staat erbij wat MetaMask zei. Koppelt het niet, dan staat het adres er met
+// een kopieerknop (die werkt niet in elke versie van MetaMask).
+// Geen inline script (CSP), tekst alleen via textContent. Het pure deel draait ook in Node (lib/appkrok.test.js);
+// NETWERK en MUNT moeten gelijk blijven aan lib/munt.js, CODE en koppelBericht aan lib/muntkoppelcode.js.
 (function (root, fabriek) {
   'use strict';
   const node = typeof module === 'object' && module.exports;
@@ -37,9 +38,14 @@
   // MetaMask kent het netwerk niet: 4902, op de telefoon soms verpakt in een -32603.
   const onbekendNetwerk = (e) => !!e && (e.code === 4902 || !!(e.data && e.data.originalError && e.data.originalError.code === 4902));
 
-  // De drie vragen, op volgorde. Een weigering (4001) of andere fout gaat door naar de aanroeper.
-  async function zetInMetaMask(eth, contract) {
+  async function verbind(eth) {
     const accounts = await eth.request({ method: 'eth_requestAccounts' });
+    const adres = Array.isArray(accounts) ? accounts[0] : null;
+    if (typeof adres !== 'string' || !ADRES.test(adres)) throw new Error('geen adres');
+    return adres;
+  }
+
+  async function kiesNetwerk(eth) {
     try {
       await eth.request({ method: 'wallet_switchEthereumChain', params: [{ chainId: KETEN_HEX }] });
     } catch (e) {
@@ -52,12 +58,14 @@
         }],
       });
     }
-    const toegevoegd = await eth.request({
+  }
+
+  async function voegMuntToe(eth, contract) {
+    const ja = await eth.request({
       method: 'wallet_watchAsset',
       params: { type: 'ERC20', options: { address: contract, symbol: MUNT.symbool, decimals: MUNT.decimalen } },
     });
-    const adres = Array.isArray(accounts) && typeof accounts[0] === 'string' && ADRES.test(accounts[0]) ? accounts[0] : null;
-    return { adres, toegevoegd: toegevoegd !== false };
+    if (ja === false) throw new Error('niet toegevoegd');
   }
 
   // Het bericht ondertekenen in MetaMask (een weigering gaat door naar de aanroeper), dan één POST. Wat de server zegt,
@@ -79,13 +87,51 @@
     return { ok: u.ok === true, tekst: u.tekst.replace(/`/g, '') };
   }
 
-  function foutTekst(e) {
-    if (e && e.code === 4001) return 'U hebt het in MetaMask geweigerd. Tik nog eens op de knop om het opnieuw te proberen.';
-    return 'Dat lukte niet. Tik nog eens op de knop. Lukt het dan nog niet, gebruik dan de gegevens op de KROK-kaart in De Tempel.';
+  const geweigerd = (e) => !!e && e.code === 4001;
+  const STAPPEN = {
+    verbinden: ['Verbinden met MetaMask', 'om te verbinden'],
+    koppelen: ['Ondertekenen', 'om uw wallet te koppelen'],
+    netwerk: ['Het netwerk Base Sepolia kiezen', 'om het netwerk te kiezen'],
+    munt: ['KROK toevoegen', 'om KROK toe te voegen'],
+  };
+
+  // Een fout { stap, e } in gewone taal, met wat MetaMask zelf zei erachter (hoogstens 160 tekens).
+  function foutTekst({ stap, e }) {
+    const [wat, waarvoor] = STAPPEN[stap];
+    if (geweigerd(e)) return `U hebt het in MetaMask geweigerd. Tik nog eens op de knop ${waarvoor}.`;
+    const zei = [e && e.code, e && e.message].filter((x) => x !== undefined && x !== null && x !== '').join(' ').slice(0, 160);
+    const raad = stap === 'munt' && /not supported on this network/i.test(zei)
+      ? 'In MetaMask staat nog een ander netwerk aan. Kies daar Base Sepolia, kom terug naar deze pagina en tik nog eens op de knop.'
+      : 'Tik nog eens op de knop.';
+    return `${wat} lukte niet. ${raad}${zei ? ` (MetaMask: ${zei})` : ''}`;
   }
-  function ondertekenFout(e) {
-    if (e && e.code === 4001) return 'U hebt het ondertekenen geweigerd, dus uw wallet is nog niet gekoppeld. Tik nog eens op de knop om te koppelen.';
-    return 'Ondertekenen lukte niet, dus uw wallet is nog niet gekoppeld. Tik nog eens op de knop.';
+
+  // Alle stappen, op volgorde. `staat` is de uitkomst van de vorige tik: wat toen lukte, gebeurt niet nog eens. Geeft
+  // { adres, gekoppeld, koppelTekst, netwerk, munt, fout: null | { stap, e } }. Een weigering van het lid stopt de ronde;
+  // lukt koppelen om een andere reden niet, dan gaan netwerk en munt door.
+  async function doorloop(eth, haal, { contract, code, staat }) {
+    const s = { adres: null, gekoppeld: false, koppelTekst: '', netwerk: false, munt: false, ...staat, fout: null };
+    const probeer = async (stap, doe) => {
+      try { await doe(); return true; } catch (e) { s.fout = { stap, e }; return false; }
+    };
+    if (!(await probeer('verbinden', async () => { s.adres = await verbind(eth); }))) return s;
+    if (code && !s.gekoppeld) {
+      const gelukt = await probeer('koppelen', async () => {
+        const u = await koppelVanuitMetaMask(eth, haal, { code, adres: s.adres });
+        s.gekoppeld = u.ok;
+        s.koppelTekst = u.tekst;
+      });
+      if (!gelukt) {
+        if (geweigerd(s.fout.e)) { s.koppelTekst = ''; return s; }
+        s.koppelTekst = foutTekst(s.fout);
+        s.fout = null;
+      }
+    }
+    // Het netwerk altijd opnieuw: na een wissel in MetaMask staat de pagina anders nog verkeerd. Staat het al goed, dan
+    // vraagt MetaMask niets.
+    s.netwerk = await probeer('netwerk', () => kiesNetwerk(eth));
+    if (s.netwerk && !s.munt) s.munt = await probeer('munt', () => voegMuntToe(eth, contract));
+    return s;
   }
 
   // ── In de browser ───────────────────────────────────────────────────────────────────────────────────
@@ -111,40 +157,21 @@
       return;
     }
 
-    let ingesteld = null; // { adres, toegevoegd } na de eerste geslaagde ronde: een tweede tik koppelt alleen nog
-    let gekoppeld = false;
+    let staat;
     knop.addEventListener('click', async () => {
       knop.disabled = true;
       toon('');
-      try {
-        if (!ingesteld) {
-          ingesteld = await zetInMetaMask(win.ethereum, contract);
-          $('krok-adres').textContent = ingesteld.adres || '';
-          $('krok-klaar-regel').textContent = ingesteld.toegevoegd
-            ? 'MetaMask staat op Base Sepolia en KROK staat bij uw tokens.'
-            : 'MetaMask staat op Base Sepolia, maar KROK is niet toegevoegd. Tik nog eens op de knop om het opnieuw te proberen.';
-          if (!ingesteld.toegevoegd) ingesteld = null;
-          $('krok-klaar').hidden = false;
-        }
-        if (ingesteld && ingesteld.adres && code && !gekoppeld) {
-          const regel = $('krok-koppel-regel');
-          regel.hidden = false;
-          regel.textContent = 'Nu koppelen: MetaMask vraagt u een bericht te ondertekenen. Dat kost niets.';
-          let u;
-          try { u = await koppelVanuitMetaMask(win.ethereum, win.fetch.bind(win), { code, adres: ingesteld.adres }); }
-          catch (e) { u = { ok: false, tekst: ondertekenFout(e) }; }
-          gekoppeld = u.ok;
-          regel.textContent = u.ok ? `${u.tekst} U kunt terug naar De Tempel.` : u.tekst;
-          handmatig(!u.ok);
-          if (u.ok) knop.hidden = true;
-        } else if (ingesteld) {
-          handmatig(!gekoppeld);
-        }
-      } catch (e) {
-        toon(foutTekst(e));
-      } finally {
-        knop.disabled = false;
-      }
+      try { staat = await doorloop(win.ethereum, win.fetch.bind(win), { contract, code, staat }); } finally { knop.disabled = false; }
+      const klaar = staat.netwerk && staat.munt;
+      $('krok-klaar').hidden = !staat.adres;
+      $('krok-adres').textContent = staat.adres || '';
+      $('krok-koppel-regel').textContent = staat.koppelTekst;
+      $('krok-koppel-regel').hidden = !staat.koppelTekst;
+      $('krok-klaar-regel').textContent = klaar ? `MetaMask staat op Base Sepolia en KROK staat bij uw tokens.${staat.gekoppeld ? ' U kunt terug naar De Tempel.' : ''}` : '';
+      $('krok-klaar-regel').hidden = !klaar;
+      handmatig(!!staat.adres && !staat.gekoppeld);
+      if (staat.fout) toon(foutTekst(staat.fout));
+      knop.hidden = klaar && staat.gekoppeld;
     });
     $('krok-kopieer').addEventListener('click', async () => {
       const adres = $('krok-adres').textContent;
@@ -158,5 +185,5 @@
     else start(document, window);
   }
 
-  return { NETWERK, MUNT, KETEN_HEX, CODE, contractUit, codeUit, metamaskLink, koppelBericht, zetInMetaMask, koppelVanuitMetaMask, foutTekst, ondertekenFout, start };
+  return { NETWERK, MUNT, KETEN_HEX, CODE, contractUit, codeUit, metamaskLink, koppelBericht, koppelVanuitMetaMask, doorloop, foutTekst, start };
 }));

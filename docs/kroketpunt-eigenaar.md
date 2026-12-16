@@ -185,9 +185,9 @@ De kortste weg:
    die u al voor andere crypto gebruikt: wie uw adres kent, kan het anders aan die andere crypto koppelen. Schrijf
    de herstelzin op papier en deel hem met niemand, ook niet met de Kroket God.
 2. In De Tempel: tab Ik, kaart Kroketpunt (KROK), "Zet KROK in MetaMask". MetaMask opent een pagina van De Tempel.
-   Tik daar op "Zet KROK in MetaMask" en keur in MetaMask alles goed: verbinden, netwerk Base Sepolia, de munt KROK en
-   één bericht ondertekenen (dat kost niets). Daarna is uw wallet gekoppeld en staan uw kroketpunten binnen een minuut
-   in MetaMask. Kopiëren en plakken is niet nodig: kopiëren werkt in de browser van MetaMask niet.
+   Tik daar op "Zet KROK in MetaMask" en keur in MetaMask alles goed: verbinden, één bericht ondertekenen (dat kost
+   niets), netwerk Base Sepolia en de munt KROK. Daarna is uw wallet gekoppeld en staan uw kroketpunten binnen een
+   minuut in MetaMask. Kopiëren en plakken is niet nodig: kopiëren werkt in de browser van MetaMask niet.
 
 Zegt de pagina dat de knop verlopen of al gebruikt is, tik dan in De Tempel opnieuw op "Zet KROK in MetaMask". Lukt
 koppelen zo niet, dan staat uw adres op de pagina en kunt u het in De Tempel ("Koppel uw eigen wallet") of in Slack
@@ -195,7 +195,10 @@ koppelen zo niet, dan staat uw adres op de pagina en kunt u het in De Tempel ("K
 
 Voor de beheerder: de knop draagt een eenmalige code (lib/muntkoppelcode.js), 30 minuten geldig en na een herstart van
 de bot niet meer. De code zegt welk lid, de handtekening bewijst dat het lid de wallet beheert; samen koppelen ze via
-POST /app/munt/koppel (app/krok.html, app/krok.js).
+POST /app/munt/koppel (app/krok.html, app/krok.js). Koppelen gaat voor het netwerk en de munt, zodat een weigering
+daar het koppelen niet tegenhoudt: MetaMask weigert een munt als in de wallet zelf een ander netwerk aanstaat
+(MetaMask/metamask-mobile#40155). Bij een fout toont de pagina wat MetaMask zei. Wijzigt app/krok.js, pas dan ?v= in
+app/krok.html aan (lib/appkrok.test.js zegt welke waarde): Cloudflare laat browsers scripts vier uur bewaren.
 
 Met de hand, als de knop niet werkt (de menu's in MetaMask kunnen per versie iets anders heten; de kaart Kroketpunt
 (KROK) heeft na het koppelen bij elk gegeven een kopieerknop):
