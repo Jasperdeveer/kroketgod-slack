@@ -157,8 +157,9 @@ sluiten krijgt elke deelnemer 2 punten, behalve één geloot lid: die trekt de r
 uur. Alleen het effect van de regisseur wordt hergebruikt (`dicht`, `inflatie`, `omgekeerdUur`, met de bestaande
 dagplafonds), niet zijn aankondiging, want die schrijft een auditregel en roept de LLM aan. Het effect gaat pas in op
 het hele uur, samen met de melding. Loopt er dan een effect dat botst (casino: `dicht`, `hogeTafel`, `goudenUur`,
-`omgekeerdUur`; winkel: `inflatie`, `uitverkoop`; duel: `duelverbod`, `omgekeerdUur`), dan schuift het een uur op, tot
-uiterlijk donderdag 14:00.
+`omgekeerdUur`; winkel: `inflatie`, `uitverkoop`; duel: `duelverbod`, `omgekeerdUur`, `goudenUur`, `dicht`), dan schuift
+het een uur op, tot uiterlijk donderdag 14:00. De laatste twee horen bij het duel, omdat een omgekeerd uur ook in het
+casino geldt: een gouden uur zet het daar uit, en in een dicht casino valt er niets om te keren.
 
 ## Doelen van de verrader
 
