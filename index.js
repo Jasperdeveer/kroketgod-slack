@@ -11939,6 +11939,9 @@ let _muntBezig = false;
 async function muntSyncNu(bron) {
   if (_muntBezig) return munt.syncTekst({ status: 'bezig' });
   if (muntStaat().versie === 2) return muntRonde(bron);
+  // Versie 1 met KROK uit: niets op de keten. munt-uitrol --nieuwe-versie vraagt KROK uit, en een synchronisatie zou
+  // dan het oude contract weer vullen. (Versie 2 zegt het zelf: draaiRonde doet met KROK uit niets.)
+  if (!instelling('muntAan')) return munt.syncTekst({ status: 'uit' });
   const ledenAdres = muntLedenAdres();
   const staat = muntStaat();
   let keten = null;
@@ -24957,6 +24960,7 @@ async function voerDashboardActie(actie, body = {}) {
     // Kroketpunt (KROK): nu synchroniseren. Niet wachten (een transactie duurt even); de kaart toont de uitkomst.
     case 'muntSync': {
       const staat = muntStaat();
+      if (!instelling('muntAan')) return munt.syncTekst({ status: 'uit' });
       if (!muntLedenAdres() || !staat.contract) return munt.syncTekst({ status: 'geen-keten' });
       if (_muntBezig) return munt.syncTekst({ status: 'bezig' });
       muntSyncNu('dashboard').then((t) => logAudit('munt', t)).catch((err) => console.error('⚠️ Kroketpunt (dashboard):', muntSync.schoon(err)));

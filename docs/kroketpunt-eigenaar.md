@@ -89,8 +89,10 @@ Stappen:
 1. Besluit dat je overstapt. Niemand anders start het script; jij draait het in stap 3.
 
 2. Zet KROK uit: dashboard, pagina Kroketpunt, paneel "Kroketpunt (KROK)", vinkje "Kroketpunt (KROK) aan" uit. Het
-   vinkje slaat zichzelf op. Druk tijdens de overstap niet op "Nu synchroniseren": die knop werkt ook met KROK uit en
-   zou het oude contract weer vullen.
+   vinkje slaat zichzelf op. Met KROK uit raakt de bot het oude contract niet meer aan: "Nu synchroniseren" zegt dan
+   "KROK staat uit; er is niets gesynchroniseerd." en de nachtrun van 05:10 slaat over. Een synchronisatie die al
+   liep, maakt zich wel af: staat er bovenaan het paneel nog "er loopt nu een ronde", ververs de pagina dan tot dat
+   weg is.
 
 3. Sla versie 2 op de server:
 

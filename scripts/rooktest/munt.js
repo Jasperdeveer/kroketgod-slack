@@ -320,6 +320,22 @@ require('./harnas.js')(async (h) => {
   const v1 = await h.index.muntSyncNu('dashboard');
   h.ok(/^Mislukt:/.test(v1) && gelijk(muntJson().foutReeks, reeksVoor) && muntJson().laatsteRun?.status === 'fout' && !('vast' in muntJson().laatsteRun),
     `zonder versie 2: muntSyncNu synchroniseert zoals altijd, zonder de motor (${v1})`);
+  // Zonder versie 2 en met KROK uit: geen keten, alleen een zin, op het dashboard en in muntSyncNu (final review M2).
+  // munt-uitrol --nieuwe-versie vraagt KROK uit; een synchronisatie zou dan het oude contract weer vullen.
+  h.index.saveInstellingen({ muntAan: false });
+  const ketenModule = require(path.join(repo, 'lib', 'muntketen.js'));
+  const maakKetenEcht = ketenModule.maakKeten;
+  let ketensGemaakt = 0;
+  ketenModule.maakKeten = (o) => { ketensGemaakt += 1; return maakKetenEcht(o); };
+  const runVoorUit = muntJson().laatsteRun;
+  const uitDashboard = await h.index.voerDashboardActie('muntSync');
+  const uitSync = await h.index.muntSyncNu('dashboard');
+  await rustig();
+  ketenModule.maakKeten = maakKetenEcht;
+  h.ok(uitDashboard === 'KROK staat uit; er is niets gesynchroniseerd.' && uitSync === uitDashboard && ketensGemaakt === 0
+    && gelijk(muntJson().laatsteRun, runVoorUit) && !toestand().bezig,
+  `KROK uit, versie 1: het dashboard en muntSyncNu zeggen het en maken geen keten (${JSON.stringify({ uitDashboard, uitSync, ketensGemaakt })})`);
+  h.index.saveInstellingen({ muntAan: true });
   h.schrijf('munt.json', { ...muntJson(), versie: 2 });
   const tik = h.index.muntTik();
   h.ok(tik && typeof tik.then === 'function', 'versie 2 en KROK aan: de tik start een ronde');
