@@ -136,6 +136,11 @@ regie.json
 verborgenhand.json
 rottekroket.json
 
+# Kroketpunt (KROK): nummers en gekoppelde wallets per Slack-id, de verbondskassen en de historie. De repo is publiek.
+munt.json
+verbondskas.json
+munthistorie.json
+
 # De seed-state van de rooktests is verzonnen (leden UA..UF) en hoort wel in git.
 !scripts/rooktest/seed-state/*.json
 beeldbudget.json
