@@ -3,7 +3,8 @@
 // knop loopt de stappen af (doorloop): verbinden, met een code één bericht ondertekenen en koppelen (POST
 // /app/munt/koppel, lib/muntkoppelcode.js, index.js muntKoppelViaMetaMask), het netwerk Base Sepolia kiezen of toevoegen,
 // en de munt KROK toevoegen. Koppelen gaat voor: MetaMask weigert de munt als in de wallet zelf een ander netwerk
-// aanstaat dan de pagina koos (MetaMask/metamask-mobile#40155), en dat mag het koppelen niet tegenhouden. Een tweede tik
+// aanstaat dan de pagina koos (MetaMask/metamask-mobile#40155), en dat mag het koppelen niet tegenhouden. En het weigert
+// elke handtekening op een netwerk dat de pagina eerder zelf toevoegde (#40127): dan verbindt de pagina opnieuw. Een tweede tik
 // doet alleen wat nog niet lukte. Bij een fout staat erbij wat MetaMask zei. Koppelt het niet, dan staat het adres er met
 // een kopieerknop (die werkt niet in elke versie van MetaMask).
 // Geen inline script (CSP), tekst alleen via textContent. Het pure deel draait ook in Node (lib/appkrok.test.js);
@@ -43,6 +44,14 @@
     const adres = Array.isArray(accounts) ? accounts[0] : null;
     if (typeof adres !== 'string' || !ADRES.test(adres)) throw new Error('geen adres');
     return adres;
+  }
+
+  // MetaMask kent voor dit netwerk geen toegestaan account ("must provide an Ethereum address"), ook al is er verbonden.
+  const geenToestemming = (e) => !!e && e.code === -32602 && /Ethereum address/i.test(e.message || '');
+
+  async function verbindOpnieuw(eth) {
+    try { await eth.request({ method: 'wallet_revokePermissions', params: [{ eth_accounts: {} }] }); } catch { /* dan blijft de oude verbinding */ }
+    return verbind(eth);
   }
 
   async function kiesNetwerk(eth) {
@@ -101,7 +110,7 @@
     if (geweigerd(e)) return `U hebt het in MetaMask geweigerd. Tik nog eens op de knop ${waarvoor}.`;
     const zei = [e && e.code, e && e.message].filter((x) => x !== undefined && x !== null && x !== '').join(' ').slice(0, 160);
     const raad = stap === 'munt' && /not supported on this network/i.test(zei)
-      ? 'In MetaMask staat nog een ander netwerk aan. Kies daar Base Sepolia, kom terug naar deze pagina en tik nog eens op de knop.'
+      ? 'In de wallet zelf staat nog een ander netwerk aan. Ga in MetaMask naar uw tokens, tik op "Popular networks", dan "Custom", en kies Base Sepolia. Staat KROK daar al, dan bent u klaar. Anders: kom terug en tik nog eens op de knop.'
       : 'Tik nog eens op de knop.';
     return `${wat} lukte niet. ${raad}${zei ? ` (MetaMask: ${zei})` : ''}`;
   }
@@ -117,7 +126,13 @@
     if (!(await probeer('verbinden', async () => { s.adres = await verbind(eth); }))) return s;
     if (code && !s.gekoppeld) {
       const gelukt = await probeer('koppelen', async () => {
-        const u = await koppelVanuitMetaMask(eth, haal, { code, adres: s.adres });
+        const koppel = () => koppelVanuitMetaMask(eth, haal, { code, adres: s.adres });
+        let u;
+        try { u = await koppel(); } catch (e) {
+          if (!geenToestemming(e)) throw e;
+          s.adres = await verbindOpnieuw(eth);
+          u = await koppel();
+        }
         s.gekoppeld = u.ok;
         s.koppelTekst = u.tekst;
       });

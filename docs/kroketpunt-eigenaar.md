@@ -193,11 +193,15 @@ Zegt de pagina dat de knop verlopen of al gebruikt is, tik dan in De Tempel opni
 koppelen zo niet, dan staat uw adres op de pagina en kunt u het in De Tempel ("Koppel uw eigen wallet") of in Slack
 (`/kroketgod wallet koppel 0x...`) invullen.
 
+Zegt de pagina dat KROK toevoegen niet lukte, dan bent u wel gekoppeld. Ga in MetaMask naar uw tokens, tik op "Popular
+networks", dan "Custom", en kies Base Sepolia. Staat KROK daar nog niet, ga dan terug naar de pagina en tik nog eens.
+
 Voor de beheerder: de knop draagt een eenmalige code (lib/muntkoppelcode.js), 30 minuten geldig en na een herstart van
 de bot niet meer. De code zegt welk lid, de handtekening bewijst dat het lid de wallet beheert; samen koppelen ze via
 POST /app/munt/koppel (app/krok.html, app/krok.js). Koppelen gaat voor het netwerk en de munt, zodat een weigering
 daar het koppelen niet tegenhoudt: MetaMask weigert een munt als in de wallet zelf een ander netwerk aanstaat
-(MetaMask/metamask-mobile#40155). Bij een fout toont de pagina wat MetaMask zei. Wijzigt app/krok.js, pas dan ?v= in
+(MetaMask/metamask-mobile#40155). Op een netwerk dat de pagina eerder zelf toevoegde, weigert MetaMask elke
+handtekening (#40127); de pagina verbreekt dan de verbinding en verbindt opnieuw. Bij een fout toont de pagina wat MetaMask zei. Wijzigt app/krok.js, pas dan ?v= in
 app/krok.html aan (lib/appkrok.test.js zegt welke waarde): Cloudflare laat browsers scripts vier uur bewaren.
 
 Met de hand, als de knop niet werkt (de menu's in MetaMask kunnen per versie iets anders heten; de kaart Kroketpunt
