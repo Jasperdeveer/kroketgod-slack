@@ -4341,11 +4341,12 @@ app.action('rk_snipper_open', async ({ ack, body, client }) => {
 // ── Het stembord ──
 const rkPunten = (n) => `${n} punt${n === 1 ? '' : 'en'}`;
 
+// Of dit lid deze ronde mag stemmen: hij staat op de lijst, is nog lid en is niet verbannen.
+const rkMagStemmen = (ronde, userId) => ronde.verdachten.includes(userId) && !!loadMembers()[userId] && !isVerbannen(userId);
 // Waarom dit lid nu niet kan stemmen, of null. Voor de knop en voor het insturen, en voor de verrader gelijk aan een ander.
-const rkStaatOpDeLijst = (ronde, userId) => ronde.verdachten.includes(userId) && !!loadMembers()[userId] && !isVerbannen(userId);
 function rkStemReden(ronde, userId, nu = Date.now()) {
   if (!stemmingOpen(ronde, nu)) return 'De stemming is gesloten.';
-  return rkStaatOpDeLijst(ronde, userId) ? null : 'U staat deze ronde niet op de lijst en wijst dus niemand aan.';
+  return rkMagStemmen(ronde, userId) ? null : 'U staat deze ronde niet op de lijst en wijst dus niemand aan.';
 }
 
 // Het bord toont hoeveel er gestemd hebben en wat er in de pot zit, nooit op wie. De waarde staat er voor elke dag: een
@@ -4415,11 +4416,13 @@ function rkStemModal(ronde, kiezerId) {
   const opties = ronde.verdachten.filter((id) => id !== kiezerId)
     .map((id) => ({ text: { type: 'plain_text', text: String(rkNaam(id)).slice(0, 75) }, value: id }));
   const huidig = opties.find((o) => o.value === ronde.stemmen[kiezerId]?.op);
-  const prijs = (loadScores()[kiezerId] || 0) >= INZET
+  const kost = (loadScores()[kiezerId] || 0) >= INZET ? INZET : 0;
+  const prijs = kost
     ? `Uw stem kost ${rkPunten(INZET)} en is vandaag ${stemWaarde(Date.now())} waard als u gelijk hebt. Wisselen kan, maar kost opnieuw ${rkPunten(INZET)}.`
     : 'U heeft niets om in te zetten. Uw stem is gratis, en telt even zwaar.';
   return {
     type: 'modal', callback_id: 'modal_rk_stem',
+    private_metadata: String(kost), // wat het venster beloofde: het insturen schrijft nooit meer af
     title: { type: 'plain_text', text: 'Wijs de verrader aan' },
     submit: { type: 'plain_text', text: 'Stem' },
     close: { type: 'plain_text', text: 'Later' },
@@ -4455,24 +4458,33 @@ app.view('modal_rk_stem', async ({ ack, body, view, client }) => {
   const { rk_stem: keuze, rk_openlijk: vinkje } = view.state.values;
   const uit = stemMetInzet(staat.ronde, userId, keuze?.rk_stem_keuze?.selected_option?.value, Date.now(), Number(loadScores()[userId]) || 0);
   if (!uit.ok) return fout(uit.reden);
+  // Kost de stem nu meer dan het venster toonde (hij kreeg intussen punten), dan niet afschrijven maar weigeren.
+  const getoond = view.private_metadata ? Number(view.private_metadata) : INZET;
+  if (uit.betaald > getoond) return fout(`Uw stem kost nu ${rkPunten(uit.betaald)}, meer dan dit venster toonde. Open het opnieuw om te stemmen.`);
   const stem = uit.ronde.stemmen[userId];
   const openlijk = !!vinkje?.rk_openlijk?.selected_options?.length && !stem.openlijk; // één post per stem
   if (uit.gewijzigd || openlijk) {
     rkBewaar({ ...staat, ronde: openlijk ? { ...uit.ronde, stemmen: { ...uit.ronde.stemmen, [userId]: { ...stem, openlijk: true } } } : uit.ronde });
   }
   if (uit.betaald) pasScoreAan(userId, -uit.betaald);
-  await ack();
+  let mislukt = false;
   try {
-    try { if (openlijk) await postToChannel(client, KANAAL(), `*${rkNaam(userId)}* wijst openlijk *${rkNaam(stem.op)}* aan.`); }
-    finally { await rkWerkBordBij(client); } // de stem telt ook als de post mislukt
-    await rkFluister(client, KANAAL(), userId, `🥀 _Uw stem is genoteerd: u wijst *${rkNaam(stem.op)}* aan. Tot donderdag 15:00 kunt u nog wisselen._`);
+    await ack();
+    if (openlijk) await postToChannel(client, KANAAL(), `*${rkNaam(userId)}* wijst openlijk *${rkNaam(stem.op)}* aan.`);
   } catch (err) {
-    // Alleen de openlijke post kan mislukken: het vinkje gaat er weer af (verse state), zodat opnieuw proberen hem alsnog post.
+    // De stem telt. Mislukte de ack of de openlijke post, dan gaat het vinkje er weer af (verse state), zodat opnieuw
+    // insturen hem alsnog post.
+    mislukt = true;
     const s = rkStaat();
     const nu = s.ronde?.maandag === staat.ronde.maandag && s.ronde.stemmen[userId];
-    if (nu?.ts === stem.ts) rkBewaar({ ...s, ronde: { ...s.ronde, stemmen: { ...s.ronde.stemmen, [userId]: { ...nu, openlijk: false } } } });
-    await rkMeldFout(client, body, 'een openlijke stem', err);
+    if (openlijk && nu?.ts === stem.ts) rkBewaar({ ...s, ronde: { ...s.ronde, stemmen: { ...s.ronde.stemmen, [userId]: { ...nu, openlijk: false } } } });
+    console.error(`⚠️ Rotte Kroket: ${openlijk ? 'een openlijke stem' : 'het antwoord op een stem'} mislukte: ${err?.data?.error || err?.code || err?.name || 'onbekend'}`);
   }
+  await rkWerkBordBij(client); // de stem telt ook als de post mislukt
+  // De bevestiging noemt de keuze niet: in De Tempel blijft een gemist antwoord zeven dagen in het postvak staan.
+  await rkFluister(client, KANAAL(), userId, mislukt && openlijk
+    ? '🥀 _Uw stem telt, maar de Kroket God kon hem niet in het kanaal zetten. Stuur het venster gerust opnieuw in met het vinkje: dat kost niets._'
+    : '🥀 _Uw stem is genoteerd. Tot donderdag 15:00 kunt u nog wisselen._');
 });
 
 // ── Sabotages en de App Home-kaart ──
@@ -4611,6 +4623,27 @@ function rkGeklemd(boekingen) {
 }
 const rkBoek = (punten) => { for (const [id, delta] of Object.entries(punten)) pasScoreAan(id, delta); };
 
+// De tekst van de onthulling, met `kleur` als slotzin. Pas na de ronde: hier mogen de namen vallen. `verloren`: wat er
+// over de rand van een volle Vetpot liep.
+function rkOnthulTekst(r, { u, gehaald, uitgesloten, punten, inVetpot, verloren }, kleur) {
+  const buiten = `_De verrader kon de ronde niet uitspelen en krijgt ${u.terug?.[r.verrader] ? 'alleen zijn eigen inzet terug' : 'niets'}._`;
+  const snipper = ({ soort, over }) => (soort === 'niet' ? `niet ${rkNaam(over)}` : soort);
+  const puntenRegel = Object.entries(punten).map(([id, d]) => `${rkNaam(id)} ${d > 0 ? '+' : ''}${d}`).join(', ') || 'geen';
+  const inzetTerug = !Object.keys(u.terug || {}).some((id) => id !== r.verrader) ? ''
+    : u.ontmaskerd ? '. _Wie goed stemde, kreeg ook zijn inzet terug._' : '. _Iedereen kreeg zijn inzet terug._';
+  const vol = verloren > 0 ? `. _De Vetpot zit vol: ${rkPunten(verloren)} liep${verloren === 1 ? '' : 'en'} over de rand._` : '';
+  return `🥀 *DE ROTTE KROKET IS ${u.ontmaskerd ? 'ONTMASKERD' : 'ONTSNAPT'}* 🥀\n\n` +
+    `> De verrader was *${rkNaam(r.verrader)}*.${uitgesloten ? ` ${buiten}` : ''}\n` +
+    `> *Het geheime doel:* _${RK_DOEL_TEKST[r.doel]}_ ${gehaald ? '*Gehaald.*' : '*Niet gehaald.*'}\n` +
+    `> *Sabotages:* ${r.sabotages.length ? r.sabotages.map((s) => `${RK_SABOTAGE_NAAM[s.soort] || s.soort} (${rkMoment(s.ts)})`).join(', ') : 'geen'}\n` +
+    `> *Stemmen:* ${rkStemmenPerNaam(u.telling) || 'niemand stemde'}${r.kring ? ` (${u.nodig} nodig)` : ''}\n` +
+    (r.kring ? `> *De kring:* ${namenLijst(r.kring.map(rkNaam))} bleven altijd verdacht.\n` +
+      `> *De snippers:* ${r.verdachten.map((id) => `${rkNaam(id)}: ${snipper(r.snippers[id])}`).join(' · ')}\n` : '') +
+    `> *Punten:* ${puntenRegel}${inzetTerug}\n` +
+    (inVetpot > 0 || vol ? `> *Naar de Vetpot:* ${inVetpot > 0 ? rkPunten(inVetpot) : 'niets'}${vol}\n` : '') +
+    `\n_${kleur}_\n\n— De Almachtige Kroket God`;
+}
+
 // Alles tot en met het boeken zonder await: een opstart-tik en een cron-tik mogen nooit twee keer uitbetalen. Eerst de
 // ronde als onthuld bewaren, dan pas boeken: valt de bot daartussen uit, dan blijft een uitbetaling weg, in plaats van dat
 // hij na de herstart nog eens komt. De tekst gaat mee in dat bewaren (eerst met de vaste slotzin), zodat een mislukte
@@ -4637,27 +4670,13 @@ async function rkOnthul(client) {
   const vetpot = loadVetpot();
   const naVetpot = naInleg(vetpot.pot, u.naarVetpot || 0);
   const inVetpot = naVetpot.pot - vetpot.pot;
+  const afloop = { u, gehaald, uitgesloten, punten, inVetpot, verloren: (u.naarVetpot || 0) - Math.max(0, inVetpot) };
+  const onthullingTekst = (kleur) => rkOnthulTekst(r, afloop, kleur);
 
   // Vanaf hier is de ronde voorbij en mag de naam vallen; de LLM-prompt noemt hem toch niet.
   const vangnet = u.ontmaskerd
     ? 'Het genootschap rook het bederf en wees de rotte kroket aan. Zo vergaat het elke kroket die van binnen rot is.'
     : 'De rotte kroket glipte door het vet en niemand rook het. Het genootschap moet scherper leren ruiken.';
-  const buiten = `_De verrader kon de ronde niet uitspelen en krijgt ${u.terug?.[r.verrader] ? 'alleen zijn eigen inzet terug' : 'niets'}._`;
-  const snipper = ({ soort, over }) => (soort === 'niet' ? `niet ${rkNaam(over)}` : soort);
-  const puntenRegel = Object.entries(punten).map(([id, d]) => `${rkNaam(id)} ${d > 0 ? '+' : ''}${d}`).join(', ') || 'geen';
-  const inzetTerug = !Object.keys(u.terug || {}).some((id) => id !== r.verrader) ? ''
-    : u.ontmaskerd ? '. _Wie goed stemde, kreeg ook zijn inzet terug._' : '. _Iedereen kreeg zijn inzet terug._';
-  const onthullingTekst = (kleur) =>
-    `🥀 *DE ROTTE KROKET IS ${u.ontmaskerd ? 'ONTMASKERD' : 'ONTSNAPT'}* 🥀\n\n` +
-    `> De verrader was *${rkNaam(r.verrader)}*.${uitgesloten ? ` ${buiten}` : ''}\n` +
-    `> *Het geheime doel:* _${RK_DOEL_TEKST[r.doel]}_ ${gehaald ? '*Gehaald.*' : '*Niet gehaald.*'}\n` +
-    `> *Sabotages:* ${r.sabotages.length ? r.sabotages.map((s) => `${RK_SABOTAGE_NAAM[s.soort] || s.soort} (${rkMoment(s.ts)})`).join(', ') : 'geen'}\n` +
-    `> *Stemmen:* ${rkStemmenPerNaam(u.telling) || 'niemand stemde'}${r.kring ? ` (${u.nodig} nodig)` : ''}\n` +
-    (r.kring ? `> *De kring:* ${namenLijst(r.kring.map(rkNaam))} bleven altijd verdacht.\n` +
-      `> *De snippers:* ${r.verdachten.map((id) => `${rkNaam(id)}: ${snipper(r.snippers[id])}`).join(' · ')}\n` : '') +
-    `> *Punten:* ${puntenRegel}${inzetTerug}\n` +
-    (inVetpot > 0 ? `> *Naar de Vetpot:* ${rkPunten(inVetpot)}\n` : '') +
-    `\n_${kleur}_\n\n— De Almachtige Kroket God`;
   rkBewaar({ ...staat, ronde: { ...r, onthuld: true, onthullingTekst: onthullingTekst(vangnet), onthullingGepost: false }, geschiedenis: [...(staat.geschiedenis || []), {
     maandag: r.maandag, verrader: r.verrader, handlanger: r.handlanger || null, doel: r.doel, doelGehaald: gehaald, ontmaskerd: u.ontmaskerd, uitgesloten, stemmen: r.stemmen, sabotages: r.sabotages,
   }] });

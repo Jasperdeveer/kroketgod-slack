@@ -216,10 +216,11 @@ module.exports = async function harnas(test, { opstartMs = 2500, stand = 'slack'
     for (const fn of handlers.event[naam] || []) await fn({ event, client, ack: async () => {} });
   };
   // Dient een modal in als dit lid (`app.view(callbackId, fn)`) en geeft terug waarmee de handler `ack` aanriep, bv. { response_action: 'errors', ... }.
-  async function verstuur(callbackId, user, values) {
+  // `extra`: velden van het venster zelf, zoals Slack ze meestuurt (bv. { id, private_metadata }).
+  async function verstuur(callbackId, user, values, extra = {}) {
     let antwoord;
-    const args = { ack: async (r) => { antwoord = r; return r; }, body: { user: { id: user }, view: { callback_id: callbackId, state: { values }, private_metadata: '' } },
-      view: { callback_id: callbackId, state: { values } }, client };
+    const args = { ack: async (r) => { antwoord = r; return r; }, body: { user: { id: user }, view: { callback_id: callbackId, state: { values }, private_metadata: '', ...extra } },
+      view: { callback_id: callbackId, state: { values }, ...extra }, client };
     if (zonderSlack) await draaiAlle(index.appRegister.views(callbackId, 'view_submission'), `venster ${callbackId}`, { ...args, payload: args.view });
     else await handlers.view.find(([k]) => (k instanceof RegExp ? k.test(callbackId) : k === callbackId))[1](args);
     return antwoord;
