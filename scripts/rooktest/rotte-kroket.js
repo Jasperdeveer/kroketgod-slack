@@ -36,6 +36,7 @@ const SPELREGELS = [
   /^⚠️ Rotte Kroket: het openen van een snipper mislukte: expired_trigger_id$/,
   /^⚠️ Rotte Kroket: stembord niet gepost, de volgende tik probeert het opnieuw: nep-429: post mislukt$/,
   /^⚠️ Rotte Kroket \(evenementStart\) mislukt: nep-429: post mislukt$/,
+  /^⚠️ Rotte Kroket: melding van een deal niet gepost, de volgende tik probeert het opnieuw: nep-429: post mislukt$/,
 ];
 
 // Alles wat op de console komt, vanaf de start: de scans lezen het terug.
@@ -124,6 +125,12 @@ harnas(async (h) => {
   h.ok(await wachtTot(() => logRegels.some((r) => /Spiegel: de import uit Slack is klaar/.test(r)), 90_000) && !rkStaat().ronde && amsDelen(Date.now()).dag === '2026-12-07',
     'de vaste klok: de opstart is klaar, het is maandag 7 december en er loopt geen ronde');
   saveInstellingen({ rotteKroket: true, rotteKroketAnker: '2026-12-07', stilModus: false, alleenTestkanaal: false });
+  // De foutcode in een logregel: de code van Slack of van het systeem, of de soort fout. Nooit de melding zelf: die kan een
+  // naam of id dragen.
+  const { rkFoutcode } = h.index;
+  h.ok(typeof rkFoutcode === 'function' && rkFoutcode({ data: { error: 'expired_trigger_id' }, message: 'UA' }) === 'expired_trigger_id'
+    && rkFoutcode(Object.assign(new Error('UA'), { code: 'ECONNRESET' })) === 'ECONNRESET' && rkFoutcode(new TypeError('UA')) === 'TypeError'
+    && rkFoutcode(undefined) === 'onbekend', 'rkFoutcode: de code of de soort fout, nooit de melding');
   const members = h.lees('members.json');
   for (const [id, naam] of Object.entries(BIJNAMEN)) members[id] = { ...members[id], naam, bijnaam: naam, voornaam: naam.toLowerCase() };
   h.schrijf('members.json', members);
@@ -634,10 +641,19 @@ harnas(async (h) => {
   const pGroot = h.posts.length;
   h.ok(JSON.stringify(await tik('2026-12-09', 12, 0)) === '["melding"]' && eigen()[2].meldTs === amsMoment('2026-12-09', 13, 0) && !eigen()[2].gemeld && h.posts.length === pGroot && !dichtNu().length,
     'woensdag 12:00: er loopt een gouden uur, dus de grote sabotage schuift een uur op, zonder post');
+  const auditVoorDicht = h.lees('auditlog.json').items.length;
   h.ok(JSON.stringify(await tik('2026-12-09', 13, 0)) === '["melding"]' && eigen()[2].gemeld && dichtNu().length === 1 && Math.abs(dichtNu()[0].tot - amsMoment('2026-12-09', 15, 0)) < 60_000
     && h.posts.slice(pGroot).length === 1 && h.posts.at(-1).text.includes('> De frituur van het casino is bedorven. De tafels zijn twee uur dicht.') && !genoemd(h.posts.at(-1).text).length,
   `woensdag 13:00: het casino twee uur dicht in regie.json, met de melding zonder naam\n${h.posts.at(-1)?.text}`);
   h.ok((await tik('2026-12-09', 13, 5)).length === 0 && dichtNu().length === 1 && h.posts.length === pGroot + 1, 'de volgende tik doet niets opnieuw');
+  // De regisseur sluit het casino daarna 24 uur niet nog eens, ook als het effect al voorbij is; een audit-regel komt er niet.
+  const regie = require('../../lib/regie.js');
+  const vraagDicht = (staatRegie, nu) => regie.kiesIngreep({ leden: [], casino: { open: true, spellenVandaag: 20 } }, staatRegie, { nu, rng: () => 0, forceer: true, beschikbaar: ['casino_dicht'] });
+  const afkoeling = regieStaat().log.filter((r) => r.id === 'casino_dicht');
+  h.ok(afkoeling.length === 1 && afkoeling[0].doel === null && afkoeling[0].punten === 0 && afkoeling[0].laag !== 'ingreep'
+    && vraagDicht(regieStaat(), amsMoment('2026-12-09', 15, 30)) === null && vraagDicht(regieStaat(), amsMoment('2026-12-10', 13, 30))?.ingreep.id === 'casino_dicht'
+    && vraagDicht({ ...regieStaat(), log: [] }, amsMoment('2026-12-09', 15, 30))?.ingreep.id === 'casino_dicht' && h.lees('auditlog.json').items.length === auditVoorDicht,
+  `het casino dicht uit de keuken telt voor de afkoeltijd van de regisseur (24 uur), niet als ingreep, zonder audit-regel (${JSON.stringify(afkoeling)})`);
 
   // ── Woensdag: wisselen, en de tussenstand met namen ──
   zetKlok('2026-12-09', 14, 0);
@@ -1131,6 +1147,14 @@ harnas(async (h) => {
   h.ok(!vW0.includes('deal') && vW0 === await venster(g), 'vóór de melding is het venster van w gelijk aan dat van een gewoon lid');
   const vroegJa = await klikIn('rk_deal_ja', w);
   h.ok(tekstVan(vroegJa).includes(GEEN_DEAL_TEKST) && rKnu().deals[0].status === 'open' && !rKnu().handlanger, 'en "Ik doe mee" vóór de melding krijgt de vaste weigering');
+  // Een zijpad: een verbannen verrader (nog vóór de klok hem uitsluit) kan de deal niet intrekken, en ziet er geen knop voor.
+  h.schrijf('verbanning.json', { [vK]: { tot: new Date(Date.now() + 3_600_000).toISOString() } });
+  const vBan = await open(vK);
+  const banIn = await klikIn('rk_keuken_intrekken', vK, String(eigen().length));
+  h.schrijf('verbanning.json', {});
+  h.ok(!knopWaarde(vBan, 'rk_keuken_intrekken') && tekstVan(banIn).includes('De Kroket God houdt u vandaag in het oog. Probeer het later nog eens.')
+    && rKnu().deals[0].status === 'open' && !rKnu().sabotages[0].vervallen && !rKnu().uitgesloten,
+  'een verbannen verrader: geen knop om in te trekken, en een klik krijgt dezelfde weigering als elke andere actie; de deal blijft open');
   // Een zijpad: intrekken vóór de melding. Dan komt er geen melding, maar het aanbod en het bederf zijn op.
   const voorIntrekken = JSON.stringify(rkStaat());
   const vIn = await open(vK);
@@ -1145,7 +1169,12 @@ harnas(async (h) => {
 
   // Maandag 11:00: de melding, zonder naam. Pas nu vindt w de deal.
   const pDeal = h.posts.length;
-  h.ok(JSON.stringify(await tik('2027-02-08', 11, 0)) === '["melding"]', 'maandag 11:00: de melding van de deal');
+  faalEenKeer(/Onder één snipper ligt een deal/);
+  h.ok(JSON.stringify(await tik('2027-02-08', 11, 0)) === '["melding"]' && h.posts.length === pDeal && rKnu().sabotages[0].gemeld === false && !(await venster(w)).includes('deal'),
+    'maandag 11:00: de post van de melding mislukt; w ziet nog niets, en de melding staat weer als niet gemeld');
+  h.schakel.faalPost = false;
+  h.ok(JSON.stringify(await tik('2027-02-08', 11, 5)) === '["melding"]' && rKnu().sabotages[0].gemeld === true && rKnu().sabotages[0].gepost === true,
+    'maandag 11:05: de volgende tik post de melding alsnog');
   const dealPost = h.posts.slice(pDeal);
   h.ok(dealPost.length === 1 && dealPost[0].text.includes('> Onder één snipper ligt een deal. Kijk of het de uwe is.') && !genoemd(dealPost[0].text).length && knoppenVan(dealPost[0].blocks) === 'rk_snipper_open,rk_stem_open',
     `één post zonder naam, met de knoppen\n${dealPost[0]?.text}`);
@@ -1298,6 +1327,36 @@ harnas(async (h) => {
 
   // Donderdag: een ware hint; de handlanger gebruikt zijn gunst op de laatste minuut.
   h.ok(JSON.stringify(await tik('2027-02-11', 9, 5)) === '["aanwijzing"]' && rKnu().aanwijzingen[1].vervalst === false && rKnu().aanwijzingen[1].vrij === rK.hints[4], 'donderdag 09:05: een ware hint');
+  // Een zijpad: zonder handlanger en zonder evenement had de verrader donderdag nog een deal kunnen aanbieden. Om 10:59 mag
+  // dat (de melding komt om 11:00), om 11:00 niet meer (die zou om 12:00 komen, als de deal vervalt). Mislukt de melding
+  // tot 12:00, dan vervalt hij zonder post, en x6 heeft hem nooit gezien.
+  const echtDo = JSON.stringify(rkStaat());
+  const zij = rKnu();
+  const tweedeDeal = zij.sabotages.find((x) => x.soort === 'handlanger' && x.ts === zij.deals[1].ts);
+  const zijStaat = { ...rkStaat(), ronde: { ...zij, handlanger: null, deals: [zij.deals[0]], sabotages: zij.sabotages.filter((x) => x !== tweedeDeal && x.soort !== 'evenement'), tussenstanden: [...zij.tussenstanden, 4] } };
+  rkBewaar(zijStaat);
+  zetKlok('2027-02-11', 10, 59);
+  const vLaat = await open(vK);
+  const formLaat = await klikIn('rk_keuken_handlanger', vK, knopWaarde(vLaat, 'rk_keuken_handlanger'));
+  const laatIn = await stuurIn('handlanger', vK, keuze('rk_keuken_keuze', x6), formLaat);
+  const metLaat = JSON.stringify(rkStaat());
+  h.ok(laatIn?.response_action === 'update' && rKnu().deals.length === 2 && rKnu().deals[1].aan === x6 && rKnu().sabotages.at(-1).meldTs === amsMoment('2027-02-11', 11, 0),
+    'donderdag 10:59, de laatste minuut: een deal mag nog, met de melding om 11:00');
+  rkBewaar(zijStaat);
+  zetKlok('2027-02-11', 11, 0);
+  const vTeLaat = await open(vK);
+  const teLaatIn = await stuurIn('handlanger', vK, keuze('rk_keuken_keuze', x6), formLaat);
+  h.ok(!knopWaarde(vTeLaat, 'rk_keuken_handlanger') && teLaatIn?.response_action === 'update' && tekstVan(teLaatIn.view).includes('Een deal die nu wordt aangeboden, vervalt voor hij gelezen is.') && rKnu().deals.length === 1,
+    'donderdag 11:00: geen knop meer, en het formulier van 10:59 wordt geweigerd');
+  rkBewaar(JSON.parse(metLaat));
+  h.schakel.faalPost = (args) => /Onder één snipper ligt een deal/.test(args.text || '');
+  const pLaat = h.posts.length;
+  h.ok(JSON.stringify(await tik('2027-02-11', 11, 0)) === '["melding"]' && JSON.stringify(await tik('2027-02-11', 11, 30)) === '["melding"]' && rKnu().sabotages.at(-1).gemeld === false
+    && !(await venster(x6)).includes(DEALTEKST), 'de melding mislukt om 11:00 en 11:30; x6 ziet niets');
+  h.ok(JSON.stringify(await tik('2027-02-11', 12, 0)) === '["melding"]' && rKnu().sabotages.at(-1).gemeld === true && rKnu().sabotages.at(-1).vervallen === true
+    && h.posts.length === pLaat && !(await venster(x6)).includes(DEALTEKST), 'donderdag 12:00: nog steeds niet gepost, dus de deal vervalt zonder post');
+  h.schakel.faalPost = false;
+  rkBewaar(JSON.parse(echtDo));
   h.ok(JSON.stringify(await tik('2027-02-11', 12, 0)) === '["tussenstand"]', 'donderdag 12:00: de tussenstand');
   zetKlok('2027-02-11', 13, 59);
   const vHl2 = await open(hl);
@@ -1310,6 +1369,18 @@ harnas(async (h) => {
   zetKlok('2027-02-11', 14, 0);
   h.ok(/donderdag 14:00/.test(tekstVan(await klikIn('rk_keuken_gerucht', vK, String(eigen().length)))) && eigen().length === 4, 'donderdag 14:00 is de keuken dicht');
   h.ok(JSON.stringify(await tik('2027-02-11', 14, 0)) === '["melding"]' && meldingen().at(-1).text.includes(geruchtHl) && !genoemd(meldingen().at(-1).text).length, 'donderdag 14:00: de melding van zijn gerucht, zonder naam');
+
+  // Een zijpad: een evenement dat donderdag 14:30 nog niet gepost is, staat in het venster van de verrader als vervallen.
+  const voorOnthullingK = JSON.stringify(rkStaat());
+  const nooitGepost = { ...rKnu().evenement, startTs: amsMoment('2027-02-11', 13, 0), gepost: false, ts: null, tot: amsMoment('2027-02-11', 13, 30), deelnemers: [], afgerond: false, rot: null };
+  rkBewaar({ ...rkStaat(), ronde: { ...rKnu(), evenement: nooitGepost } });
+  zetKlok('2027-02-11', 14, 29);
+  const evRegel = async () => regelVan(tekstVan(await open(vK)), /Gratis Vetronde op/);
+  const evOm1429 = await evRegel();
+  zetKlok('2027-02-11', 14, 30);
+  const evOm1430 = await evRegel();
+  h.ok(/· komt nog$/.test(evOm1429) && /· vervallen$/.test(evOm1430), `een nooit gepost evenement: om 14:29 komt het nog, om 14:30 is het vervallen (${evOm1429} / ${evOm1430})`);
+  rkBewaar(JSON.parse(voorOnthullingK));
 
   // Geheimhouding in deze ronde: de meldingen en de oproep noemen niemand, en elke logregel over het spel staat op de lijst.
   const kPosts = h.posts.slice(kVanaf.posts).filter((p) => /ROTTE KROKET WAS HIER|DE GRATIS VETRONDE\* 🍟/.test(p.text || ''));
@@ -1331,6 +1402,14 @@ harnas(async (h) => {
   h.ok(regelsK.every((r) => tekstK.split('\n').includes(r)) && /\*Gehaald\.\*/.test(tekstK) && regelVan(tekstK, /Sabotages:/).includes('een gerucht (donderdag 13:59) (door de handlanger)'),
     `de onthulling noemt de vervalste hint, de handlanger, de geweigerde deal en het evenement\n${tekstK}`);
   h.ok(rkStaat().geschiedenis.at(-1).handlanger === hl && rkStaat().geschiedenis.at(-1).doelGehaald === true, 'de handlanger staat in de geschiedenis, en het doel (minstens drie eters) is gehaald');
+  // Dezelfde ronde nog eens, maar het evenement werd nooit gepost: het staat dan niet bij de sabotages en krijgt geen regel.
+  const nooit = JSON.parse(voorOnthullingK);
+  rkBewaar({ ...nooit, ronde: { ...nooit.ronde, doel: 'druk-evenement', evenement: nooitGepost } });
+  const nOnth = onthullingen().length;
+  h.ok((await tik('2027-02-11', 15, 5)).includes('onthulling') && onthullingen().length === nOnth + 1, 'de onthulling van de ronde zonder evenement');
+  const tekstNooit = onthullingen().at(-1)?.text || '';
+  h.ok(!regelVan(tekstNooit, /Sabotages:/).includes('rot evenement') && !tekstNooit.includes('*Het evenement:*') && regelVan(tekstNooit, /Sabotages:/).includes('een gerucht (donderdag 13:59) (door de handlanger)'),
+    `een nooit gepost evenement telt niet als sabotage en krijgt geen regel\n${tekstNooit}`);
 
   // ── 15-18 feb 2027: een ronde van vóór Rotte Kroket 2, zoals hij op schijf kan staan: geen kring, geen hintgeheugen ──
   schoon('2027-02-16');
@@ -1364,4 +1443,5 @@ harnas(async (h) => {
   await bericht('UA');
   h.ok(kaart('UA') === '[]' && /geen ronde/.test(await venster('UA')) && JSON.stringify(await tik('2027-02-18', 15, 5)) === '["geenRonde"]' && !rkStaat().ronde,
     'zonder rottekroket.json valt niets om: geen kaart, een venster met uitleg, en de klok meldt dat er geen ronde is');
+
 }, { klok: '2026-12-07T10:00:00+01:00' });

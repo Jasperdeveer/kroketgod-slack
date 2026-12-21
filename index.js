@@ -4343,7 +4343,8 @@ function rkKeukenRegel(r, s, nu) {
   if (s.soort === 'vervalsing') return `de hint van ${RK_DAGNAAM[r.vervalsing?.dag] || 'woensdag'} vervalst · *${rkNaam(r.vervalsing?.vrij)}* gaat vrijuit`;
   if (s.soort === 'evenement') {
     const e = r.evenement || {};
-    return `${keuken.EVENEMENTEN[e.vorm]?.naam || 'een rot evenement'} op ${rkMoment(e.startTs)} · ${e.afgerond ? 'voorbij' : e.gepost ? 'loopt' : 'komt nog'}`;
+    const fase = e.afgerond ? 'voorbij' : e.gepost ? 'loopt' : keuken.evenementVervallen(r, nu) ? 'vervallen' : 'komt nog';
+    return `${keuken.EVENEMENTEN[e.vorm]?.naam || 'een rot evenement'} op ${rkMoment(e.startTs)} · ${fase}`;
   }
   return `${rkSabotageNaam(s)} · ${status}`;
 }
@@ -4357,9 +4358,11 @@ function rkKeukenDelen(r, userId, nu = Date.now()) {
   if (rol === 'verrader') {
     if (r.uitgesloten) return [];
     const acties = Object.keys(keuken.ACTIES).filter(mag);
-    const knoppen = [...acties.map((a) => knop(a, `${RK_KNOP_TEKST[a]} (${keuken.ACTIES[a].kosten})`)), ...(keuken.openDeal(r, nu) ? [knop('intrekken', 'Deal intrekken')] : [])];
+    const knoppen = [...acties.map((a) => knop(a, `${RK_KNOP_TEKST[a]} (${keuken.ACTIES[a].kosten})`)),
+      ...(keuken.openDeal(r, nu) && !ctx.geblokkeerd ? [knop('intrekken', 'Deal intrekken')] : [])];
     const gedaan = r.sabotages.filter((s) => s.door === 'verrader').map((s) => `• ${rkKeukenRegel(r, s, nu)}`);
     return [
+      // Niets mag meer: de reden voor een gerucht (de goedkoopste actie, zonder eigen voorwaarde) is dan de algemene reden.
       rkSectie(`*De keuken* · Bederf: ${keuken.bederfOver(r)} van ${keuken.BEDERF} · vandaag nog ${Math.max(0, keuken.PER_DAG - keuken.actiesVandaag(r, nu))}` +
         (acties.length ? '' : `\n_${keuken.keukenReden(r, rol, 'gerucht', nu, ctx)}_`)),
       ...(knoppen.length ? [{ type: 'actions', elements: knoppen }] : []),
@@ -4369,6 +4372,7 @@ function rkKeukenDelen(r, userId, nu = Date.now()) {
   if (rol === 'handlanger') {
     const gebruikt = r.sabotages.some((s) => s.door === 'handlanger');
     const acties = gebruikt ? [] : ['ranzig', 'greep', 'gerucht'].filter(mag);
+    // Zoals bij de verrader: de reden voor een gerucht is de algemene reden waarom niets meer mag.
     const regel = gebruikt ? '\nUw ene gunst is gebruikt.' : acties.length ? '' : `\n_${keuken.keukenReden(r, rol, 'gerucht', nu, ctx)}_`;
     return [rkSectie(`${RK_HANDLANGER_TEKST}${regel}`), ...(acties.length ? [{ type: 'actions', elements: acties.map((a) => knop(a, RK_KNOP_TEKST[a])) }] : [])];
   }
@@ -4391,10 +4395,13 @@ function rkVenster(userId, melding = '') {
 // Een knop in de Home heeft geen kanaal; het antwoord gaat dan naar het gewone kanaal.
 const rkKnopBody = (body) => ({ ...body, channel: body.channel || { id: KANAAL() } });
 
+// De code van een fout (van Slack, van het systeem, of de soort fout), nooit de melding zelf: die kan een naam of id dragen.
+const rkFoutcode = (err) => err?.data?.error || err?.code || err?.name || 'onbekend';
+
 // Niet meldFout: die logt de hele fout, en zonder kanaal via meldKnopUitkomst ook de bijnaam van wie klikte. Dat kan
 // de verrader zijn. Hier alleen wat er misging en de code, zonder lid en zonder stack.
 async function rkMeldFout(client, body, wat, err) {
-  console.error(`⚠️ Rotte Kroket: ${wat} mislukte: ${err?.data?.error || err?.code || err?.name || 'onbekend'}`);
+  console.error(`⚠️ Rotte Kroket: ${wat} mislukte: ${rkFoutcode(err)}`);
   await rkFluister(client, rkKnopBody(body).channel.id, body.user.id, '_Er ging iets mis aan de kant van de Kroket God. Probeer het over een minuut opnieuw._');
 }
 
@@ -4551,7 +4558,7 @@ app.view('modal_rk_stem', async ({ ack, body, view, client }) => {
     const s = rkStaat();
     const nu = s.ronde?.maandag === staat.ronde.maandag && s.ronde.stemmen[userId];
     if (openlijk && nu?.ts === stem.ts) rkBewaar({ ...s, ronde: { ...s.ronde, stemmen: { ...s.ronde.stemmen, [userId]: { ...nu, openlijk: false } } } });
-    console.error(`⚠️ Rotte Kroket: ${openlijk ? 'een openlijke stem' : 'het antwoord op een stem'} mislukte: ${err?.data?.error || err?.code || err?.name || 'onbekend'}`);
+    console.error(`⚠️ Rotte Kroket: ${openlijk ? 'een openlijke stem' : 'het antwoord op een stem'} mislukte: ${rkFoutcode(err)}`);
   }
   await rkWerkBordBij(client); // de stem telt ook als de post mislukt
   // De bevestiging noemt de keuze niet: in De Tempel blijft een gemist antwoord zeven dagen in het postvak staan.
@@ -4631,7 +4638,7 @@ function rkKeukenFormulier(r, userId, actie, nu, ctx) {
 // Zet het venster van wie klikte op `view`. Een fout noemt niemand.
 async function rkVensterBij(client, viewId, view) {
   try { await client.views.update({ view_id: viewId, view }); }
-  catch (err) { console.error(`⚠️ Rotte Kroket: een venster bijwerken mislukte: ${err?.data?.error || err?.code || err?.name || 'onbekend'}`); }
+  catch (err) { console.error(`⚠️ Rotte Kroket: een venster bijwerken mislukte: ${rkFoutcode(err)}`); }
 }
 
 app.action(/^rk_keuken_(ranzig|greep|gerucht|handlanger|vervalsing|evenement|groot|intrekken)$/, async ({ ack, body, action, client }) => {
@@ -4648,7 +4655,7 @@ app.action(/^rk_keuken_(ranzig|greep|gerucht|handlanger|vervalsing|evenement|gro
   let view;
   if (action.value !== rkKeukenStand(r, rol)) view = rkVenster(userId, RK_VERANDERD);
   else if (actie === 'intrekken') {
-    const uit = rol === 'verrader' && !r.uitgesloten ? keuken.trekDealIn(r, nu) : { ok: false, reden: 'Er staat geen open deal meer die u kunt intrekken.' };
+    const uit = rol === 'verrader' && !r.uitgesloten ? keuken.trekDealIn(r, nu, ctx) : { ok: false, reden: 'Er staat geen open deal meer die u kunt intrekken.' };
     if (uit.ok) rkBewaar({ ...staat, ronde: uit.ronde });
     view = rkVenster(userId, uit.ok ? '🥀 _De deal is ingetrokken. Het aanbod en het bederf zijn op._' : `🥀 _${uit.reden}_`);
   } else {
@@ -4833,7 +4840,8 @@ function rkOnthulTekst(r, { u, gehaald, uitgesloten, punten, inVetpot, verloren 
     : u.ontmaskerd ? '. _Wie goed stemde, kreeg ook zijn inzet terug._' : '. _Iedereen kreeg zijn inzet terug._';
   const vol = verloren > 0 ? `. _De Vetpot zit vol: ${rkPunten(verloren)} liep${verloren === 1 ? '' : 'en'} over de rand._` : '';
   // De keuken: wat vervallen is, telt niet mee; de vervalste hint, de handlanger, de geweigerde deals en het evenement krijgen een regel.
-  const sabotages = r.sabotages.filter((s) => !s.vervallen);
+  // Een evenement dat bij de onthulling niet gepost is, kwam nooit (na donderdag 14:30 haalt de klok het niet meer in).
+  const sabotages = r.sabotages.filter((s) => !s.vervallen && !(s.soort === 'evenement' && !r.evenement?.gepost));
   const vervalst = (r.aanwijzingen || []).find((a) => a.vervalst);
   const geweigerd = (r.deals || []).filter((d) => d.status === 'nee').length;
   return `🥀 *DE ROTTE KROKET IS ${u.ontmaskerd ? 'ONTMASKERD' : 'ONTSNAPT'}* 🥀\n\n` +
@@ -4961,6 +4969,19 @@ async function rotteKroketAfblazen(client) {
   return 'Ronde afgeblazen.';
 }
 
+// Na de post van de melding van een deal, op verse state: gelukt, dan ziet het gekozen lid de deal; mislukt, dan staat de
+// melding weer als niet gemeld en probeert de volgende tik het opnieuw (na donderdag 12:00 vervalt hij dan).
+function rkDealGepost(maandag, ts, gelukt) {
+  const s = rkStaat();
+  if (s.ronde?.maandag !== maandag) return;
+  const sabotages = s.ronde.sabotages.map((x) => {
+    if (x.soort !== 'handlanger' || x.ts !== ts || x.gepost !== false) return x;
+    const { gepost, ...rest } = x;
+    return gelukt ? { ...x, gepost: true } : { ...rest, gemeld: false };
+  });
+  rkBewaar({ ...s, ronde: { ...s.ronde, sabotages } });
+}
+
 // De klok: elke vijf minuten op werkdagen 09-18 en één keer bij de opstart. Welke stap aan de beurt is,
 // volgt uit klok plus state (dueStappen), dus een gemist moment haalt de volgende tik in.
 async function rotteKroketTik(client, { nu = Date.now() } = {}) {
@@ -5007,6 +5028,7 @@ async function rotteKroketTik(client, { nu = Date.now() } = {}) {
       } else if (stap === 'melding') {
         // Effect en `gemeld` eerst vastleggen (geen await ertussen), dan posten: een dubbele tik verdubbelt niets. Wat vervalt
         // (een ingetrokken deal, een grote sabotage zonder plek) of opschuift, blijft stil en alleen in rottekroket.json.
+        // Een deal staat met `gepost: false` tot zijn melding echt in het kanaal staat: pas dan ziet het gekozen lid hem.
         const s = rkStaat();
         const vetpot = loadVetpot();
         let gegrepen = false;
@@ -5028,16 +5050,28 @@ async function rotteKroketTik(client, { nu = Date.now() } = {}) {
           const greep = x.soort === 'greep' && vetpot.pot >= GREEP_PUNTEN;
           if (greep) { vetpot.pot -= GREEP_PUNTEN; gegrepen = true; }
           if (x.soort === 'ranzig') ranzigVet = true;
-          posts.push({ tekst: rkMeldingPost(x, greep), knoppen: x.soort === 'handlanger' ? RK_KNOPPEN : undefined });
-          return { ...x, gemeld: true };
+          const deal = x.soort === 'handlanger';
+          posts.push({ tekst: rkMeldingPost(x, greep), knoppen: deal ? RK_KNOPPEN : undefined, deal: deal ? x.ts : null });
+          return { ...x, gemeld: true, ...(deal ? { gepost: false } : {}) };
         });
         // De ronde eerst: valt het proces tussen de schrijfacties weg, dan is de greep of het effect gemeld maar niet
         // genomen (hoogstens één keer), in plaats van nog een keer genomen bij de volgende tik.
         rkBewaar({ ...s, ronde: { ...s.ronde, sabotages, ranzigVet } });
         if (gegrepen) saveVetpot(vetpot);
-        for (const { effect, minuten } of effecten) regieEffect(effect, minuten); // de plafonds van de regie gelden bij het afrekenen
-        for (const { tekst, knoppen } of posts) {
-          await postToChannel(client, KANAAL(), tekst, { knoppen }).catch((err) => console.error('⚠️ Rotte Kroket: melding niet gepost:', err.data?.error || err.message));
+        for (const { effect, minuten } of effecten) {
+          regieEffect(effect, minuten); // de plafonds van de regie gelden bij het afrekenen
+          // Een dicht casino telt voor de afkoeltijd van de regisseur (casino_dicht), niet als ingreep van hemzelf en zonder audit-regel.
+          if (effect === 'dicht') bewaarRegie(regie.boek(regieStaat(), { ingreep: { id: 'casino_dicht', laag: 'afkoeling', soort: 'casino' } }, { nu, punten: 0 }));
+        }
+        for (const { tekst, knoppen, deal } of posts) {
+          try {
+            await postToChannel(client, KANAAL(), tekst, { knoppen });
+            if (deal !== null) rkDealGepost(s.ronde.maandag, deal, true);
+          } catch (err) {
+            if (deal === null) { console.error('⚠️ Rotte Kroket: melding niet gepost:', err.data?.error || err.message); continue; }
+            rkDealGepost(s.ronde.maandag, deal, false);
+            console.error('⚠️ Rotte Kroket: melding van een deal niet gepost, de volgende tik probeert het opnieuw:', err.data?.error || err.message);
+          }
         }
       } else if (stap === 'evenementStart') {
         // Eerst `gepost` vastleggen, dan posten: twee tikken posten één keer. Het staat 30 minuten open vanaf de echte post.
@@ -17582,7 +17616,7 @@ async function voerRitueelUit(client, { userId, ritueel, rest, channelId, respon
 
 
 // De rooktests (scripts/rooktest/) komen zo bij de regisseur.
-if (process.env.KROKET_ROOKTEST) module.exports = { maakBeeldBytes, herstelKaartbeelden, startStilleMissie, dagSleutel, stadKeuzes, voegToeAanArchief, regieKlok, voerOffer, voerBamischijfAanval, bouwDashboardData, voerDashboardActie, saveInstellingen, casinoOpen, regieTik, bouwRegieStand, voerIngreepUit, UITVOERDERS, regieStaat, bewaarRegie, stemZaak, sluitZaak, mogAutonoomPosten, werkdagenStil, casinoToegangReden, casinoMax, casinoPlafond, boekCasinoUitslag, sluitGeleKaartPoll, startGeleKaartPoll, voerDuel, voerEer, winkelPrijs, prijsRedenen, prijsToelichting, CRON_LABELS, geplandeCronMeta, BINGO_POOL, bouwDossierBlok, voerRitueelUit, raadpleegStaat, bewaarRaadpleeg, bouwAppHomeBlocks, bouwNaslagVenster, kapHomeBlocks, stemTribunaal, vollooiMissie, telActie, getMondayOfWeek, kiesOpdrachten, opdrachtHaalbaar, opdrachtTekst, opdrachtPool, alleOpdrachten, kenAlliantiePuntenBonus, draagBijAanSeizoen, bedelUitkomst, legDagstandVast, OPPERKROKET_ID, bouwAppHome2Blocks, publiceerHome, homeKrijgt2, homeKaart, homeBeelden, zorgVoorKaartbeelden, voerTrekkingUit, rotteKroketTik, rkStaat, rkBewaar, rotteKroketDashboard, rotteKroketAfblazen, memeVanDeDag, memeStaat, memeBewaar, memeDashboard, laadNederlandseFeestdagen, isFeestdagOp,
+if (process.env.KROKET_ROOKTEST) module.exports = { maakBeeldBytes, herstelKaartbeelden, startStilleMissie, dagSleutel, stadKeuzes, voegToeAanArchief, regieKlok, voerOffer, voerBamischijfAanval, bouwDashboardData, voerDashboardActie, saveInstellingen, casinoOpen, regieTik, bouwRegieStand, voerIngreepUit, UITVOERDERS, regieStaat, bewaarRegie, stemZaak, sluitZaak, mogAutonoomPosten, werkdagenStil, casinoToegangReden, casinoMax, casinoPlafond, boekCasinoUitslag, sluitGeleKaartPoll, startGeleKaartPoll, voerDuel, voerEer, winkelPrijs, prijsRedenen, prijsToelichting, CRON_LABELS, geplandeCronMeta, BINGO_POOL, bouwDossierBlok, voerRitueelUit, raadpleegStaat, bewaarRaadpleeg, bouwAppHomeBlocks, bouwNaslagVenster, kapHomeBlocks, stemTribunaal, vollooiMissie, telActie, getMondayOfWeek, kiesOpdrachten, opdrachtHaalbaar, opdrachtTekst, opdrachtPool, alleOpdrachten, kenAlliantiePuntenBonus, draagBijAanSeizoen, bedelUitkomst, legDagstandVast, OPPERKROKET_ID, bouwAppHome2Blocks, publiceerHome, homeKrijgt2, homeKaart, homeBeelden, zorgVoorKaartbeelden, voerTrekkingUit, rotteKroketTik, rkStaat, rkBewaar, rkFoutcode, rotteKroketDashboard, rotteKroketAfblazen, memeVanDeDag, memeStaat, memeBewaar, memeDashboard, laadNederlandseFeestdagen, isFeestdagOp,
   emojiLijst, vergeetEmojiLijst: () => { _werkruimteEmoji = null; _emojiOnderweg = null; }, emojiGieterijDashboard, slimmeEmoji, emojiHaken: _emojiHaken, gietEmoji, spotEmoji, spotHaken: _spotHaken,
   app, kanaalOpslag, appRegister, kanaalActies, stand: STAND.stand, backfillArchiefUitSlack, backfillActiviteitUitSlack, magApp, appPush,
   appStand, alleCommandos, geheimeCommandos, openstaandVoor, seintjeItemsVoor, pushRonde, stuurMoment, pasScoreAan, beslechtBamischijfOverwinning, weekvijandBeurt,
