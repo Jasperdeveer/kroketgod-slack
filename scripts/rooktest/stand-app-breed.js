@@ -54,7 +54,8 @@ function wikkelClient(client) {
 const VOORBEELD = {
   [/^(wissel_|ambt_|beurs_koop_)/]: 'wissel_1',
   [/^verbond_(accepteer|weiger)$/]: 'verbond_weiger',
-  [/^rk_sabotage_(ranzig|greep)$/]: 'rk_sabotage_ranzig',
+  [/^rk_keuken_(ranzig|greep|gerucht|handlanger|vervalsing|evenement|groot|intrekken)$/]: 'rk_keuken_ranzig',
+  [/^rk_deal_(ja|nee)$/]: 'rk_deal_nee',
   [/^gast_vasthouden_\d+$/]: 'gast_vasthouden_0',
   [/^regie_zaak_(boete|titel|vrij)$/]: 'regie_zaak_vrij',
   [/^casino_(naar|inzet|zet)_/]: 'casino_naar_hogerlager',
@@ -84,8 +85,8 @@ const KEUZE = {
 };
 
 // Waar de knop staat: onder een kanaalbericht (een bord, een stemming, een bede), in een venster, of (de rest) op de Home.
-const IN_BERICHT = /^(bamischijf_|veiling_|tribunaal_|wapen_kies$|kanon_inleg$|vetbad_dubbel$|verborgenhand_open$|regie_|verbond_|bede_|verhoor_gok_|claim_|rk_stem_open$|rk_sabotage_gerucht$)/;
-const IN_VENSTER = { casino_naar_hogerlager: 'modal_casino', gast_bekend_kies: 'naslag_gasten' };
+const IN_BERICHT = /^(bamischijf_|veiling_|tribunaal_|wapen_kies$|kanon_inleg$|vetbad_dubbel$|verborgenhand_open$|regie_|verbond_|bede_|verhoor_gok_|claim_|rk_stem_open$|rk_evenement_mee$)/;
+const IN_VENSTER = { casino_naar_hogerlager: 'modal_casino', gast_bekend_kies: 'naslag_gasten', rk_keuken_ranzig: 'modal_rk_snipper', rk_deal_nee: 'modal_rk_snipper', rk_snipper_terug: 'modal_rk_keuken_gerucht' };
 
 // Een raidbord dat in de opslag staat, zodat de bordknoppen iets te doen hebben.
 const raid = (berichtTs) => ({
