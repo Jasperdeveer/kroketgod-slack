@@ -1,9 +1,10 @@
-// De MetaMask-hulp van Kroketpunt (KROK). De knop "Zet KROK in MetaMask" op de KROK-kaart in De Tempel (app/ik-tab.js)
-// opent app/krok.html in de browser van de MetaMask-app, met het contract in ?c=. Daar doet één knop drie vragen aan
-// MetaMask: verbinden, het netwerk Base Sepolia kiezen (of toevoegen als MetaMask het niet kent) en de munt KROK
-// toevoegen. Daarna staat het MetaMask-adres op de pagina met een kopieerknop, om in De Tempel te koppelen.
-// Niets gaat naar de server; de pagina leest alleen ?c=. Geen inline script (CSP), tekst alleen via textContent.
-// Het pure deel draait ook in Node (lib/appkrok.test.js); NETWERK en MUNT moeten gelijk blijven aan lib/munt.js.
+// De wallet-hulp van Kroketpunt (KROK). De knop "Zet KROK in Phantom" op de KROK-kaart in De Tempel (app/ik-tab.js) opent
+// app/krok.html in de browser van de Phantom-app, met de eenmalige koppelcode in ?k=. Eén knop verbindt, laat het lid één
+// bericht ondertekenen en koppelt de wallet (POST /app/munt/koppel, lib/muntkoppelcode.js, index.js muntKoppelViaKnop).
+// Meer vraagt de pagina niet: Phantom toont KROK vanzelf zodra het lid daar Base Sepolia aanzet (de pagina legt uit hoe),
+// en kent geen verzoek om een munt toe te voegen. Lukt koppelen niet, dan staat het adres er om met de hand te koppelen.
+// Geen inline script (CSP), tekst alleen via textContent. Het pure deel draait ook in Node (lib/appkrok.test.js);
+// CODE en koppelBericht moeten gelijk blijven aan lib/muntkoppelcode.js.
 (function (root, fabriek) {
   'use strict';
   const node = typeof module === 'object' && module.exports;
@@ -13,92 +14,96 @@
 }(typeof self !== 'undefined' ? self : this, function () {
   'use strict';
 
-  const NETWERK = { id: 84532, naam: 'Base Sepolia', rpc: 'https://sepolia.base.org', verkenner: 'https://sepolia.basescan.org', valuta: 'ETH' };
-  const MUNT = { symbool: 'KROK', decimalen: 0 };
-  const KETEN_HEX = '0x' + NETWERK.id.toString(16);
   const ADRES = /^0x[0-9a-fA-F]{40}$/;
+  const CODE = /^\d{1,6}\.[0-9a-z]{1,12}\.[A-Za-z0-9_-]{32}$/;
 
-  function contractUit(search) {
-    let c = null;
-    try { c = new URLSearchParams(search || '').get('c'); } catch { c = null; }
-    return c && ADRES.test(c) ? c : null;
+  function codeUit(search) {
+    let w = null;
+    try { w = new URLSearchParams(search || '').get('k'); } catch { w = null; }
+    return w && CODE.test(w) ? w : null;
   }
 
-  const metamaskLink = (host, contract) => `https://metamask.app.link/dapp/${host}/app/krok.html?c=${contract}`;
+  const phantomLink = (host, code) => `https://phantom.com/ul/browse/${encodeURIComponent(`https://${host}/app/krok.html?k=${code}`)}?ref=${encodeURIComponent(`https://${host}`)}`;
 
-  // MetaMask kent het netwerk niet: 4902, op de telefoon soms verpakt in een -32603.
-  const onbekendNetwerk = (e) => !!e && (e.code === 4902 || !!(e.data && e.data.originalError && e.data.originalError.code === 4902));
+  // De wallet van Phantom, of null in een andere browser. Phantom zet zich ook op window.ethereum, maar daar kan een
+  // andere wallet voor gaan.
+  function phantomUit(win) {
+    const p = (win.phantom && win.phantom.ethereum) || win.ethereum;
+    return p && p.isPhantom && typeof p.request === 'function' ? p : null;
+  }
 
-  // De drie vragen, op volgorde. Een weigering (4001) of andere fout gaat door naar de aanroeper.
-  async function zetInMetaMask(eth, contract) {
-    const accounts = await eth.request({ method: 'eth_requestAccounts' });
+  const koppelBericht = (code) => `De Tempel vraagt u deze wallet te koppelen aan uw kroketpunten (KROK). Ondertekenen kost niets.\n\nCode: ${code}`;
+  const alsHex = (tekst) => '0x' + Array.from(new TextEncoder().encode(tekst), (b) => b.toString(16).padStart(2, '0')).join('');
+
+  // Een fout van Phantom in gewone taal, met wat Phantom zelf zei erachter (hoogstens 160 tekens).
+  function foutTekst(wat, e) {
+    if (e && e.code === 4001) return 'U hebt het in Phantom geweigerd. Tik nog eens op de knop om uw wallet te koppelen.';
+    const zei = [e && e.code, e && e.message].filter((x) => x !== undefined && x !== null && x !== '').join(' ').slice(0, 160);
+    return `${wat} lukte niet. Tik nog eens op de knop.${zei ? ` (Phantom: ${zei})` : ''}`;
+  }
+
+  // Eén POST. Wat de server zegt, komt terug als { ok, tekst } zonder de codetekens van Slack.
+  async function stuur(haal, inhoud) {
+    let r;
     try {
-      await eth.request({ method: 'wallet_switchEthereumChain', params: [{ chainId: KETEN_HEX }] });
-    } catch (e) {
-      if (!onbekendNetwerk(e)) throw e;
-      await eth.request({
-        method: 'wallet_addEthereumChain',
-        params: [{
-          chainId: KETEN_HEX, chainName: NETWERK.naam, nativeCurrency: { name: 'Ether', symbol: NETWERK.valuta, decimals: 18 },
-          rpcUrls: [NETWERK.rpc], blockExplorerUrls: [NETWERK.verkenner],
-        }],
-      });
+      r = await haal('/app/munt/koppel', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(inhoud) });
+    } catch {
+      return { ok: false, tekst: 'Koppelen lukte niet: De Tempel is even niet te bereiken. Tik nog eens op de knop.' };
     }
-    const toegevoegd = await eth.request({
-      method: 'wallet_watchAsset',
-      params: { type: 'ERC20', options: { address: contract, symbol: MUNT.symbool, decimals: MUNT.decimalen } },
-    });
-    const adres = Array.isArray(accounts) && typeof accounts[0] === 'string' && ADRES.test(accounts[0]) ? accounts[0] : null;
-    return { adres, toegevoegd: toegevoegd !== false };
+    if (r.status === 429) return { ok: false, tekst: 'U hebt het te vaak geprobeerd. Wacht een minuut en tik dan nog eens op de knop.' };
+    let u = null;
+    try { u = await r.json(); } catch { u = null; }
+    if (!r.ok || !u || typeof u.tekst !== 'string') return { ok: false, tekst: 'Koppelen lukte niet. Tik nog eens op de knop.' };
+    return { ok: u.ok === true, tekst: u.tekst.replace(/`/g, '') };
   }
 
-  function foutTekst(e) {
-    if (e && e.code === 4001) return 'U hebt het in MetaMask geweigerd. Tik nog eens op de knop om het opnieuw te proberen.';
-    return 'Dat lukte niet. Tik nog eens op de knop. Lukt het dan nog niet, gebruik dan de gegevens op de KROK-kaart in De Tempel.';
+  // Verbinden, ondertekenen, koppelen. Geeft { adres (of null), gekoppeld, tekst }.
+  async function koppel(eth, haal, code) {
+    let adres = null;
+    let wat = 'Verbinden';
+    try {
+      const accounts = await eth.request({ method: 'eth_requestAccounts' });
+      const eerste = Array.isArray(accounts) ? accounts[0] : null;
+      if (typeof eerste !== 'string' || !ADRES.test(eerste)) throw new Error('geen adres');
+      adres = eerste;
+      wat = 'Ondertekenen';
+      const handtekening = await eth.request({ method: 'personal_sign', params: [alsHex(koppelBericht(code)), adres] });
+      const u = await stuur(haal, { code, adres, handtekening });
+      return { adres, gekoppeld: u.ok, tekst: u.tekst };
+    } catch (e) {
+      return { adres, gekoppeld: false, tekst: foutTekst(wat, e) };
+    }
   }
 
   // ── In de browser ───────────────────────────────────────────────────────────────────────────────────
   function start(doc, win) {
     const $ = (id) => doc.getElementById(id);
     const knop = $('krok-knop');
-    const open = $('krok-open');
-    const melding = $('krok-melding');
-    const klaar = $('krok-klaar');
-    const toon = (tekst) => { melding.textContent = tekst; melding.hidden = !tekst; };
+    const toon = (tekst) => { $('krok-melding').textContent = tekst; $('krok-melding').hidden = !tekst; };
 
-    const contract = contractUit(win.location.search);
-    if (!contract) {
+    const code = codeUit(win.location.search);
+    const eth = phantomUit(win);
+    if (!code || !eth) {
       knop.hidden = true;
-      toon('Open deze pagina met de knop "Zet KROK in MetaMask" op de KROK-kaart in De Tempel.');
+      if (code) $('krok-open').href = phantomLink(win.location.host, code);
+      $('krok-open').hidden = !code;
+      toon(code ? 'Deze pagina werkt in de Phantom-app. Tik op de knop om hem daar te openen.' : 'Open deze pagina met de knop "Zet KROK in Phantom" op de KROK-kaart in De Tempel.');
       return;
     }
-    if (!win.ethereum || typeof win.ethereum.request !== 'function') {
-      knop.hidden = true;
-      open.href = metamaskLink(win.location.host, contract);
-      open.hidden = false;
-      toon('Deze pagina werkt in de MetaMask-app. Tik hieronder om hem daar te openen.');
-      return;
-    }
+
     knop.addEventListener('click', async () => {
       knop.disabled = true;
       toon('');
-      try {
-        const u = await zetInMetaMask(win.ethereum, contract);
-        $('krok-adres').textContent = u.adres || '';
-        $('krok-kopieer').hidden = !u.adres;
-        $('krok-klaar-regel').textContent = u.toegevoegd
-          ? 'Klaar. MetaMask staat op Base Sepolia en KROK staat bij uw tokens.'
-          : 'MetaMask staat op Base Sepolia, maar KROK is niet toegevoegd. Tik nog eens op de knop om het opnieuw te proberen.';
-        klaar.hidden = false;
-      } catch (e) {
-        toon(foutTekst(e));
-      } finally {
-        knop.disabled = false;
-      }
+      const u = await koppel(eth, win.fetch.bind(win), code);
+      knop.disabled = false;
+      knop.hidden = u.gekoppeld;
+      toon(u.tekst);
+      $('krok-phantom').hidden = !u.gekoppeld;
+      $('krok-adres').textContent = u.adres || '';
+      $('krok-handmatig').hidden = u.gekoppeld || !u.adres;
     });
     $('krok-kopieer').addEventListener('click', async () => {
-      const adres = $('krok-adres').textContent;
-      try { await win.navigator.clipboard.writeText(adres); $('krok-kopieer').textContent = 'Gekopieerd'; }
+      try { await win.navigator.clipboard.writeText($('krok-adres').textContent); $('krok-kopieer').textContent = 'Gekopieerd'; }
       catch { toon('Kopiëren lukte niet. Houd het adres ingedrukt om het te kopiëren.'); }
     });
   }
@@ -108,5 +113,5 @@
     else start(document, window);
   }
 
-  return { NETWERK, MUNT, KETEN_HEX, contractUit, metamaskLink, zetInMetaMask, foutTekst, start };
+  return { CODE, codeUit, phantomLink, phantomUit, koppelBericht, koppel, start };
 }));

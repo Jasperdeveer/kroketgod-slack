@@ -9,7 +9,7 @@ Hoe snel de keten volgt, hangt af van de versie van het contract:
 - Versie 1: de bot zet de keten elke nacht om 05:10 gelijk, en als je op het dashboard op "Nu synchroniseren"
   drukt. Het zakgeld van maandag staat er dus pas in de nacht van dinsdag.
 - Versie 2 (zie "Overstap naar versie 2" hieronder): de keten is binnen een minuut bij. Elke betaling in het spel
-  staat als eigen overboeking op de keten, een overboeking in MetaMask naar een bondgenoot of de verbondskas telt in
+  staat als eigen overboeking op de keten, een overboeking vanuit een wallet-app naar een bondgenoot of de verbondskas telt in
   het spel, en de bot vult zelf test-ETH bij. De nachtrun van 05:10 en "Nu synchroniseren" draaien dan gewoon een
   extra ronde.
 
@@ -81,7 +81,7 @@ De zaadzin staat alleen in de `.env` op de server: niet in git, logs, het dashbo
 ## Overstap naar versie 2: overboeken en test-ETH
 
 Met versie 1 kan de bot alleen saldi gelijkzetten. Met versie 2 boekt hij ook elke betaling als eigen overboeking, en
-pas dan werken overboeken in MetaMask, de verbondskas en het bijvullen van test-ETH. Leden, nummers en gekoppelde
+pas dan werken overboeken, de verbondskas en het bijvullen van test-ETH. Leden, nummers en gekoppelde
 wallets blijven; KROK krijgt wel een nieuw contractadres.
 
 Voordat je begint:
@@ -140,14 +140,14 @@ Stappen:
    contract gelijk aan de ranglijst. Klopt alles, dan staat bij "Faucet-sleutel" aanwezig en bij "Laatste poging"
    klaar.
 
-Wie KROK al in MetaMask had, moet de munt daar opnieuw toevoegen met het nieuwe contractadres. De Tempel zegt dat twee
+Wie KROK al in een wallet-app had, moet de munt daar soms opnieuw toevoegen met het nieuwe contractadres. De Tempel zegt dat twee
 weken lang op de wallet-kaart, met het adres erbij.
 
 ### Als een transactie van de bot blijft hangen
 
 Normaal is een transactie van de bot binnen een paar seconden bevestigd. De bot wacht per transactie hoogstens twee
 minuten. Staat er daarna nog een transactie van de botwallet open, dan doet elke ronde alleen het lezen van
-overboekingen uit MetaMask. Boeken, gelijkzetten en test-ETH aanvragen wachten tot de transactie bevestigd is of door
+overboekingen van leden. Boeken, gelijkzetten en test-ETH aanvragen wachten tot de transactie bevestigd is of door
 het netwerk is weggegooid. Het spel merkt er niets van: nieuwe boekingen wachten in de rij, en de eerste ronde daarna
 zet alle saldi recht.
 
@@ -177,33 +177,31 @@ Wat je kunt doen, in deze volgorde:
    Een herstart haalt een hangende transactie niet weg, want die staat bij het netwerk en niet bij de bot. Hij helpt
    wel als de bot zelf vastzit. Zodra hij weer draait, volgt binnen een halve minuut de volgende ronde.
 
-## Voor leden: KROK in MetaMask op de iPhone
+## Voor leden: KROK in Phantom op de iPhone
 
-De kortste weg:
+1. Installeer Phantom uit de App Store en maak een nieuwe wallet aan. Gebruik liever een aparte wallet en niet een die u
+   al voor andere crypto gebruikt. Schrijf de herstelzin op papier en deel hem met niemand, ook niet met de Kroket God.
+2. Zet Base aan: profielplaatje linksboven, instellingen, actieve netwerken, Base.
+3. Zet bij Ontwikkelaarsinstellingen de testnetmodus aan en kies onder EVM Base Sepolia. Ontbreekt Base Sepolia, zet de
+   testnetmodus dan uit, doe stap 2 en zet hem weer aan.
+4. In De Tempel: tab Ik, kaart Kroketpunt (KROK), "Zet KROK in Phantom". Phantom opent een pagina van De Tempel. Tik daar
+   op de knop, verbind en onderteken één bericht (dat kost niets). Binnen een minuut staat KROK bij uw tokens.
 
-1. Installeer MetaMask uit de App Store en maak een nieuwe wallet aan. Gebruik liever een aparte wallet en niet een
-   die u al voor andere crypto gebruikt: wie uw adres kent, kan het anders aan die andere crypto koppelen. Schrijf
-   de herstelzin op papier en deel hem met niemand, ook niet met de Kroket God.
-2. In De Tempel: tab Ik, kaart Kroketpunt (KROK), "Zet KROK in MetaMask". MetaMask opent een pagina van De Tempel.
-   Tik daar op "Zet KROK in MetaMask" en keur in MetaMask alles goed (verbinden, netwerk Base Sepolia, de munt KROK).
-   Daarna staat uw MetaMask-adres op die pagina, met een kopieerknop (app/krok.html, app/krok.js).
-3. Koppel het adres. Terug in De Tempel: tab Ik, kaart Kroketpunt (KROK), "Koppel uw eigen wallet", en plak het
-   adres. In Slack kan het ook: `/kroketgod wallet koppel 0x...`.
+Met de hand kan ook: in Phantom op het beginscherm Storten, crypto ontvangen, het adres bij Base kopiëren (het begint met
+0x; een adres zonder 0x is van Solana en werkt niet) en plakken in De Tempel bij "Koppel uw eigen wallet".
 
-Met de hand, als de knop niet werkt (de menu's in MetaMask kunnen per versie iets anders heten; de kaart Kroketpunt
-(KROK) heeft na het koppelen bij elk gegeven een kopieerknop):
+Voor de beheerder: Phantom vindt KROK zelf en kent geen verzoek om een munt toe te voegen. De pagina vraagt daar dus geen
+netwerk en geen munt, alleen verbinden en ondertekenen. Dat Phantom KROK op Base Sepolia toont, is op 16 december 2026 op
+een iPhone gezien; de documentatie van Phantom belooft het niet.
 
-1. Kopieer het adres van de wallet: tik bovenaan op de naam van de rekening. Het adres begint met 0x, en koppel het
-   zoals hierboven.
-2. Voeg in MetaMask het netwerk toe (Netwerken, Netwerk toevoegen, handmatig):
-   - Netwerknaam: Base Sepolia
-   - RPC-URL: https://sepolia.base.org
-   - Netwerknummer (chain ID): 84532
-   - Valuta: ETH
-   - Blokverkenner: https://sepolia.basescan.org
-3. Kies het netwerk Base Sepolia en importeer de munt (Tokens, Token importeren) met het contractadres van de
-   kaart. Symbool KROK en 0 decimalen vult MetaMask meestal zelf in.
+De knop draagt een eenmalige code (lib/muntkoppelcode.js), 30 minuten geldig en na een herstart van de bot niet meer. De
+code zegt welk lid, de handtekening bewijst dat het lid de wallet beheert; samen koppelen ze via POST /app/munt/koppel
+(app/krok.html, app/krok.js). Is de knop verlopen of al gebruikt, tik dan in De Tempel opnieuw. Wijzigt app/krok.js, pas
+dan ?v= in app/krok.html aan (lib/appkrok.test.js zegt welke waarde): Cloudflare laat browsers scripts vier uur bewaren.
 
-Met versie 2 van de munt staan uw kroketpunten binnen een minuut als KROK in MetaMask. Met versie 1 gebeurt dat in
+Tot 16 december 2026 was er ook een knop voor MetaMask. Die is weg: de app was voor leden te onoverzichtelijk. Het adres
+van een andere wallet met de hand koppelen kan nog wel.
+
+Met versie 2 van de munt staan uw kroketpunten binnen een minuut in uw eigen wallet. Met versie 1 gebeurt dat in
 de eerstvolgende nacht, om 05:10. Terug naar de botwallet kan altijd: "Terug naar de botwallet" in De Tempel, of
 `/kroketgod wallet ontkoppel`.

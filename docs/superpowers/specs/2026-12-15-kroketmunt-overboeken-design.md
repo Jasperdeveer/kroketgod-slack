@@ -208,7 +208,8 @@ Wanneer de bot aanvraagt:
 - **Botwallet:** onder 0,0002 ETH. Hoogstens 1 aanvraag per 10 minuten en 60 per dag. Een synchronisatie kost bij
   een paar gewijzigde saldi rond 0,000001 ETH, dus 0,0001 is ruim 50 runs.
 - **Eigen wallet van een lid:** bij koppelen, als het adres minder dan 0,00005 ETH heeft. Daarna als het onder
-  0,00002 ETH zakt. Hoogstens 1 aanvraag per lid per dag, alleen voor het huidige gekoppelde adres. Eén
+  0,00002 ETH zakt. Hoogstens 1 aanvraag per wallet per dag (tot 16 dec 2026: per lid), alleen voor het huidige
+  gekoppelde adres. Eén
   KROK-overboeking kost rond 0,0000005 ETH, dus 0,0001 is ruim 100 overboekingen.
 
 Zonder sleutel werkt alles behalve het bijvullen. Het dashboard waarschuwt dan, en de wallet-kaart van een lid
@@ -276,7 +277,7 @@ krijgt B, en het totaal blijft gelijk. Alles wat op een wallet staat en niet in 
 | Heen en weer schuiven voor een bonus | Een overboeking is geen puntenwinst: geen verbondszegen, geen Dubbele Eer, geen Gunst. Elke keer telt mee voor de daggrens. |
 | Overboekingen van 0 KROK, die iedereen namens elk adres kan laten zien (`transferFrom` met bedrag 0) | Genegeerd: telt niet, geen bericht, en niet als poging op het dashboard. Anders kan iemand een ander als valsspeler laten lijken. |
 | Dezelfde overboeking twee keer laten tellen | Elke gebeurtenis telt één keer (`txHash:logIndex`). De bot leest 2 blokken achter de laatste, zodat een herschikte keten niets dubbel laat tellen. |
-| Veel wallets koppelen om gratis test-ETH te halen | Test-ETH is niets waard en levert geen kroketpunten op. Toch hoogstens 1 aanvraag per lid per dag, hoogstens 3 nieuwe adressen per lid per 30 dagen en hoogstens 50 aanvragen per dag voor alle leden samen. Zo blijft Jasper's limiet van 1000 per dag ver weg. |
+| Veel wallets koppelen om gratis test-ETH te halen | Test-ETH is niets waard en levert geen kroketpunten op. Toch hoogstens 1 aanvraag per wallet per dag, hoogstens 3 nieuwe adressen per lid per 30 dagen en hoogstens 50 aanvragen per dag voor alle leden samen. Zo blijft Jasper's limiet van 1000 per dag ver weg. |
 | Spammen met overboekingen die worden teruggedraaid | Alles gaat mee in dezelfde gebundelde run van hoogstens één per halve minuut. Na 5 teruggedraaide overboekingen op een dag krijgt het lid geen berichten meer, maar het dashboard telt door. |
 
 Wat er wel kan: iemand koppelt een adres waar hij de sleutel niet van heeft. Wie die sleutel wel heeft, kan dan de
@@ -408,6 +409,6 @@ Vrij in te vullen, zolang het ontwerp klopt:
 - Valt een verbond uit elkaar, dan gaat de kas naar de Vetpot, niet naar de leden.
 - Het doel blijft na inwisselen staan; het verbond spaart er zo opnieuw voor.
 - Wat de vier beloningen precies doen (tabel hierboven).
-- Grenzen voor test-ETH (bot onder 0,0002, lid onder 0,00002, hoogstens 1 per lid per dag).
+- Grenzen voor test-ETH (bot onder 0,0002, lid onder 0,00002, hoogstens 1 per wallet per dag).
 - Overboeken naar een bondgenoot telt pas na 24 uur verbond.
 - Geen handtekening als eigendomsbewijs bij het koppelen van een wallet.

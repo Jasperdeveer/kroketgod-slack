@@ -96,11 +96,15 @@
   // De kopieerknop van de munt-kaarten; de klik staat onderaan (data-munt-kopieer).
   const kopieer = (waarde, wat) => `<button type="button" class="knop knop--klein munt-kopieer" data-munt-kopieer="${esc(waarde)}" aria-label="Kopieer ${esc(wat)}">Kopieer</button>`;
   const KOPPELKNOP = '<button type="button" class="knop knop--breed munt-koppel" data-munt-koppel="1">Koppel uw eigen wallet</button>';
-  // De knop "Zet KROK in MetaMask": opent app/krok.html in de browser van de MetaMask-app (deeplink van MetaMask). Daar
-  // zet één tik het netwerk en de munt erin; het adres en de deeplink staan ook in app/krok.js (metamaskLink).
-  const CONTRACT = /^0x[0-9a-fA-F]{40}$/;
-  const appHost = () => (typeof location !== 'undefined' && location.host ? location.host : 'tempel.jspr.media');
-  const metamaskKnop = (contract) => `<a class="knop knop--breed munt-metamask" href="${esc(`https://metamask.app.link/dapp/${appHost()}/app/krok.html?c=${contract}`)}" target="_blank" rel="noopener noreferrer">Zet KROK in MetaMask</a>`;
+  // De knop "Zet KROK in Phantom": opent app/krok.html in de browser van de Phantom-app, met de eenmalige koppelcode
+  // (lib/muntkoppelcode.js); daar koppelt het lid de wallet met één handtekening. De deeplink staat ook in app/krok.js.
+  const KOPPELCODE = /^\d{1,6}\.[0-9a-z]{1,12}\.[A-Za-z0-9_-]{32}$/;
+  function phantomKnop(code) {
+    if (typeof code !== 'string' || !KOPPELCODE.test(code)) return '';
+    const tempel = `https://${typeof location !== 'undefined' && location.host ? location.host : 'tempel.jspr.media'}`;
+    const link = `https://phantom.com/ul/browse/${encodeURIComponent(`${tempel}/app/krok.html?k=${code}`)}?ref=${encodeURIComponent(tempel)}`;
+    return `<a class="knop knop--breed munt-link" href="${esc(link)}" target="_blank" rel="noopener noreferrer">Zet KROK in Phantom</a>`;
+  }
 
   // Kroketpunt (KROK, lib/munt.js muntVoorLid via de stand): het eigen saldo, het adres met kopieerknop, de link naar de
   // verkenner en bij een eigen wallet de gegevens voor de wallet-app. Alle tekst komt van de server (taal op één plek).
@@ -111,15 +115,9 @@
     let binnen = lijst(m.regels).map((r) => `<p class="munt-regel">${esc(r)}</p>`).join('');
     if (m.status === 'actief' && typeof m.adres === 'string' && m.adres) {
       binnen += `<div class="munt-adres"><small>${m.eigen ? 'Uw eigen wallet' : 'Uw botwallet'}</small><code>${esc(m.adres)}</code>${kopieer(m.adres, 'uw adres')}</div>`;
-      if (typeof m.contract === 'string' && CONTRACT.test(m.contract)) binnen += metamaskKnop(m.contract);
+      binnen += phantomKnop(m.koppelcode);
       const url = typeof m.verkennerUrl === 'string' && m.verkennerUrl.startsWith('https://') ? linkUrl(m.verkennerUrl) : null;
       if (url) binnen += `<a class="knop knop--breed munt-link" href="${esc(url)}" target="_blank" rel="noopener noreferrer">Bekijk op de blockchain</a>`;
-      const gegevens = lijst(m.gegevens).filter((g) => g && typeof g.label === 'string' && typeof g.waarde === 'string');
-      if (m.eigen && gegevens.length) {
-        binnen += '<h3 class="munt-kop">Zo zet u KROK in uw wallet-app</h3><ul class="munt-gegevens">'
-          + gegevens.map((g) => `<li><small>${esc(g.label)}</small><code>${esc(g.waarde)}</code>${kopieer(g.waarde, g.label)}</li>`).join('')
-          + '</ul>';
-      }
       if (m.tip) binnen += `<p class="munt-tip">${esc(m.tip)}</p>`;
       binnen += m.eigen ? '<button type="button" class="knop knop--breed munt-koppel" data-munt-koppel="1">Andere wallet koppelen</button>' : KOPPELKNOP;
     }
@@ -133,11 +131,11 @@
   const DAGGRENS = 10; // lib/muntoverboeking.js DAGGRENS: zoveel kroketpunten boekt een lid per dag hoogstens over
   const kroketpunten = (n) => `${n} ${n === 1 ? 'kroketpunt' : 'kroketpunten'}`;
   const tekstVan = (x) => (typeof x === 'string' && x ? x : '');
-  // In beeld kort (0x1a2b…9f3c, zoals MetaMask het toont); de kopieerknop geeft het hele adres.
+  // In beeld kort (0x1a2b…9f3c, zoals een wallet-app het toont); de kopieerknop geeft het hele adres.
   const kortAdres = (a) => (a.length > 12 ? `${a.slice(0, 6)}…${a.slice(-4)}` : a);
 
   // Overboeken: de adressen van de bondgenoten en de kas met kopieerknop en "vandaag nog x van 10". Kan het (nog) niet,
-  // dan de reden van de server (melding) in plaats van de uitleg voor MetaMask; met een botwallet ook de koppelknop.
+  // dan de reden van de server (melding) in plaats van de uitleg om te versturen; met een botwallet ook de koppelknop.
   function overboekenHtml(stand) {
     const m = stand && stand.munt;
     const o = m && typeof m === 'object' ? m.overboeken : null;
@@ -147,7 +145,7 @@
       binnen += `<p class="munt-melding">${esc(o.nieuweKrokTekst)}</p>`;
       if (tekstVan(o.contract)) binnen += `<div class="munt-adres"><small>Het contract van KROK</small><code>${esc(o.contract)}</code>${kopieer(o.contract, 'het contractadres van KROK')}</div>`;
     }
-    if (o.kan) binnen += '<p class="munt-regel">Stuur KROK in MetaMask: Verzenden → KROK → plak een adres.</p>';
+    if (o.kan) binnen += '<p class="munt-regel">Stuur KROK in uw wallet-app: Verzenden → KROK → plak een adres.</p>';
     else if (tekstVan(o.melding)) binnen += `<p class="munt-melding">${esc(o.melding)}</p>`;
     const rijen = lijst(o.adressen).filter((a) => a && typeof a.naam === 'string' && tekstVan(a.adres)).map((a) => [a.naam, a.adres, `het adres van ${a.naam}`]);
     if (tekstVan(o.kasAdres)) rijen.push(['Verbondskas', o.kasAdres, 'het adres van uw verbondskas']);

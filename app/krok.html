@@ -5,24 +5,29 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="color-scheme" content="dark">
 <meta name="theme-color" content="#0d0905">
-<title>KROK in MetaMask</title>
-<link rel="stylesheet" href="/app/app.css">
+<title>KROK in Phantom</title>
+<link rel="stylesheet" href="/app/app.css?v=a1326f89">
 </head>
 <body>
 <main>
-<h1>🪙 KROK in MetaMask</h1>
+<h1>🪙 KROK in Phantom</h1>
 <div class="kaart munt-kaart">
-<p class="munt-regel">Eén tik zet het netwerk Base Sepolia en de munt Kroketpunt (KROK) in MetaMask. MetaMask vraagt u daarna een paar keer om te bevestigen: tik telkens op de blauwe knop.</p>
-<button type="button" class="knop knop--breed" id="krok-knop">Zet KROK in MetaMask</button>
-<a class="knop knop--breed" id="krok-open" hidden>Open in MetaMask</a>
+<p class="munt-regel">Eén tik koppelt deze wallet aan uw kroketpunten. Phantom vraagt u om te verbinden en om één bericht te ondertekenen. Het kost niets.</p>
+<button type="button" class="knop knop--breed" id="krok-knop">Zet KROK in Phantom</button>
+<a class="knop knop--breed munt-link" id="krok-open" hidden>Open in Phantom</a>
 <p class="munt-melding" id="krok-melding" role="status" hidden></p>
-<div class="munt-kaart" id="krok-klaar" hidden>
-<p class="munt-regel" id="krok-klaar-regel"></p>
-<div class="munt-adres"><small>Uw adres in MetaMask</small><code id="krok-adres"></code><button type="button" class="knop knop--klein munt-kopieer" id="krok-kopieer">Kopieer</button></div>
-<p class="munt-tip">Ga terug naar De Tempel. Kies daar onder Ik, op de KROK-kaart, "Koppel uw eigen wallet" en plak dit adres. Binnen een minuut staan uw kroketpunten dan in MetaMask.</p>
+<div class="munt-kaart" id="krok-phantom" hidden>
+<h2 class="munt-kop">Ziet u KROK niet in Phantom?</h2>
+<p class="munt-regel">1. Tik op uw profielplaatje en open de instellingen. Staat bij Ontwikkelaarsinstellingen de testnetmodus aan, zet die dan eerst uit.</p>
+<p class="munt-regel">2. Zet bij de actieve netwerken Base aan.</p>
+<p class="munt-regel">3. Zet bij Ontwikkelaarsinstellingen de testnetmodus aan en kies onder EVM Base Sepolia.</p>
+</div>
+<div class="munt-kaart" id="krok-handmatig" hidden>
+<div class="munt-adres"><small>Uw adres in Phantom</small><code id="krok-adres"></code><button type="button" class="knop knop--klein munt-kopieer" id="krok-kopieer">Kopieer</button></div>
+<p class="munt-tip">Met de hand koppelen: ga terug naar De Tempel, kies onder Ik, op de KROK-kaart, "Koppel uw eigen wallet" en plak dit adres.</p>
 </div>
 </div>
 </main>
-<script src="/app/krok.js"></script>
+<script src="/app/krok.js?v=a1326f89"></script>
 </body>
 </html>
