@@ -36,7 +36,7 @@ const SPELREGELS = [
   /^⚠️ Rotte Kroket: het openen van een snipper mislukte: expired_trigger_id$/,
   /^⚠️ Rotte Kroket: stembord niet gepost, de volgende tik probeert het opnieuw: nep-429: post mislukt$/,
   /^⚠️ Rotte Kroket \(evenementStart\) mislukt: nep-429: post mislukt$/,
-  /^⚠️ Rotte Kroket: melding van een deal niet gepost, de volgende tik probeert het opnieuw: nep-429: post mislukt$/,
+  /^⚠️ Rotte Kroket: een melding is niet gepost, de volgende tik probeert het opnieuw: nep-429: post mislukt$/, // zegt niet dat het een deal is
 ];
 
 // Alles wat op de console komt, vanaf de start: de scans lezen het terug.
@@ -1444,4 +1444,291 @@ harnas(async (h) => {
   h.ok(kaart('UA') === '[]' && /geen ronde/.test(await venster('UA')) && JSON.stringify(await tik('2027-02-18', 15, 5)) === '["geenRonde"]' && !rkStaat().ronde,
     'zonder rottekroket.json valt niets om: geen kaart, een venster met uitleg, en de klok meldt dat er geen ronde is');
 
+  // ── De vergelijkingsproef: dezelfde ronde twee keer, eerst met UA als verrader, daarna met UB ──
+  // Een vaste Math.random (bij elke stap opnieuw gezaaid) en dezelfde kring, hints en snippers voor de anderen. UA en UB doen
+  // allebei wat een gewoon lid doet (hun venster openen, stemmen, aanschuiven); wie de verrader is, doet daarnaast alles in zijn
+  // keuken: een deal, een vervalste hint, een evenement en een grote sabotage. De deal gaat naar UD, die ja zegt en als
+  // handlanger een gerucht strooit. Alles wat een lid ziet of krijgt, moet in beide versies gelijk zijn: posts, updates,
+  // fluisteringen, elke Home, de vensters van de anderen, pushes, het postvak (iedereen heeft de app), de console, elk
+  // bestand behalve rottekroket.json (dus ook de audit-log, de weekgebeurtenissen en de munt) en het dashboard. Alleen
+  // tijden en ts tellen niet mee. Van UA en UB zelf tellen hun vensters niet: daar hoort de rol in.
+  // Het bederf (6) is te weinig voor alles in één ronde: voor de grote sabotage telt het evenement even niet mee (zie hieronder).
+  const X = 'UA', Y = 'UB';
+  const echtRandom = Math.random;
+  const zaai = () => {
+    let a = 0x2f6b4d0;
+    Math.random = () => {
+      a = (a + 0x6d2b79f5) | 0;
+      let t = Math.imul(a ^ (a >>> 15), 1 | a);
+      t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+      return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+    };
+  };
+  // Elke push, en ieder lid heeft een toestel; het origineel draait (de demping) en stuurt zonder abonnement niets.
+  // De persoonlijke push ("De Kroket God heeft iets voor u") volgt uit een nieuw postvakbericht of een vermelding, en die
+  // staan zelf in het spoor. Of hij gaat, hangt daarnaast af van grenzen op de echte klok (één per minuut per lid, de
+  // demping), die de sprongen van deze test niet volgen; dus telt hij niet regel voor regel mee, maar moet hij neutraal zijn.
+  const pushes = [];
+  const { stuur: echtStuur, metAbonnement: echtAbonnement } = h.index.appPush;
+  h.index.appPush.stuur = (userId, soort, tekst, scherm) => { pushes.push({ userId, soort, tekst, scherm }); return echtStuur(userId, soort, tekst, scherm); };
+  h.index.appPush.metAbonnement = () => [...LEDEN];
+  // De ts van elke post in deze versie wordt TS1, TS2, ...; datums en epoch-ms worden een woord.
+  const tsVan = new Map();
+  const zonderTijd = (x) => JSON.stringify(x, (k, v) => (['ts', 'thread_ts', 'message_ts', 'trigger_id', 'view_id', 'hash', 'id', 'tijd'].includes(k) ? undefined : v));
+  const normaal = (tekst) => String(tekst).replace(/"(\d+(?:\.\d+)?)"/g, (m, ts) => (tsVan.has(ts) ? `"${tsVan.get(ts)}"` : m))
+    .replace(/\d{4}-\d{2}-\d{2}(T[\d:.]+Z?)?/g, 'DATUM').replace(/\b\d{12,}\b/g, 'MS');
+  const regelsVan = (f) => { const t = fs.readFileSync(f, 'utf8'); try { return JSON.stringify(JSON.parse(t), null, 1).split('\n').map((x) => x.replace(/,$/, '')); } catch (_) { return t.split('\n'); } };
+  const eigenBestand = (f) => /(^|\/)(rottekroket|appberichten|opdrachten)\.json$/.test(f);
+  // De opdrachten van de dag volgen uit de datum (kiesOpdrachten hasht de dag) en zijn voor ieder lid dezelfde; de twee
+  // versies spelen in verschillende weken, dus die regels gaan eruit: in de Home, in opdrachten.json en in de log.
+  const zonderOpdrachten = (x) => x.replace(/(\*UW BEURT\*\\n_Vandaag_)(\\.|[^"\\])*/g, '$1 (de opdrachten van deze dag)');
+  const postvakNu = () => { try { return h.lees('appberichten.json'); } catch (_) { return {}; } };
+  // Eén stap van één lid (of van de klok: wie = null). Geeft alles wat de stap achterliet, genormaliseerd.
+  const stap = async (spoor, naam, wie, uitgesloten, doe) => {
+    await rust();
+    zaai();
+    const [posts, updates, ephemeral, views, reacties, uploads, log] = gemeten();
+    const nPush = pushes.length;
+    const voorBestand = new Map(bestanden().filter((f) => !eigenBestand(f)).map((f) => [f, regelsVan(f)]));
+    const voorPostvak = new Set(Object.values(postvakNu()).flat().map((b) => b.id));
+    await doe();
+    await rust();
+    for (const p of [...h.posts.slice(posts), ...h.uploads.slice(uploads)]) if (!tsVan.has(p.ts)) tsVan.set(p.ts, `TS${tsVan.size + 1}`);
+    const nieuwBestand = bestanden().filter((f) => !eigenBestand(f)).map((f) => {
+      const oud = new Set(voorBestand.get(f) || []);
+      const nieuw = regelsVan(f).filter((x) => !oud.has(x));
+      return nieuw.length ? `bestand ${path.relative(h.state, f)}: ${nieuw.join(' ').replace(/\d+/g, '#')}` : null;
+    }).filter(Boolean);
+    const sporen = [
+      ...h.posts.slice(posts).map((x) => `post: ${zonderTijd([x.kanaal, x.thread ? tsVan.get(x.thread) || 'draad' : null, x.text, x.blocks])}`),
+      ...h.updates.slice(updates).map((x) => `update: ${zonderTijd(x)}`),
+      ...h.ephemeral.slice(ephemeral).map((x) => `fluistering aan ${x.user}: ${x.text}`),
+      ...h.views.slice(views).filter((v) => v.fn === 'publish' || !uitgesloten.includes(wie))
+        .map(({ fn, args }) => (fn === 'publish' ? `home van ${args.user_id}: ${zonderOpdrachten(zonderTijd(args.view.blocks))}` : `venster ${fn}: ${zonderTijd(args.view)}`)),
+      ...h.reactiesGezet.slice(reacties).map((x) => `reactie: ${zonderTijd(x)}`),
+      ...pushes.slice(nPush).filter((x) => x.soort !== 'persoonlijk').map((x) => `push aan ${x.userId}: ${zonderTijd([x.soort, x.tekst, x.scherm])}`),
+      ...Object.entries(postvakNu()).flatMap(([id, lijst]) => lijst.filter((b) => !voorPostvak.has(b.id)).map((b) => `postvak van ${id}: ${zonderTijd([b.text, b.blocks])}`)),
+      ...logRegels.slice(log).filter((x) => !RUIS.test(x) && !/^[✔✖] |^📜 Dagopdracht vervangen/.test(x)).map((x) => `log: ${x}`),
+      ...nieuwBestand,
+      `dashboard: ${zonderTijd(rotteKroketDashboard())}`,
+    ];
+    spoor.push(`── ${naam}`, ...sporen.map(normaal).sort()); // de volgorde binnen een stap hangt af van wie eerst klaar is
+  };
+  const vergelijkingsRonde = (maandag, verrader) => {
+    const gewoon = verrader === X ? Y : X;
+    return {
+      maandag, getrokkenTs: amsMoment(maandag, 10, 0), handmatig: true, verrader, doel: 'druk-evenement', verdachten: [...LEDEN],
+      kring: [X, Y, 'UC'], hints: { 3: 'UD', 4: 'UE' },
+      snippers: { [verrader]: { soort: 'leeg' }, [gewoon]: { soort: 'niet', over: 'UE' }, UC: { soort: 'niet', over: 'UF' }, UD: { soort: 'aangebrand' }, UE: { soort: 'niet', over: 'UF' }, UF: { soort: 'niet', over: 'UE' } },
+      aanwijzingen: [], geopend: [], herinnerd: [], stembord: null, stemmen: {}, inzetten: {}, tussenstanden: [],
+      sabotages: [], ranzigVet: false, geleKaarten: [], deals: [], handlanger: null, handlangerUit: false, vervalsing: null, evenement: null,
+      momentopname: { tellers: {}, vijandActief: true }, uitgesloten: false, onthuld: false, afgeblazen: false, onthullingTekst: null, onthullingGepost: false,
+    };
+  };
+  const tellersVast = h.lees('tellers.json');
+  const regieVast = { ...regieStaat(), effecten: [], log: [], verrassing: null };
+  saveInstellingen({ muntAan: true });
+  // Beide versies beginnen bij dezelfde bestanden. Wat versie X achterlaat (de geschiedenis, de dagopdrachten, de
+  // Verborgen Hand), stuurt anders de loting van versie Y en verandert wat daar als nieuwe regel telt.
+  let beginStand = null;
+  const zetBeginTerug = () => {
+    if (!beginStand) { beginStand = new Map(bestanden().map((f) => [f, fs.readFileSync(f)])); return; }
+    for (const f of bestanden()) if (!beginStand.has(f)) fs.rmSync(f);
+    for (const [f, inhoud] of beginStand) { fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, inhoud); }
+  };
+  const versie = async (maandag, T) => {
+    const dagNa = (n) => amsDelen(amsMoment(maandag, 12, 0) + n * 86_400_000).dag;
+    const [ma, di, wo, don] = [0, 1, 2, 3].map(dagNa);
+    const gelukt = [];
+    const moet = (wat, ok) => { if (!ok) gelukt.push(wat); };
+    zetKlok(ma, 10, 0);
+    await rust();
+    zetBeginTerug();
+    schoon(ma);
+    h.schrijf('tellers.json', tellersVast);
+    bewaarRegie(regieVast);
+    h.schrijf('vetpot.json', { pot: 30, geopend: true });
+    h.schrijf('roem.json', Object.fromEntries(LEDEN.map((id) => [id, 50])));
+    h.schrijf('appsleutels.json', { leden: Object.fromEntries(LEDEN.map((id) => [id, { token: `xoxp-nep-${id.toLowerCase()}`, gekoppeld: amsMoment(ma, 9, 0) }])) });
+    h.schrijf('appberichten.json', {});
+    h.schrijf('munt.json', { versie: 2, contract: null, eigenaar: null, leden: {}, boekingen: [], laatsteSync: null, laatsteRun: null, volgendNummer: 0 }); // zonder contract: geen netwerk
+    rkBewaar({ ...GEEN_RONDE, ronde: vergelijkingsRonde(ma, T) });
+    const scoresVoor = h.lees('scores.json');
+    tsVan.clear();
+    const spoor = [];
+    const uit = [X, Y]; // hun eigen vensters tellen niet mee
+    const s = (naam, wie, doe) => stap(spoor, naam, wie, uit, doe);
+    const keukenStap = (naam, actie, waarden) => s(naam, T, async () => {
+      const v = await open(T);
+      const form = await klikIn(`rk_keuken_${actie}`, T, knopWaarde(v, `rk_keuken_${actie}`));
+      const antwoord = await stuurIn(actie, T, waarden, form);
+      moet(`${naam}: ${JSON.stringify(antwoord?.errors || tekstVan(antwoord?.view)).slice(0, 200)}`, antwoord?.response_action === 'update' && /Het is gedaan/.test(tekstVan(antwoord.view)));
+    });
+
+    // Eerst de nieuwe dag openen, buiten de meting maar met dezelfde Math.random: elk lid opent zijn Home, en dat trekt de
+    // loten van de dag (daggasten, de Verborgen Hand, de dagopdrachten). Anders vallen die in de ene versie vóór de eerste
+    // stap en in de andere erin, en schuift de rest van de loting op. En de bot onthoudt per bestand dat de Home toont
+    // (scores, roem, ...) de stand van zijn laatste save: wie daarna verandert, krijgt een verse Home. De test schreef die
+    // bestanden hierboven zelf; zonder deze save hangt het van de vorige versie af wiens Home na een stem ververst.
+    await rust();
+    zaai();
+    for (const f of ['scores.json', 'roem.json', 'verbanning.json', 'powerups.json']) h.index.schrijfEnMarkeerHomes(f, (() => { try { return h.lees(f); } catch (_) { return {}; } })());
+    for (const id of LEDEN) await h.gebeurtenis('app_home_opened', { user: id, tab: 'home' });
+    await rust();
+    await s('maandag 10:05: de klok', null, () => tik(ma, 10, 5));
+    zetKlok(ma, 10, 10);
+    for (const id of LEDEN) await s(`maandag 10:10: ${id} opent zijn venster`, id, () => open(id));
+    zetKlok(ma, 10, 30);
+    await keukenStap('maandag 10:30: de verrader biedt UD een deal aan', 'handlanger', keuze('rk_keuken_keuze', 'UD'));
+    await s('maandag 11:00: de klok', null, () => tik(ma, 11, 0));
+    zetKlok(ma, 11, 5);
+    await s('maandag 11:05: UD opent zijn venster en zegt ja', 'UD', async () => { await open('UD'); await klikIn('rk_deal_ja', 'UD'); });
+    moet('UD is handlanger', rkStaat().ronde.handlanger === 'UD');
+    zetKlok(di, 10, 0);
+    await keukenStap('dinsdag 10:00: de verrader vervalst de hint van woensdag', 'vervalsing', keuze('rk_keuken_keuze', 'UC'));
+    zetKlok(di, 10, 10);
+    await keukenStap('dinsdag 10:10: de verrader plant de Gratis Vetronde', 'evenement', { ...keuze('rk_keuken_uur', String(amsMoment(wo, 14, 0))), ...keuze('rk_keuken_vorm', 'vetronde') });
+    zetKlok(di, 12, 0);
+    for (const [kiezer, op] of [['UA', 'UE'], ['UB', 'UE'], ['UC', X], ['UF', Y]]) await s(`dinsdag 12:00: ${kiezer} stemt op ${op}`, kiezer, async () => moet(`${kiezer} stemt`, (await stem(kiezer, op)) === undefined));
+    await s('dinsdag 17:00: de klok', null, () => tik(di, 17, 0));
+    await s('woensdag 11:05: de klok', null, () => tik(wo, 11, 5));
+    zetKlok(wo, 11, 10);
+    for (const id of ['UC', 'UD', 'UE', 'UF']) await s(`woensdag 11:10: ${id} opent zijn venster`, id, () => open(id));
+    // De grote sabotage: zonder het evenement in de lijst is er bederf genoeg; daarna staat het er weer in.
+    const evSabotage = rkStaat().ronde.sabotages.find((x) => x.soort === 'evenement');
+    rkBewaar({ ...rkStaat(), ronde: { ...rkStaat().ronde, sabotages: rkStaat().ronde.sabotages.filter((x) => x.soort !== 'evenement') } });
+    zetKlok(wo, 11, 30);
+    await keukenStap('woensdag 11:30: de verrader sluit het casino', 'groot', keuze('rk_keuken_keuze', 'casino'));
+    rkBewaar({ ...rkStaat(), ronde: { ...rkStaat().ronde, sabotages: [...rkStaat().ronde.sabotages, evSabotage] } });
+    await s('woensdag 12:00: de klok', null, () => tik(wo, 12, 0));
+    moet('het casino is dicht', regieStaat().effecten.some((e) => e.soort === 'dicht'));
+    await s('woensdag 14:00: de klok', null, () => tik(wo, 14, 0));
+    zetKlok(wo, 14, 5);
+    for (const id of [X, Y, 'UD', 'UE']) await s(`woensdag 14:05: ${id} schuift aan`, id, () => h.klik('rk_evenement_mee', id));
+    moet('vier eters', rkStaat().ronde.evenement?.deelnemers?.length === 4);
+    await s('woensdag 14:30: de klok', null, () => tik(wo, 14, 30));
+    moet('het evenement is uitbetaald', rkStaat().ronde.evenement?.afgerond === true && !!rkStaat().ronde.evenement.rot);
+    await s('woensdag 17:00: de klok', null, () => tik(wo, 17, 0));
+    await s('donderdag 09:05: de klok', null, () => tik(don, 9, 5));
+    await s('donderdag 12:00: de klok', null, () => tik(don, 12, 0));
+    zetKlok(don, 13, 0);
+    await s('donderdag 13:00: de handlanger strooit een gerucht', 'UD', async () => {
+      const v = await open('UD');
+      const form = await klikIn('rk_keuken_gerucht', 'UD', knopWaarde(v, 'rk_keuken_gerucht'));
+      const antwoord = await stuurIn('gerucht', 'UD', { rk_gerucht_tekst: { rk_gerucht_tekst: { value: 'Het vet borrelt verdacht vandaag.' } } }, form);
+      moet('het gerucht van de handlanger', antwoord?.response_action === 'update' && tekstVan(antwoord.view).includes('Uw ene gunst is gebruikt.'));
+    });
+    await s('donderdag 14:00: de klok', null, () => tik(don, 14, 0));
+    zetKlok(don, 14, 30); // ruim voor 15:00: de klok loopt gewoon door, en terug kan hij niet
+    for (const id of LEDEN) await s(`donderdag 14:30: ${id} opent zijn venster`, id, () => open(id));
+    const rolVenster = {}; // de controle, buiten de vergelijking (na elkaar: open() pakt het eerste venster na de klik)
+    for (const id of [X, Y]) rolVenster[id] = await venster(id);
+    const r = rkStaat().ronde;
+    moet('alles uit de keuken staat in de ronde', r.deals.length === 1 && !!r.vervalsing && r.sabotages.map((x) => x.soort).sort().join() === 'evenement,gerucht,groot,handlanger,vervalsing');
+    // Buiten de vergelijking (de onthulling noemt de verrader): elke inzet en elke uitbetaling van deze ronde staat in de munt.
+    await tik(don, 15, 0);
+    await rust();
+    const scoresNa = h.lees('scores.json');
+    const netto = {};
+    for (const b of h.lees('munt.json').boekingen || []) { netto[b.naar] = (netto[b.naar] || 0) + b.bedrag; netto[b.van] = (netto[b.van] || 0) - b.bedrag; }
+    const scheef = LEDEN.filter((id) => (scoresNa[id] || 0) - (scoresVoor[id] || 0) !== (netto[id] || 0));
+    return { spoor, gelukt, scheef, rolVenster, onthuld: rkStaat().ronde.onthuld, boekingen: (h.lees('munt.json').boekingen || []).length };
+  };
+  const logVoor = logRegels.length;
+  const metX = await versie('2027-02-22', X);
+  const metY = await versie('2027-03-08', Y);
+  // De console telt mee in het spoor, maar de ronde zelf zegt daar niets (zo hoort het). Dat hij wel gelezen werd: alles
+  // wat de bot intussen logde, ruis inbegrepen.
+  const gelogd = logRegels.length - logVoor;
+  Math.random = echtRandom;
+  h.index.appPush.stuur = echtStuur;
+  h.index.appPush.metAbonnement = echtAbonnement;
+  saveInstellingen({ muntAan: false });
+  for (const [wie, v] of [['UA', metX], ['UB', metY]]) {
+    h.ok(v.gelukt.length === 0 && v.onthuld, `de vergelijkingsproef met ${wie} als verrader: elke stap lukte${v.gelukt.map((x) => `\n  mislukt: ${x}`).join('')}`);
+    h.ok(v.boekingen > 0 && v.scheef.length === 0, `met ${wie} als verrader: elke inzet en uitbetaling (stemmen, evenement, onthulling) staat precies één keer in de munt (${v.boekingen} boekingen${v.scheef.length ? `, scheef: ${v.scheef}` : ''})`);
+  }
+  // Controle: de rollen zijn echt gewisseld. De vensters van UA en UB zelf telden niet mee, en daar staat de keuken.
+  const keukenBij = (v) => [X, Y].filter((id) => v.rolVenster[id].includes('*De keuken*')).join();
+  h.ok(keukenBij(metX) === X && keukenBij(metY) === Y, `controle: de keuken staat in het venster van de verrader van die versie (${keukenBij(metX)}, ${keukenBij(metY)})`);
+  // Elke soort spoor kwam voor, anders meet de proef niets. De audit-log en de weekgebeurtenissen kijkt hij ook na: daar
+  // komt in geen van beide versies een regel bij.
+  const spoorSoorten = ['post', 'update', 'fluistering', 'home', 'venster open', 'venster update', 'postvak', 'bestand scores.json', 'bestand munt.json', 'bestand regie.json', 'dashboard'];
+  h.ok(gelogd > 0, `de vergelijkingsproef: de console werd gelezen (${gelogd} regels in beide versies, ruis inbegrepen)`);
+  const { NEUTRAAL } = require('../../lib/apppush.js');
+  const persoonlijk = pushes.filter((x) => x.soort === 'persoonlijk');
+  h.ok(pushes.length > 0 && pushes.every((x) => x.soort === 'persoonlijk' ? x.tekst === NEUTRAAL && ['postvak', 'kanaal'].includes(x.scherm?.naam || x.scherm) : true),
+    `de vergelijkingsproef: de pushes werden gezien (${pushes.length}), en elke persoonlijke push is de neutrale zin naar het postvak of het kanaal (${[...new Set(persoonlijk.map((x) => x.tekst))].join(' | ')})`);
+  const ontbreekt = spoorSoorten.filter((x) => !metX.spoor.some((r) => r.startsWith(x)));
+  const stilBestand = [...metX.spoor, ...metY.spoor].filter((r) => /^bestand (auditlog|weekgebeurtenissen)\.json/.test(r));
+  h.ok(stilBestand.length === 0, `de vergelijkingsproef: geen regel in de audit-log of de weekgebeurtenissen${stilBestand.map((x) => `\n  ${x.slice(0, 300)}`).join('')}`);
+  const verschil = [];
+  for (let i = 0; i < Math.max(metX.spoor.length, metY.spoor.length) && verschil.length < 12; i++) {
+    const [a, b] = [String(metX.spoor[i]), String(metY.spoor[i])];
+    if (a === b) continue;
+    let j = 0; // toon de plek waar ze uiteenlopen, met wat ervoor staat
+    while (j < a.length && a[j] === b[j]) j++;
+    const knip = (x) => `${x.slice(0, 40)}${j > 160 ? ' … ' : ''}${x.slice(Math.max(40, j - 120), j + 280)}`;
+    verschil.push(`\n  #${i} met UA: ${knip(a)}\n  #${i} met UB: ${knip(b)}`);
+  }
+  if (verschil.length) {
+    const uit = path.join(require('node:os').tmpdir(), 'rotte-kroket-vergelijking.json');
+    fs.writeFileSync(uit, JSON.stringify({ UA: metX.spoor, UB: metY.spoor }, null, 1));
+    verschil.push(`\n  (beide sporen staan in ${uit})`);
+  }
+  h.ok(ontbreekt.length === 0 && verschil.length === 0,
+    `de vergelijkingsproef: wat ieder lid ziet of krijgt, is gelijk of nu UA of UB de verrader is (${metX.spoor.length} sporen${ontbreekt.length ? `, maar zonder ${ontbreekt.join(', ')}` : ''})${verschil.join('')}`);
+
+  // ── 15-18 mrt 2027: de grote sabotage, de zijpaden. Elk zijpad begint met een verse ronde (UA de verrader). ──
+  // Het casino staat uit bij de melding: de sabotage vervalt stil. Een botsend effect tot na donderdag 14:00: ook. En de
+  // winkel en het duel: hun effect in regie.json, met een melding zonder naam.
+  // Een stille ronde: het bord, de hints en de tussenstanden zijn al geweest, dus een tik doet alleen de melding.
+  const stilleRonde = () => ({ ...vergelijkingsRonde('2027-03-15', X), stembord: { kanaal: 'CKANAAL', ts: '1' }, tussenstanden: [2, 3, 4],
+    aanwijzingen: [{ dag: 3, vrij: 'UD', tekst: '-' }, { dag: 4, vrij: 'UE', tekst: '-' }] });
+  const grootZijpad = async (dag, uur, keuzeGroot, voor = () => {}) => {
+    zetKlok(dag, uur, 20);
+    rkBewaar({ ...GEEN_RONDE, ronde: stilleRonde() });
+    bewaarRegie({ ...regieVast, effecten: [] });
+    voor();
+    const v = await open(X);
+    const form = await klikIn('rk_keuken_groot', X, knopWaarde(v, 'rk_keuken_groot'));
+    const antwoord = await stuurIn('groot', X, keuze('rk_keuken_keuze', keuzeGroot), form);
+    return { form, antwoord, sabotage: () => rkStaat().ronde.sabotages.find((x) => x.soort === 'groot') };
+  };
+  const grootEffectNu = (soort) => regieStaat().effecten.filter((x) => x.soort === soort && x.tot > Date.now());
+  schoon('2027-03-17');
+  // Het casino gaat uit tussen de keuze en de melding.
+  const casinoUit = await grootZijpad('2027-03-17', 11, 'casino');
+  saveInstellingen({ casinoAan: false });
+  const pCasinoUit = h.posts.length;
+  const tikCasinoUit = await tik('2027-03-17', 12, 0);
+  h.ok(casinoUit.antwoord?.response_action === 'update' && JSON.stringify(tikCasinoUit) === '["melding"]' && casinoUit.sabotage().vervallen === true && casinoUit.sabotage().gemeld === true
+    && h.posts.length === pCasinoUit && !grootEffectNu('dicht').length && !regieStaat().log.some((x) => x.id === 'casino_dicht'),
+  `de grote sabotage vervalt stil als het casino bij de melding uit staat: geen post, geen effect, geen afkoeling (${JSON.stringify(tikCasinoUit)})`);
+  h.ok(/het casino dicht · vervallen/.test(await venster(X)), 'de verrader ziet in zijn venster dat het casino dicht vervallen is');
+  const formZonderCasino = await (async () => { rkBewaar({ ...GEEN_RONDE, ronde: stilleRonde() }); const v = await open(X); return klikIn('rk_keuken_groot', X, knopWaarde(v, 'rk_keuken_groot')); })();
+  h.ok(opties(formZonderCasino, 'rk_keuken_keuze').join() === 'winkel,duel', `met het casino uit biedt het formulier het casino niet aan (${opties(formZonderCasino, 'rk_keuken_keuze')})`);
+  saveInstellingen({ casinoAan: true });
+  // De winkel: twee uur dubbele prijzen.
+  const grootWinkel = await grootZijpad('2027-03-17', 13, 'winkel');
+  const pGrootWinkel = h.posts.length;
+  h.ok(grootWinkel.antwoord?.response_action === 'update' && JSON.stringify(await tik('2027-03-17', 14, 0)) === '["melding"]' && grootWinkel.sabotage().gemeld && !grootWinkel.sabotage().vervallen
+    && grootEffectNu('inflatie').length === 1 && Math.abs(grootEffectNu('inflatie')[0].tot - amsMoment('2027-03-17', 16, 0)) < 60_000
+    && h.posts.slice(pGrootWinkel).length === 1 && h.posts.at(-1).text.includes('> Iemand rommelde met de prijskaartjes. In de Aflatenhandel kost alles twee uur lang het dubbele.') && !genoemd(h.posts.at(-1).text).length,
+  `de winkel: om 14:00 twee uur inflatie in regie.json, met een melding zonder naam\n${h.posts.at(-1)?.text}`);
+  // Het duel: een uur de wereld op zijn kop.
+  const grootDuel = await grootZijpad('2027-03-17', 15, 'duel');
+  const pGrootDuel = h.posts.length;
+  h.ok(grootDuel.antwoord?.response_action === 'update' && JSON.stringify(await tik('2027-03-17', 16, 0)) === '["melding"]' && grootDuel.sabotage().gemeld && !grootDuel.sabotage().vervallen
+    && grootEffectNu('omgekeerdUur').length === 1 && Math.abs(grootEffectNu('omgekeerdUur')[0].tot - amsMoment('2027-03-17', 17, 0)) < 60_000
+    && h.posts.slice(pGrootDuel).length === 1 && h.posts.at(-1).text.includes('> De wereld staat op zijn kop: een uur lang wint wie verliest.') && !genoemd(h.posts.at(-1).text).length,
+  `het duel: om 16:00 een uur omgekeerd in regie.json, met een melding zonder naam\n${h.posts.at(-1)?.text}`);
+  // Donderdag 13:20 het duel, terwijl er tot 15:00 een gouden uur loopt: opschuiven zou na donderdag 14:00 vallen, dus vervalt hij.
+  const grootLaat = await grootZijpad('2027-03-18', 13, 'duel', () => bewaarRegie({ ...regieStaat(), effecten: [{ id: 'rooktest-goud', soort: 'goudenUur', tot: amsMoment('2027-03-18', 15, 0), data: {} }] }));
+  const pGrootLaat = h.posts.length;
+  const tikGrootLaat = await tik('2027-03-18', 14, 0);
+  h.ok(grootLaat.antwoord?.response_action === 'update' && grootLaat.sabotage()?.meldTs === amsMoment('2027-03-18', 14, 0) && tikGrootLaat.includes('melding') && grootLaat.sabotage().vervallen === true
+    && h.posts.length === pGrootLaat && !grootEffectNu('omgekeerdUur').length,
+  `een grote sabotage die na donderdag 14:00 zou vallen, vervalt stil (${JSON.stringify(tikGrootLaat)})`);
+  h.ok(/de wereld op zijn kop · vervallen/.test(await venster(X)), 'en de verrader ziet hem als vervallen');
 }, { klok: '2026-12-07T10:00:00+01:00' });

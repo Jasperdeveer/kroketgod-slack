@@ -84,8 +84,9 @@ harnas(async (h) => {
   // De rolprofielen van app-pariteit.js (overgenomen, niet geïmporteerd): UC Profeet van de Week, UB draagt de Zwarte Korst,
   // UE heeft de rang Opperkroket. De beheerder is de vaste eigenaar-id van index.js: die staat niet in de seedleden, dus
   // wordt hij hier als lid "Omega" in de testmap gezet (alleen state van de rooktest). Plus de geheime rol: UA is de
-  // Verborgen Hand én de verrader. De sabotageknoppen staan er alleen in de week van de ronde, van maandag tot donderdag
-  // 14:00 (magSaboteren leest Date.now): dat profiel bouwt stand en Home met de klok op maandag 10:00 van deze week.
+  // Verborgen Hand én de verrader. Het perkament staat in zijn Home; de keuken van de verrader niet (die staat in het venster
+  // achter "Uw snipper"), dus is zijn Home gelijk aan die als UB de verrader is. Dat profiel bouwt stand en Home met de klok
+  // op maandag 10:00 van deze week, als de keuken openstaat, en daarna nog eens met UB als verrader (de tegenhanger).
   const { sleutelsVanBlokken } = require('../../app/acties.js');
   const { amsMoment, maandagVan } = require('../../lib/rottekroket.js');
   const eigenaar = h.index.OPPERKROKET_ID;
@@ -105,15 +106,27 @@ harnas(async (h) => {
   const zegendag = () => h.schrijf('regie.json', { ...h.lees('regie.json'), effecten: [...(h.lees('regie.json').effecten || []),
     { id: 'zegendag', soort: 'zegendag', tot: nu + 3_600_000, data: { gezegend: [] } }] });
   const geenGeheim = () => { h.schrijf('verborgenhand.json', {}); h.index.rkBewaar({ ...RK_LEEG }); };
+  // Een ronde zoals de trekking hem maakt (voerTrekkingUit), in de week van maandag10.
+  const rkRonde = (verrader) => ({
+    maandag: maandagVan(maandag10), getrokkenTs: maandag10, handmatig: false, verrader, doel: 'gele-kaart', verdachten: ['UA', 'UB', 'UC', 'UD'],
+    kring: ['UA', 'UB', 'UC'], hints: { 3: null, 4: 'UD' }, snippers: Object.fromEntries(['UA', 'UB', 'UC', 'UD'].map((id) => [id, { soort: id === verrader ? 'leeg' : 'aangebrand' }])),
+    aanwijzingen: [], geopend: [], herinnerd: [], stembord: null, stemmen: {}, inzetten: {}, tussenstanden: [],
+    sabotages: [], ranzigVet: false, geleKaarten: [], deals: [], handlanger: null, handlangerUit: false, vervalsing: null, evenement: null,
+    momentopname: { tellers: {}, vijandActief: true }, uitgesloten: false, onthuld: false, afgeblazen: false, onthullingTekst: null, onthullingGepost: false,
+  });
   const geheimeRol = () => {
     h.schrijf('verborgenhand.json', { datum: h.index.dagSleutel(), userId: 'UA', vorige: null, telling: {}, keuze: null, uitnodigingen: 0, laatsteUitnodiging: 0 });
-    h.index.rkBewaar({ ...RK_LEEG, ronde: { verrader: 'UA', verdachten: ['UA', 'UB', 'UC', 'UD'], doel: 'gele-kaart', sabotages: [], aanwijzingen: [], stembord: null, maandag: maandagVan(maandag10) } });
+    h.index.rkBewaar({ ...RK_LEEG, ronde: rkRonde('UA') });
   };
-  const heeftGeheim = (blocks) => {
-    const k = sleutelsVanBlokken(blocks);
-    return k.includes('knop:verborgenhand_open') && k.some((x) => x.startsWith('knop:rk_sabotage_'));
-  };
-  // [naam, lid, wat stand en Home van dat lid moeten zeggen (anders meet het profiel niets), vooraf, klok]
+  const anderVerrader = () => h.index.rkBewaar({ ...RK_LEEG, ronde: rkRonde('UB') });
+  const Spelen = require('../../app/spelen.js');
+  const KEUKEN = /rk_keuken_|rk_deal_|keuken|handlanger|bederf/i;
+  // Het perkament staat in de Home; Home en stand zijn byte-gelijk aan die van de tegenhanger (UB de verrader), en de keuken
+  // staat niet in de stand (dus ook niet in Wat openstaat) en niet in Spelen.
+  const geheimKlopt = (s, blocks, tegen) => sleutelsVanBlokken(blocks).includes('knop:verborgenhand_open')
+    && !!tegen && JSON.stringify(blocks) === tegen.blocks && JSON.stringify(s) === tegen.stand
+    && !KEUKEN.test(JSON.stringify(s)) && !KEUKEN.test(Spelen.spelenHtml(s, blocks, { alles: true }));
+  // [naam, lid, wat stand en Home van dat lid moeten zeggen (anders meet het profiel niets), vooraf, klok, tegenhanger]
   const PROFIELEN = [
     ['geen rol', 'UA', (s) => Object.values(s.rollen).every((x) => !x) && !s.mag.dagZegen],
     ['profeet', 'UC', (s) => s.rollen.profeet],
@@ -121,27 +134,33 @@ harnas(async (h) => {
     ['opperkroket', 'UE', (s) => s.rollen.opperkroket && !s.rollen.beheerder],
     ['beheerder', eigenaar, (s) => s.rollen.beheerder],
     ['zegendag', 'UD', (s) => s.mag.dagZegen && !s.rollen.profeet, zegendag],
-    ['geheime rol', 'UA', (s, blocks) => heeftGeheim(blocks), geheimeRol, maandag10],
+    ['geheime rol', 'UA', geheimKlopt, geheimeRol, maandag10, anderVerrader],
   ];
 
   const alle = new Map(); // sleutel zonder scherm → de profielen waarin hij opdook
   const gedektDoorTab = new Set();
   for (const [dag, opbouw] of [['schoon', schoon], ['vol', () => { schoon(); vol(); }]]) {
     for (const [versie, bouw] of [['klassiek', bouwAppHomeBlocks], ['2.0', bouwAppHome2Blocks]]) {
-      for (const [profiel, lid, klopt, vooraf, klok] of PROFIELEN) {
+      for (const [profiel, lid, klopt, vooraf, klok, tegenhanger] of PROFIELEN) {
         opbouw();
         zetRollen();
         geenGeheim();
         if (vooraf) vooraf();
         let stand;
         let blocks;
+        let tegen = null;
         if (klok) Date.now = () => klok;
         try {
           stand = await appStand(lid);
           blocks = bouw(lid);
+          if (tegenhanger) {
+            tegenhanger();
+            tegen = { stand: JSON.stringify(await appStand(lid)), blocks: JSON.stringify(bouw(lid)) };
+            vooraf();
+          }
         } finally { Date.now = echteNu; }
         const naam = `${versie}, ${dag}, ${profiel}`;
-        h.ok(!!klopt(stand, blocks), `${naam}: stand en Home van ${lid === eigenaar ? 'de beheerder' : lid} hebben wat dit profiel meet`);
+        h.ok(!!klopt(stand, blocks, tegen), `${naam}: stand en Home van ${lid === eigenaar ? 'de beheerder' : lid} hebben wat dit profiel meet`);
         const zonderDef = overig(stand, blocks);
         const knoppen = new Set(tabKnoppen(stand, blocks));
         const lijst = zonderDef.filter((sl) => !(sl.startsWith('knop:') && knoppen.has(sl.slice(5))));

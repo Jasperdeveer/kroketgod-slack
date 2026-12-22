@@ -13,9 +13,10 @@
 // (Actiescherm.stuurHomeKeuze). Een Overig-kaart: een commando krijgt een scherm met één tekstvak (gebruik en verwacht
 // als hint) dat als /kroketgod <naam> <tekst> gaat (Actiescherm.openDef); een Home-knop gaat zoals Slack hem stuurt
 // (stuurHomeActie); een keuzelijst toont het blok uit de Home via de bloklaag.
-// Geheime rollen (spec §2 punt 5, §9): de knoppen van de Verborgen Hand (verborgenhand_open) en de verrader (rk_sabotage_*)
-// staan alleen in "Ook vandaag" van de eigen Home. Spelen laat alles wat Ook vandaag toont uit Overig (getoondDoorVandaag),
-// altijd, ook als een aanroeper een eigen getoond meegeeft: Spelen is de tab die leden aan elkaar laten zien.
+// Geheime rollen (spec §2 punt 5, §9): de knop van de Verborgen Hand (verborgenhand_open) staat alleen in "Ook vandaag" van
+// de eigen Home. De verrader heeft geen eigen knop in de Home: zijn keuken staat in het venster achter "Uw snipper".
+// Spelen laat alles wat Ook vandaag toont uit Overig (getoondDoorVandaag), altijd, ook als een aanroeper een eigen getoond
+// meegeeft: Spelen is de tab die leden aan elkaar laten zien.
 // De Tempel 3 (F5): op een chip staat de uitkomst van vandaag (uitkomst.js regelHtml, per definitie; een Overig-kaart
 // per sleutel); een chip met een uitkomst die niet meer in de beurt staat ("—"), heet "gedaan".
 // Het pure deel (uitgelicht, statusVan, overigKaart, groepenVan, spelenHtml, naslagHtml) draait ook in Node

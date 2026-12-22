@@ -6,8 +6,12 @@
 // Wat de test eist: geen onafgevangen fouten (een handler die gooit, een uncaughtException of unhandledRejection),
 // geen unknown_method en geen channel_not_found, in de log en in de antwoorden van de eigen client. Een
 // channel_not_found mag alleen bij een functie voor het testkanaal (bruin-schaap bestaat alleen in Slack).
+// Tot slot een wandeling door de keuken van de Rotte Kroket in De Tempel, via de app-server (poort 3002) zoals de telefoon
+// hem doet: het venster openen vanaf de Home of een kanaalbericht, elke keukenactie met zijn knop en (waar hij er een
+// heeft) zijn formulier, het antwoord als effect `update` van hetzelfde venster, en in appberichten.json geen bericht dat
+// alleen de verrader of de handlanger kreeg.
 // Draaien: `node scripts/rooktest/stand-app-breed.js` (vanuit de repo-root). Niet naast een andere rooktest in stand
-// app: de LokaleApp luistert op poort 3001.
+// app: de LokaleApp luistert op poort 3001, de app-server op 3002.
 'use strict';
 
 const fs = require('fs');
@@ -207,6 +211,153 @@ require('./harnas.js')(async (h) => {
   // Wat de handlers nog op de achtergrond doen (een fluistering, een Home), krijgt even de tijd.
   await h.wacht(3000);
 
+  // ── De keuken van de Rotte Kroket in De Tempel: UA is de verrader, UB wordt zijn handlanger ──
+  // De keuken staat open van maandag tot donderdag 14:00 van de week van de ronde. De klok springt daarom naar maandag
+  // 10:00 van volgende week en gaat daarna alleen vooruit (achteruit zou de limiter laten wachten): dit staat als laatste.
+  {
+    const { amsMoment, maandagVan } = require(path.join(repo, 'lib', 'rottekroket.js'));
+    const Echte = Date;
+    const maandag = maandagVan(Echte.now() + 7 * 86_400_000);
+    let verschil = amsMoment(maandag, 10, 0) - Echte.now();
+    const nu = () => Echte.now() + verschil;
+    globalThis.Date = new Proxy(Echte, {
+      construct: (t, args, nt) => Reflect.construct(t, args.length ? args : [nu()], nt),
+      apply: () => new Echte(nu()).toString(),
+      get: (t, k, r) => (k === 'now' ? nu : Reflect.get(t, k, r)),
+    });
+    const naar = (dag, uur, minuut) => {
+      const doel = amsMoment(dag, uur, minuut);
+      if (doel > nu()) verschil += doel - nu();
+    };
+    const dinsdag = new Echte(Date.parse(`${maandag}T12:00:00Z`) + 86_400_000).toISOString().slice(0, 10);
+    const LEDEN = ['UA', 'UB', 'UC', 'UD', 'UE', 'UF'];
+    // Een ronde zoals de trekking hem maakt, met UA als verrader; elke actie begint met een verse ronde (anders zijn het
+    // bederf en de twee acties per dag snel op).
+    const verseRonde = () => h.index.rkBewaar({ telling: {}, overgeslagen: null, hintgeheugen: [], geschiedenis: [], ronde: {
+      maandag, getrokkenTs: amsMoment(maandag, 9, 0), handmatig: true, verrader: 'UA', doel: 'gele-kaart', verdachten: LEDEN,
+      kring: ['UA', 'UC', 'UD'], hints: { 3: 'UE', 4: 'UF' },
+      snippers: { UA: { soort: 'leeg' }, UB: { soort: 'aangebrand' }, UC: { soort: 'niet', over: 'UF' }, UD: { soort: 'niet', over: 'UF' }, UE: { soort: 'niet', over: 'UF' }, UF: { soort: 'niet', over: 'UE' } },
+      aanwijzingen: [], geopend: [], herinnerd: [], stembord: null, stemmen: {}, inzetten: {}, tussenstanden: [],
+      sabotages: [], ranzigVet: false, geleKaarten: [], deals: [], handlanger: null, handlangerUit: false, vervalsing: null, evenement: null,
+      momentopname: { tellers: {}, vijandActief: true }, uitgesloten: false, onthuld: false, afgeblazen: false, onthullingTekst: null, onthullingGepost: false,
+    } });
+    h.schrijf('vetpot.json', { pot: 30, geopend: true });
+    h.schrijf('verbanning.json', {});
+    h.schrijf('bamischijf.json', raid(bord.ts));
+    const sessies = Object.fromEntries(['UA', 'UB'].map((id) => [id, require(path.join(repo, 'lib', 'appsessies.js')).maakSessie(id).sessie]));
+    const api = async (id, pad, body) => {
+      const r = await fetch(`http://127.0.0.1:3002/app/api/${pad}`, body === undefined ? { headers: { cookie: `kg_sessie=${sessies[id]}` } } : {
+        method: 'POST', headers: { origin: 'http://localhost:3002', cookie: `kg_sessie=${sessies[id]}`, 'content-type': 'application/json' }, body: JSON.stringify(body),
+      });
+      return { status: r.status, ...(await r.json().catch(() => ({}))) };
+    };
+    // Elk interactief element in een view, met het block_id van zijn blok.
+    const elementen = (blocks) => {
+      const uit = [];
+      const loop = (x, blockId) => {
+        if (Array.isArray(x)) { x.forEach((y) => loop(y, blockId)); return; }
+        if (!x || typeof x !== 'object') return;
+        const id = x.block_id ?? blockId;
+        if (typeof x.action_id === 'string') uit.push({ ...x, block_id: id });
+        for (const v of Object.values(x)) if (v && typeof v === 'object') loop(v, id);
+      };
+      loop(blocks);
+      return uit;
+    };
+    const tekst = (view) => JSON.stringify(view?.blocks || []);
+    const knop = (view, id) => elementen(view?.blocks).find((e) => e.action_id === id);
+    const druk = (e) => ({ action_id: e.action_id, type: e.type, ...(e.block_id && { block_id: e.block_id }), ...(e.value !== undefined && { value: e.value }) });
+    const effect = (antwoord, soort) => (antwoord.effecten || []).find((e) => e.soort === soort);
+    // Het venster vanaf de Home: de knop "Uw snipper" uit de Home zoals de app-server hem toonde.
+    const openVanafHome = async (id) => {
+      const home = await api(id, 'home');
+      const homeView = effect(home, 'home')?.view;
+      const e = knop(homeView, 'rk_snipper_open');
+      const a = e ? await api(id, 'actie', { schermId: 'home', action: druk(e) }) : {};
+      return effect(a, 'open');
+    };
+    const leesPostvak = () => { try { return h.lees('appberichten.json') || {}; } catch { return {}; } }; // nog geen bericht: nog geen bestand
+    const postvakVoor = leesPostvak();
+    const ids = (lid) => new Set((postvakVoor[lid] || []).map((b) => b.id));
+
+    // Een actie met alleen een knop (ranzig vet, een greep), of met knop en formulier. Geeft wat er misging, of null.
+    const keukenActie = async (actie, waarden) => {
+      verseRonde();
+      const venster = await openVanafHome('UA');
+      if (!venster?.schermId || !tekst(venster.view).includes('*De keuken*')) return `geen venster met de keuken (${tekst(venster?.view).slice(0, 200)})`;
+      const e = knop(venster.view, `rk_keuken_${actie}`);
+      if (!e) return `geen knop rk_keuken_${actie} (${elementen(venster.view.blocks).map((x) => x.action_id)})`;
+      const klik = await api('UA', 'actie', { schermId: venster.schermId, action: druk(e) });
+      const na = effect(klik, 'update');
+      if (!na || na.schermId !== venster.schermId || (klik.effecten || []).some((x) => ['open', 'melding', 'push'].includes(x.soort))) return `de klik gaf geen update van hetzelfde venster (${klik.status} ${JSON.stringify(klik.effecten?.map((x) => x.soort))})`;
+      if (!waarden) return tekst(na.view).includes('Het is gedaan') ? null : `de klik deed niets (${tekst(na.view).slice(0, 300)})`;
+      if (na.view?.callback_id !== `modal_rk_keuken_${actie}`) return `de klik toonde geen formulier (${na.view?.callback_id})`;
+      const state = waarden(na.view);
+      const verstuurd = await api('UA', 'venster', { schermId: venster.schermId, state });
+      const klaar = effect(verstuurd, 'update');
+      if (!klaar || klaar.schermId !== venster.schermId || klaar.view?.callback_id !== 'modal_rk_snipper' || !tekst(klaar.view).includes('Het is gedaan')) {
+        return `het formulier gaf geen update met "Het is gedaan" (${verstuurd.status} ${JSON.stringify(verstuurd.fouten || verstuurd.fout || '')} ${tekst(klaar?.view).slice(0, 300)})`;
+      }
+      return null;
+    };
+    const kies = (blok, kiesOptie = (opties) => opties[0]) => (view) => {
+      const veld = elementen(view.blocks).find((x) => x.action_id === blok);
+      return { [veld.block_id]: { [blok]: { type: veld.type, selected_option: kiesOptie(veld.options) } } };
+    };
+    const tikst = (blok, value) => (view) => ({ [elementen(view.blocks).find((x) => x.action_id === blok).block_id]: { [blok]: { type: 'plain_text_input', value } } });
+    const GERUCHT = 'Het vet borrelt verdacht vandaag.';
+    const stappen = [
+      ['ranzig', null],
+      ['greep', null],
+      ['gerucht', tikst('rk_gerucht_tekst', GERUCHT)],
+      ['vervalsing', kies('rk_keuken_keuze', (o) => o.find((x) => x.value === 'UC'))],
+      ['evenement', (view) => ({ ...kies('rk_keuken_uur')(view), ...kies('rk_keuken_vorm')(view) })],
+      ['groot', kies('rk_keuken_keuze', (o) => o.find((x) => x.value === 'winkel'))],
+    ];
+    let minuut = 0;
+    for (const [actie, waarden] of stappen) {
+      naar(maandag, 10, (minuut += 5));
+      const fout = await keukenActie(actie, waarden);
+      h.ok(fout === null, `De Tempel, de keuken: ${actie} met knop${waarden ? ' en formulier' : ''}, beantwoord als update van het venster${fout ? ` (${fout})` : ''}`);
+    }
+    // Een deal: aanbieden (knop en formulier), intrekken (een knop), en opnieuw; om 12:00 meldt de klok hem.
+    naar(maandag, 11, 0);
+    const dealFout = await keukenActie('handlanger', kies('rk_keuken_keuze', (o) => o.find((x) => x.value === 'UB')));
+    h.ok(dealFout === null, `De Tempel, de keuken: een deal voor UB met knop en formulier${dealFout ? ` (${dealFout})` : ''}`);
+    const vIn = await openVanafHome('UA');
+    const intrekken = knop(vIn?.view, 'rk_keuken_intrekken');
+    const ingetrokken = intrekken ? await api('UA', 'actie', { schermId: vIn.schermId, action: druk(intrekken) }) : {};
+    h.ok(effect(ingetrokken, 'update')?.schermId === vIn?.schermId && h.index.rkStaat().ronde.deals[0]?.status === 'ingetrokken',
+      'De Tempel, de keuken: de deal intrekken met zijn knop, beantwoord als update van het venster');
+    const opnieuw = await keukenActie('handlanger', kies('rk_keuken_keuze', (o) => o.find((x) => x.value === 'UB')));
+    h.ok(opnieuw === null, `De Tempel, de keuken: de deal opnieuw, op een verse ronde${opnieuw ? ` (${opnieuw})` : ''}`);
+    naar(maandag, 12, 0);
+    const melding = await h.index.rotteKroketTik(h.client, { nu: amsMoment(maandag, 12, 0) });
+    const post = h.botBerichten().filter((m) => /Onder één snipper ligt een deal/.test(m.text || '')).at(-1);
+    h.ok(melding.includes('melding') && !!post, `om 12:00 de melding in het kanaal (${JSON.stringify(melding)}; de verse ronde had nog geen stembord)`);
+    // UB opent zijn venster vanaf die post, zegt ja, en gebruikt zijn ene gunst: een gerucht.
+    const knopInPost = post && elementen(h.opslag.haal(post.ts).blocks).find((e) => e.action_id === 'rk_snipper_open');
+    const vUB = effect(knopInPost ? await api('UB', 'actie', { bron: 'bericht', ts: post.ts, action: druk(knopInPost) }) : {}, 'open');
+    const ja = knop(vUB?.view, 'rk_deal_ja');
+    const naJa = effect(ja ? await api('UB', 'actie', { schermId: vUB.schermId, action: druk(ja) }) : {}, 'update');
+    h.ok(naJa?.schermId === vUB?.schermId && tekst(naJa.view).includes('U bent handlanger van de Rotte Kroket') && h.index.rkStaat().ronde.handlanger === 'UB',
+      'De Tempel: UB opent zijn venster vanaf de melding en zegt ja; het antwoord is een update van dat venster');
+    const geruchtKnop = knop(naJa?.view, 'rk_keuken_gerucht');
+    const form = effect(geruchtKnop ? await api('UB', 'actie', { schermId: vUB.schermId, action: druk(geruchtKnop) }) : {}, 'update');
+    const gunst = form?.view?.callback_id === 'modal_rk_keuken_gerucht'
+      ? effect(await api('UB', 'venster', { schermId: vUB.schermId, state: tikst('rk_gerucht_tekst', GERUCHT)(form.view) }), 'update') : null;
+    h.ok(gunst?.schermId === vUB?.schermId && tekst(gunst.view).includes('Uw ene gunst is gebruikt.') && h.index.rkStaat().ronde.sabotages.some((x) => x.door === 'handlanger'),
+      'De Tempel: de handlanger strooit een gerucht met knop en formulier, beantwoord als update van zijn venster');
+    // Het postvak: wat de verrader of de handlanger erbij kreeg, kreeg een gewoon lid ook; en niets noemt de keuken.
+    await h.wacht(1000);
+    const postvak = leesPostvak();
+    const nieuw = (lid) => (postvak[lid] || []).filter((b) => !ids(lid).has(b.id)).map((b) => b.text);
+    const alleenRol = ['UA', 'UB'].flatMap((lid) => nieuw(lid).filter((t) => !nieuw('UC').includes(t)).map((t) => `${lid}: ${t}`));
+    const keukenWoorden = LEDEN.flatMap((lid) => nieuw(lid).filter((t) => /keuken|handlanger|Het is gedaan|deal voor|gunst/i.test(t)).map((t) => `${lid}: ${t}`));
+    h.ok(alleenRol.length === 0 && keukenWoorden.length === 0,
+      `De Tempel: in appberichten.json geen bericht dat alleen de verrader of de handlanger kreeg, en geen bericht over de keuken${[...alleenRol, ...keukenWoorden].map((x) => `\n  ${x.slice(0, 200)}`).join('')}`);
+  }
+
   // ── Over de hele run ──
   h.ok(ongevangen.length === 0, `geen uncaughtException of unhandledRejection${ongevangen.length ? `: ${ongevangen.join(' || ')}` : ''}`);
   const onbekend = log.filter((l) => /unknown_method|Eigen client kent \S+ niet/.test(l));
@@ -225,4 +376,4 @@ require('./harnas.js')(async (h) => {
     for (const f of overig) tel[`${f.methode} ${f.code}`] = (tel[`${f.methode} ${f.code}`] || 0) + 1;
     console.log(`   (andere fouten van de eigen client, ter info: ${Object.entries(tel).map(([k, n]) => `${k} ×${n}`).join(', ')})`);
   }
-}, { stand: 'app', voorStart });
+}, { stand: 'app', voorStart, env: { APP_BASIS_URL: 'http://localhost:3002' } });

@@ -263,8 +263,10 @@ harnas(async (h) => {
     await h.klik('rk_snipper_open', id);
     return JSON.stringify(h.views.slice(n).find((v) => v.fn === 'open')?.args.view || {});
   };
-  h.ok(/U bent deze week de Rotte Kroket/.test(await snipperVenster('UA')) && /"type":"modal"/.test(await snipperVenster('UB')) && !/U bent deze week/.test(await snipperVenster('UB')),
-    'controle: het venster "Uw snipper" toont de verrader zijn rol, en een ander lid niet');
+  const vensterUA = await snipperVenster('UA');
+  const vensterUB = await snipperVenster('UB');
+  h.ok(/U bent deze week de Rotte Kroket/.test(vensterUA) && vensterUA.includes('*De keuken*') && /"type":"modal"/.test(vensterUB) && !/U bent deze week|De keuken|rk_keuken_/.test(vensterUB),
+    'controle: het venster "Uw snipper" toont de verrader zijn rol en zijn keuken, en een ander lid niet');
   // In Wat openstaat staat het stembord sinds de trekking open voor elke verdachte (zie hieronder): verder gelijk aan ervoor.
   const zonderBord = (json) => { const st = JSON.parse(json); return JSON.stringify({ ...st, openstaand: st.openstaand.filter((x) => !x.sleutel.startsWith('stembord:')) }); };
   const na = standOpVastMoment('UA');
@@ -273,7 +275,7 @@ harnas(async (h) => {
   const zonderTitels = JSON.stringify({ ...JSON.parse(na), titels: [] }).toLowerCase();
   h.ok(JSON.stringify(JSON.parse(na).titels.map((t) => t.naam)) === JSON.stringify(appStand('UB').titels.map((t) => t.naam)),
     'de titellijst is voor ieder lid dezelfde (openbaar)');
-  for (const w of ['verborgen', 'perkament', 'verrader', 'rk_sabotage', 'Rotte Kroket']) h.ok(!zonderTitels.includes(w.toLowerCase()), `de stand bevat niet "${w}"`);
+  for (const w of ['verborgen', 'perkament', 'verrader', 'rk_keuken', 'keuken', 'handlanger', 'Rotte Kroket']) h.ok(!zonderTitels.includes(w.toLowerCase()), `de stand bevat niet "${w}"`);
 
   // ── Het stembord staat open (Tempel 3, F4): Wat openstaat noemt het neutraal "Het stembord", en de stand van UA is
   // byte-gelijk of UA nu de verrader is of UB. Sabotage, doel en "sabotages over" komen er nooit in. ──
@@ -290,7 +292,7 @@ harnas(async (h) => {
     metBord('UB');
     h.ok(standOpVastMoment('UA') === alsVerrader, 'de stand van UA is byte-gelijk of UA nu de verrader is of UB (met een open stembord)');
     const json = JSON.stringify({ ...JSON.parse(alsVerrader), titels: [] }).toLowerCase();
-    for (const w of ['verborgen', 'perkament', 'verrader', 'rk_sabotage', 'rotte kroket', 'sabotage', 'ranzig'])
+    for (const w of ['verborgen', 'perkament', 'verrader', 'rk_keuken', 'keuken', 'handlanger', 'rotte kroket', 'sabotage', 'ranzig'])
       h.ok(!json.includes(w), `met een open stembord bevat de stand niet "${w}"`);
     metBord('UA', { stemmen: { UA: { op: 'UB', waarde: 3, inzet: 1, ts: vast } }, inzetten: { UA: 1 } });
     h.ok(!appStand('UA').openstaand.some((x) => x.sleutel.startsWith('stembord:')), 'wie al stemde, heeft het stembord niet meer openstaan');
@@ -310,9 +312,8 @@ harnas(async (h) => {
 
   // ── Geheime rollen in de app (eindreview I1): UA is nog steeds de Verborgen Hand én de verrader. De knop van de
   // Verborgen Hand staat alleen in "Ook vandaag" van Vandaag, nooit als kaart in Spelen (de tab die leden aan elkaar laten
-  // zien). De verrader heeft geen eigen knop in de Home: zijn acties staan in het venster achter "Uw snipper". ──
-  // Met de klok op maandag 10:00 van deze week, en een ronde van die week: toen kon een verrader saboteren, en stond er in
-  // zijn Home een knop die een ander niet had.
+  // zien). De verrader heeft geen eigen knop in de Home: zijn keuken staat in het venster achter "Uw snipper". ──
+  // Met de klok op maandag 10:00 van deze week, en een ronde van die week: dan staat zijn keuken open.
   {
     const Vandaag = require('../../app/vandaag.js');
     const Spelen = require('../../app/spelen.js');
@@ -324,14 +325,22 @@ harnas(async (h) => {
     const maandag10 = amsMoment(maandagVan(echteNu()), 10, 0);
     rkBewaar({ ...rkStaat(), ronde: { ...rkStaat().ronde, maandag: maandagVan(maandag10) } });
     const opMaandag = (f) => { Date.now = () => maandag10; try { return f(); } finally { Date.now = echteNu; } };
-    const geheim = (k) => k === 'knop:verborgenhand_open' || k.startsWith('knop:rk_sabotage_');
+    const geheim = (k) => k === 'knop:verborgenhand_open' || k.startsWith('knop:rk_keuken_') || k.startsWith('knop:rk_deal_');
     const stand = appStand('UA');
     const namen = Object.fromEntries(Object.entries(h.lees('members.json')).map(([id, m]) => [id, m.bijnaam]));
+    // De Home van UA op maandag 10:00, met UA of UB als verrader (de ronde van deze week, de keuken open).
+    const homeOpMaandag = (verrader, bouw) => {
+      ronde(verrader);
+      rkBewaar({ ...rkStaat(), ronde: { ...rkStaat().ronde, maandag: maandagVan(maandag10) } });
+      return opMaandag(() => bouw('UA'));
+    };
     for (const [versie, bouw] of [['klassiek', bouwAppHomeBlocks], ['2.0', bouwAppHome2Blocks]]) {
-      const blocks = opMaandag(() => bouw('UA'));
+      const alsAnder = JSON.stringify(homeOpMaandag('UB', bouw));
+      const blocks = homeOpMaandag('UA', bouw);
+      h.ok(JSON.stringify(blocks) === alsAnder, `geheime rol, ${versie}: met de keuken open is de Home van de verrader gelijk aan zijn Home als een ander de verrader is`);
       const inHome = sleutelsVanBlokken(blocks).filter(geheim);
       h.ok(inHome.join() === 'knop:verborgenhand_open',
-        `geheime rol, ${versie}: controle, de Home van UA heeft het perkament en geen knop voor een sabotage (${inHome.join(', ')})`);
+        `geheime rol, ${versie}: controle, de Home van UA heeft het perkament en geen knop uit de keuken (${inHome.join(', ')})`);
       // Vandaag: precies zoals vandaag.js tekent, Ook vandaag door de bloklaag.
       const ook = Vandaag.homeDelen(blocks, stand).ook;
       const ookKnoppen = [...bedieningVanHtml(tempelNaarHtml(ook, { namen, schermId: 'home', home: true }))]
@@ -339,7 +348,7 @@ harnas(async (h) => {
       h.ok(inHome.every((k) => ookKnoppen.includes(k)), `geheime rol, ${versie}: Vandaag tekent ze in Ook vandaag (${inHome.filter((k) => ookKnoppen.includes(k)).join(', ')})`);
       // Spelen: zoals spelen.js in de browser tekent (geen getoond), met Overig helemaal uitgeklapt.
       const spelen = Spelen.spelenHtml(stand, blocks, { alles: true });
-      h.ok(!spelen.includes('verborgenhand_open') && !spelen.includes('rk_sabotage_'), `geheime rol, ${versie}: Spelen heeft geen kaart voor het perkament of de sabotage`);
+      h.ok(!spelen.includes('verborgenhand_open') && !/rk_keuken_|rk_deal_|keuken/i.test(spelen), `geheime rol, ${versie}: Spelen heeft geen kaart voor het perkament of de keuken`);
       const teksten = homeElementen(blocks).map((x) => x.element).filter((e) => geheim(`knop:${e.action_id}`))
         .map((e) => String((e.text && e.text.text) || '').replace(/^\S+\s+/, '')).filter(Boolean);
       h.ok(teksten.length > 0 && teksten.every((t) => !spelen.includes(esc(t))), `geheime rol, ${versie}: ook de tekst van die knoppen staat niet in Spelen (${teksten.join(' · ')})`);
