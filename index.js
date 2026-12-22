@@ -4334,7 +4334,8 @@ const RK_DAGNAAM = { 3: 'woensdag', 4: 'donderdag' };
 
 // Eén regel in de lijst "Wat u deed".
 function rkKeukenRegel(r, s, nu) {
-  const status = s.vervallen ? 'vervallen' : s.gemeld ? 'gemeld' : `melding om ${hhmmAms(s.meldTs)}`;
+  // Mislukte de post van een deal (mislukt), dan probeert de klok het opnieuw: dan geen tijd die al voorbij is.
+  const status = s.vervallen ? 'vervallen' : s.gemeld ? 'gemeld' : s.mislukt ? 'de melding wordt opnieuw geprobeerd' : `melding om ${hhmmAms(s.meldTs)}`;
   if (s.soort === 'handlanger') {
     const deal = (r.deals || []).find((d) => d.ts === s.ts);
     const antwoord = !s.gemeld ? status : deal?.status !== 'open' ? deal?.status : keuken.openDeal(r, nu) === deal ? 'wacht op antwoord' : 'verlopen';
@@ -4497,12 +4498,14 @@ function rkStemModal(ronde, kiezerId) {
     .map((id) => ({ text: { type: 'plain_text', text: String(rkNaam(id)).slice(0, 75) }, value: id }));
   const huidig = opties.find((o) => o.value === ronde.stemmen[kiezerId]?.op);
   const kost = (loadScores()[kiezerId] || 0) >= INZET ? INZET : 0;
+  const waarde = stemWaarde(Date.now());
   const prijs = kost
-    ? `Uw stem kost ${rkPunten(INZET)} en is vandaag ${stemWaarde(Date.now())} waard als u gelijk hebt. Wisselen kan, maar kost opnieuw ${rkPunten(INZET)}.`
+    ? `Uw stem kost ${rkPunten(INZET)} en is vandaag ${waarde} waard als u gelijk hebt. Wisselen kan, maar kost opnieuw ${rkPunten(INZET)}.`
     : 'U heeft niets om in te zetten. Uw stem is gratis, en telt even zwaar.';
   return {
     type: 'modal', callback_id: 'modal_rk_stem',
-    private_metadata: String(kost), // wat het venster beloofde: het insturen schrijft nooit meer af
+    // Wat het venster beloofde, als prijs:waarde: het insturen schrijft nooit meer af, en geeft geen stem die minder waard is.
+    private_metadata: `${kost}:${waarde}`,
     title: { type: 'plain_text', text: 'Wijs de verrader aan' },
     submit: { type: 'plain_text', text: 'Stem' },
     close: { type: 'plain_text', text: 'Later' },
@@ -4538,10 +4541,16 @@ app.view('modal_rk_stem', async ({ ack, body, view, client }) => {
   const { rk_stem: keuze, rk_openlijk: vinkje } = view.state.values;
   const uit = stemMetInzet(staat.ronde, userId, keuze?.rk_stem_keuze?.selected_option?.value, Date.now(), Number(loadScores()[userId]) || 0);
   if (!uit.ok) return fout(uit.reden);
-  // Kost de stem nu meer dan het venster toonde (hij kreeg intussen punten), dan niet afschrijven maar weigeren.
-  const getoond = view.private_metadata ? Number(view.private_metadata) : INZET;
+  // Kost de stem nu meer dan het venster toonde (hij kreeg intussen punten), dan niet afschrijven maar weigeren. Net zo als
+  // een nieuwe stem minder waard is dan het venster beloofde (geopend voor middernacht, ingestuurd erna). Een venster van
+  // vóór deze regel draagt alleen de prijs.
+  const [prijs = '', beloofd = ''] = String(view.private_metadata || '').split(':');
+  const getoond = prijs ? Number(prijs) : INZET;
   if (uit.betaald > getoond) return fout(`Uw stem kost nu ${rkPunten(uit.betaald)}, meer dan dit venster toonde. Open het opnieuw om te stemmen.`);
   const stem = uit.ronde.stemmen[userId];
+  if (uit.gewijzigd && getoond > 0 && beloofd && stem.waarde !== Number(beloofd)) {
+    return fout(`Uw stem is nu ${rkPunten(stem.waarde)} waard, niet ${Number(beloofd)} zoals dit venster beloofde. Open het opnieuw om te stemmen.`);
+  }
   const openlijk = !!vinkje?.rk_openlijk?.selected_options?.length && !stem.openlijk; // één post per stem
   if (uit.gewijzigd || openlijk) {
     rkBewaar({ ...staat, ronde: openlijk ? { ...uit.ronde, stemmen: { ...uit.ronde.stemmen, [userId]: { ...stem, openlijk: true } } } : uit.ronde });
@@ -4635,10 +4644,11 @@ function rkKeukenFormulier(r, userId, actie, nu, ctx) {
   return null;
 }
 
-// Zet het venster van wie klikte op `view`. Een fout noemt niemand.
+// Zet het venster van wie klikte op `view`. Zonder log, zoals rkFluister: met een echte klik komt alleen wie een rol heeft hier
+// (de keuken, "Terug" in een formulier, "Ik doe mee" onder een deal), en een regel op de console gaf de minuut van die klik. Wat
+// de klik deed, is dan al bewaard; het lid opent zijn venster gewoon opnieuw.
 async function rkVensterBij(client, viewId, view) {
-  try { await client.views.update({ view_id: viewId, view }); }
-  catch (err) { console.error(`⚠️ Rotte Kroket: een venster bijwerken mislukte: ${rkFoutcode(err)}`); }
+  try { await client.views.update({ view_id: viewId, view }); } catch (_) { /* stil, zie boven */ }
 }
 
 app.action(/^rk_keuken_(ranzig|greep|gerucht|handlanger|vervalsing|evenement|groot|intrekken)$/, async ({ ack, body, action, client }) => {
@@ -4655,7 +4665,8 @@ app.action(/^rk_keuken_(ranzig|greep|gerucht|handlanger|vervalsing|evenement|gro
   let view;
   if (action.value !== rkKeukenStand(r, rol)) view = rkVenster(userId, RK_VERANDERD);
   else if (actie === 'intrekken') {
-    const uit = rol === 'verrader' && !r.uitgesloten ? keuken.trekDealIn(r, nu, ctx) : { ok: false, reden: 'Er staat geen open deal meer die u kunt intrekken.' };
+    // Buitenspel, verbannen of afwezig: trekDealIn weigert met dezelfde reden als elke andere actie in de keuken.
+    const uit = rol === 'verrader' ? keuken.trekDealIn(r, nu, ctx) : { ok: false, reden: 'Er staat geen open deal meer die u kunt intrekken.' };
     if (uit.ok) rkBewaar({ ...staat, ronde: uit.ronde });
     view = rkVenster(userId, uit.ok ? '🥀 _De deal is ingetrokken. Het aanbod en het bederf zijn op._' : `🥀 _${uit.reden}_`);
   } else {
@@ -4840,9 +4851,12 @@ function rkOnthulTekst(r, { u, gehaald, uitgesloten, punten, inVetpot, verloren 
     : u.ontmaskerd ? '. _Wie goed stemde, kreeg ook zijn inzet terug._' : '. _Iedereen kreeg zijn inzet terug._';
   const vol = verloren > 0 ? `. _De Vetpot zit vol: ${rkPunten(verloren)} liep${verloren === 1 ? '' : 'en'} over de rand._` : '';
   // De keuken: wat vervallen is, telt niet mee; de vervalste hint, de handlanger, de geweigerde deals en het evenement krijgen een regel.
-  // Een evenement dat bij de onthulling niet gepost is, kwam nooit (na donderdag 14:30 haalt de klok het niet meer in).
-  const sabotages = r.sabotages.filter((s) => !s.vervallen && !(s.soort === 'evenement' && !r.evenement?.gepost));
+  // Wat bij de onthulling nooit gemeld of gepost is, deed niets en telt ook niet mee: een melding die na 15:00 niet meer komt,
+  // een deal waarvan de post afbrak (gepost: false), een vervalste hint voor een dag zonder hint, en een evenement dat niet
+  // gepost is (na donderdag 14:30 haalt de klok het niet meer in).
   const vervalst = (r.aanwijzingen || []).find((a) => a.vervalst);
+  const sabotages = r.sabotages.filter((s) => !s.vervallen && s.gemeld && s.gepost !== false
+    && !(s.soort === 'evenement' && !r.evenement?.gepost) && !(s.soort === 'vervalsing' && !vervalst));
   const geweigerd = (r.deals || []).filter((d) => d.status === 'nee').length;
   return `🥀 *DE ROTTE KROKET IS ${u.ontmaskerd ? 'ONTMASKERD' : 'ONTSNAPT'}* 🥀\n\n` +
     `> De verrader was *${rkNaam(r.verrader)}*.${uitgesloten ? ` ${buiten}` : ''}\n` +
@@ -4978,14 +4992,17 @@ function rkDealGepost(maandag, ts, gelukt) {
   let eerste = false;
   const sabotages = s.ronde.sabotages.map((x) => {
     if (x.soort !== 'handlanger' || x.ts !== ts || x.gepost !== false) return x;
-    const { gepost, ...rest } = x;
-    if (gelukt) return { ...x, gepost: true };
+    const { gepost, mislukt, ...rest } = x;
+    if (gelukt) return { ...rest, gepost: true }; // een eerdere mislukte post staat er dan niet meer bij
     eerste = !x.mislukt;
     return { ...rest, gemeld: false, mislukt: true };
   });
   rkBewaar({ ...s, ronde: { ...s.ronde, sabotages } });
   return eerste;
 }
+
+// Welk effect van een grote sabotage telt voor de afkoeltijd van welke ingreep van de regisseur (zie de melding-stap).
+const RK_AFKOELING = { dicht: { id: 'casino_dicht', soort: 'casino' }, inflatie: { id: 'inflatie', soort: 'gril' } };
 
 // De klok: elke vijf minuten op werkdagen 09-18 en één keer bij de opstart. Welke stap aan de beurt is,
 // volgt uit klok plus state (dueStappen), dus een gemist moment haalt de volgende tik in.
@@ -5065,8 +5082,10 @@ async function rotteKroketTik(client, { nu = Date.now() } = {}) {
         if (gegrepen) saveVetpot(vetpot);
         for (const { effect, minuten } of effecten) {
           regieEffect(effect, minuten); // de plafonds van de regie gelden bij het afrekenen
-          // Een dicht casino telt voor de afkoeltijd van de regisseur (casino_dicht), niet als ingreep van hemzelf en zonder audit-regel.
-          if (effect === 'dicht') bewaarRegie(regie.boek(regieStaat(), { ingreep: { id: 'casino_dicht', laag: 'afkoeling', soort: 'casino' } }, { nu, punten: 0 }));
+          // Een dicht casino en dubbele prijzen tellen voor de afkoeltijd van de regisseur (casino_dicht, inflatie), niet als
+          // ingreep van hemzelf en zonder audit-regel. Het omgekeerde uur niet: dat is bij hem een verrassing van dagen.
+          const afkoeling = RK_AFKOELING[effect];
+          if (afkoeling) bewaarRegie(regie.boek(regieStaat(), { ingreep: { ...afkoeling, laag: 'afkoeling' } }, { nu, punten: 0 }));
         }
         for (const { tekst, knoppen, deal } of posts) {
           try {
