@@ -36,7 +36,7 @@ const SPELREGELS = [
   /^⚠️ Rotte Kroket: het openen van een snipper mislukte: expired_trigger_id$/,
   /^⚠️ Rotte Kroket: stembord niet gepost, de volgende tik probeert het opnieuw: nep-429: post mislukt$/,
   /^⚠️ Rotte Kroket \(evenementStart\) mislukt: nep-429: post mislukt$/,
-  /^⚠️ Rotte Kroket: een melding is niet gepost, de volgende tik probeert het opnieuw: nep-429: post mislukt$/, // zegt niet dat het een deal is
+  /^⚠️ Rotte Kroket: een melding is niet gepost: Error$/, // voor elke soort melding dezelfde regel, één keer, ook voor een deal
 ];
 
 // Alles wat op de console komt, vanaf de start: de scans lezen het terug.
@@ -168,20 +168,63 @@ harnas(async (h) => {
     return JSON.stringify([view.blocks.filter(inKaart), rest]);
   };
   const bestanden = () => fs.readdirSync(h.state, { recursive: true, withFileTypes: true }).filter((f) => f.isFile()).map((f) => path.join(f.parentPath || f.path, f.name));
+  // Een bestand als regels `pad = waarde`: elk blad van de JSON met zijn hele pad, zodat te zien is welk lid veranderde en
+  // naar welke waarde (`tellers.json UA.duel += 1`, `munt.json boekingen[+0].bedrag = 1`). Een getal dat verandert, telt
+  // als verschil (+= of -=): twee leden hebben niet dezelfde stand. Een element dat achteraan bij een lijst kwam, telt
+  // vanaf de oude lengte ([+0], [+1], ...). Zo laten twee leden die na elkaar hetzelfde doen hetzelfde spoor na. Een
+  // regelbestand (JSONL) is een lijst, andere tekst een lijst van regels.
+  const bladen = (f) => {
+    const t = fs.readFileSync(f, 'utf8');
+    try { return JSON.parse(t); } catch (_) { /* geen JSON */ }
+    try { return t.split('\n').filter(Boolean).map((r) => JSON.parse(r)); } catch (_) { return t.split('\n'); }
+  };
+  const isTijd = (v) => typeof v === 'number' && Math.abs(v) >= 1e11; // epoch-ms
+  const volgnummer = /^(nummer|volgnummer|seq)$/; // een teller van het bestand zelf, geen stand van een lid
+  const padRegels = (oud, nieuw) => {
+    const uit = [];
+    const isObj = (x) => x !== null && typeof x === 'object';
+    const loop = (a, b, pad, sleutel) => {
+      if (JSON.stringify(a) === JSON.stringify(b)) return;
+      if (isObj(b) && isObj(a) && Array.isArray(a) === Array.isArray(b)) {
+        if (Array.isArray(b)) {
+          for (let i = 0; i < Math.max(a.length, b.length); i++) {
+            const p = `${pad}[${i < a.length ? i : `+${i - a.length}`}]`;
+            if (i >= b.length) uit.push(`${p} (weg)`); else loop(a[i], b[i], p, sleutel);
+          }
+        } else {
+          for (const k of new Set([...Object.keys(a), ...Object.keys(b)])) {
+            const p = pad ? `${pad}.${k}` : k;
+            if (!(k in b)) uit.push(`${p} (weg)`); else loop(a[k], b[k], p, k);
+          }
+        }
+      } else if (isObj(b)) {
+        if (Object.keys(b).length) loop(Array.isArray(b) ? [] : {}, b, pad, sleutel);
+        else uit.push(`${pad} = ${JSON.stringify(b)}`);
+      } else if (typeof b === 'number' && volgnummer.test(sleutel || '')) uit.push(`${pad} = NR`);
+      else if (typeof a === 'number' && typeof b === 'number' && !isTijd(a) && !isTijd(b)) {
+        const d = Math.round((b - a) * 1e6) / 1e6;
+        uit.push(`${pad} ${d < 0 ? '-=' : '+='} ${Math.abs(d)}`);
+      } else uit.push(`${pad} = ${JSON.stringify(b)}`);
+    };
+    loop(oud, nieuw, '', '');
+    return uit;
+  };
+  // Alleen wat een tijd is, telt niet mee: datums en dagsleutels, Slack-ts en epoch-ms. Elk ander getal blijft staan.
+  const tijdloos = (x) => String(x).replace(/\d{4}-\d{2}-\d{2}(T[\d:.]+Z?)?/g, 'DATUM').replace(/\b\d{1,2}-\d{1,2}-\d{4}\b/g, 'DATUM')
+    .replace(/\b\d{10}\.\d{6}\b/g, 'TS').replace(/\b\d{12,}\b/g, 'MS');
   // Alles wat een handeling van een lid achterlaat, van elke soort, met het lid zelf als LID: zo is het spoor van twee
-  // leden te vergelijken. Van een venster telt alles behalve de inhoud, van een bestand de nieuwe regels (zonder
-  // getallen: tijden), en van rottekroket.json alleen dat het veranderde.
+  // leden te vergelijken. Van een venster telt alles behalve de inhoud, van een bestand elk veranderd blad (pad = waarde,
+  // zonder tijden), en van rottekroket.json alleen dat het veranderde.
   const sporenVan = async (id, doe) => {
-    const regels = (f) => { const t = fs.readFileSync(f, 'utf8'); try { return JSON.stringify(JSON.parse(t), null, 1).split('\n').map((x) => x.replace(/,$/, '')); } catch (_) { return t.split('\n'); } };
-    const inhoud = () => new Map(bestanden().map((f) => [path.relative(h.state, f), regels(f)]));
+    const inhoud = () => new Map(bestanden().map((f) => [path.relative(h.state, f), bladen(f)]));
     await rust();
     const [posts, updates, ephemeral, views, reacties, uploads, log] = gemeten();
     const voor = inhoud();
     await doe();
     await rust();
-    const gewijzigd = [...inhoud()].filter(([f, t]) => t.join('\n') !== voor.get(f)?.join('\n')).map(([f, t]) => {
-      const oud = new Set(voor.get(f) || []);
-      return `bestand ${f}: ${f === 'rottekroket.json' ? '' : t.filter((x) => !oud.has(x)).join(' ').replace(/\d+/g, '#')}`;
+    const gewijzigd = [...inhoud()].flatMap(([f, t]) => {
+      if (f === 'rottekroket.json') return JSON.stringify(t) === JSON.stringify(voor.get(f)) ? [] : ['bestand rottekroket.json: '];
+      return padRegels(voor.get(f), t).map((r) => `bestand ${f}: ${tijdloos(r)}`);
     });
     return [
       ...h.posts.slice(posts).map((x) => `post: ${JSON.stringify([x.kanaal, x.thread, x.text, x.blocks])}`),
@@ -194,6 +237,8 @@ harnas(async (h) => {
       ...gewijzigd,
     ].map((x) => x.replace(new RegExp(`\\b(${id}|${BIJNAMEN[id]})\\b`, 'gi'), 'LID'));
   };
+  // Wat de console vanaf een punt over de Rotte Kroket zei.
+  const rkLog = (vanaf) => logRegels.slice(vanaf).filter((r) => !/^[✔✖] /.test(r) && r.includes('Rotte Kroket'));
   // Twee sporen naast elkaar, met bij een verschil de regels die maar één van de twee heeft.
   const zelfdeSpoor = (wat, een, ander) => {
     const alleen = (x, y, naam) => x.filter((r) => !y.includes(r)).map((r) => `\n  alleen bij ${naam}: ${r.slice(0, 300)}`).join('');
@@ -1142,6 +1187,7 @@ harnas(async (h) => {
   h.ok(dealIn.every((x) => x?.response_action === 'update' && x.view.callback_id === 'modal_rk_snipper') && rKnu().deals.length === 1 && rKnu().deals[0].aan === w
     && rKnu().sabotages.length === 1 && rKnu().sabotages[0].meldTs === amsMoment('2027-02-08', 11, 0), 'maandag 10:40: een deal voor w, melding om 11:00; twee keer insturen is één deal');
   h.ok(dealVan(BIJNAMEN[w], 'melding om 11:00').test(tekstVan(await open(vK))), 'de verrader ziet zijn deal in de lijst van wat hij deed');
+  homeGelijk('ronde K, een deal voor w die nog niet gemeld is');
   // Vóór de melding ziet w niets, en "Ik doe mee" krijgt de vaste weigering.
   const vW0 = await venster(w);
   h.ok(!vW0.includes('deal') && vW0 === await venster(g), 'vóór de melding is het venster van w gelijk aan dat van een gewoon lid');
@@ -1169,12 +1215,14 @@ harnas(async (h) => {
 
   // Maandag 11:00: de melding, zonder naam. Pas nu vindt w de deal.
   const pDeal = h.posts.length;
+  const logDeal = logRegels.length;
   faalEenKeer(/Onder één snipper ligt een deal/);
   h.ok(JSON.stringify(await tik('2027-02-08', 11, 0)) === '["melding"]' && h.posts.length === pDeal && rKnu().sabotages[0].gemeld === false && !(await venster(w)).includes('deal'),
     'maandag 11:00: de post van de melding mislukt; w ziet nog niets, en de melding staat weer als niet gemeld');
   h.schakel.faalPost = false;
   h.ok(JSON.stringify(await tik('2027-02-08', 11, 5)) === '["melding"]' && rKnu().sabotages[0].gemeld === true && rKnu().sabotages[0].gepost === true,
     'maandag 11:05: de volgende tik post de melding alsnog');
+  const maandagConsole = rkLog(logDeal); // de post mislukte één keer, daarna lukte hij
   const dealPost = h.posts.slice(pDeal);
   h.ok(dealPost.length === 1 && dealPost[0].text.includes('> Onder één snipper ligt een deal. Kijk of het de uwe is.') && !genoemd(dealPost[0].text).length && knoppenVan(dealPost[0].blocks) === 'rk_snipper_open,rk_stem_open',
     `één post zonder naam, met de knoppen\n${dealPost[0]?.text}`);
@@ -1185,6 +1233,7 @@ harnas(async (h) => {
   const anderen = [];
   for (const id of [vK, hl, g, x5, x6]) anderen.push(await venster(id));
   h.ok(anderen.every((t) => !t.includes(DEALTEKST)), 'geen ander ziet de deal');
+  homeGelijk('ronde K, de deal is gemeld');
   const spoorOpenG = await sporenVan(g, () => open(g));
   zelfdeSpoor('ronde K, het venster openen, tegenover het lid met de deal', spoorOpenG, await sporenVan(w, () => open(w)));
   zelfdeSpoor('ronde K, het venster openen, tegenover de verrader', spoorOpenG, await sporenVan(vK, () => open(vK)));
@@ -1192,6 +1241,7 @@ harnas(async (h) => {
   h.ok(rKnu().deals[0].status === 'nee' && !rKnu().handlanger && nee.length === 2 && nee.every((v) => !tekstVan(v).includes(DEALTEKST)) && nee.some((v) => /wees de deal af/.test(tekstVan(v))),
     '"Nooit" (een dubbelklik): de deal is afgewezen, en zijn venster toont hem niet meer');
   h.ok(dealVan(BIJNAMEN[w], 'nee').test(tekstVan(await open(vK))), 'de verrader ziet het antwoord in zijn venster');
+  homeGelijk('ronde K, de deal is afgewezen');
 
   // Dinsdag: de tweede deal, en hl zegt ja.
   zetKlok('2027-02-09', 9, 30);
@@ -1209,6 +1259,7 @@ harnas(async (h) => {
   `de handlanger ziet zijn ene gunst, en niet wie de verrader is (${keukenKnoppen(vHl).map((k) => k.text.text)})`);
   const vK3 = await open(vK);
   h.ok(dealVan(BIJNAMEN[hl], 'ja').test(tekstVan(vK3)) && !knopWaarde(vK3, 'rk_keuken_handlanger') && tekstVan(vK3).includes('Bederf: 4 van 6 · vandaag nog 1'), 'de verrader ziet het ja, en kan geen deal meer aanbieden');
+  homeGelijk('ronde K, met een handlanger');
   const spoorOpenG2 = await sporenVan(g, () => open(g));
   zelfdeSpoor('ronde K, het venster openen, tegenover de handlanger', spoorOpenG2, await sporenVan(hl, () => open(hl)));
   // Een zijpad: een verbannen handlanger valt af.
@@ -1313,6 +1364,7 @@ harnas(async (h) => {
   h.ok(sluit.flat().filter((x) => x === 'evenementSluit').length === 1 && ev.afgerond === true && eters.includes(ev.rot), `twee overlappende tikken sluiten het evenement één keer (${JSON.stringify(sluit)})`);
   h.ok(eerstDeRonde(volgordeSluit, 'scores.json'), `eerst het afgeronde evenement bewaren, dan boeken, zonder await ertussen (${volgordeSluit.map(([f, b]) => `${f}@${b}`)})`);
   h.ok(alle('scores.json') === verwacht(10, Object.fromEntries(eters.map((id) => [id, id === ev.rot ? 7 : 12]))), `de rotte kroket kost 3, de anderen krijgen 2 (${alle('scores.json')})`);
+  homeGelijk('ronde K, na het rotte evenement');
   h.ok(eters.every((id) => h.lees('roem.json')[id] === roemVoor[id] + (id === ev.rot ? 0 : 2)), 'de +2 geeft ook roem');
   const smullers = eters.filter((id) => id !== ev.rot).map((id) => BIJNAMEN[id]).sort((x, y) => x.localeCompare(y, 'nl'));
   const uitslagRegel = `> *${BIJNAMEN[ev.rot]}* beet in de rotte kroket en verliest 3 punten. De anderen smullen: ${smullers.slice(0, -1).join(', ')} en ${smullers.at(-1)} krijgen er 2.`;
@@ -1351,11 +1403,25 @@ harnas(async (h) => {
   rkBewaar(JSON.parse(metLaat));
   h.schakel.faalPost = (args) => /Onder één snipper ligt een deal/.test(args.text || '');
   const pLaat = h.posts.length;
+  const logLaat = logRegels.length;
   h.ok(JSON.stringify(await tik('2027-02-11', 11, 0)) === '["melding"]' && JSON.stringify(await tik('2027-02-11', 11, 30)) === '["melding"]' && rKnu().sabotages.at(-1).gemeld === false
     && !(await venster(x6)).includes(DEALTEKST), 'de melding mislukt om 11:00 en 11:30; x6 ziet niets');
   h.ok(JSON.stringify(await tik('2027-02-11', 12, 0)) === '["melding"]' && rKnu().sabotages.at(-1).gemeld === true && rKnu().sabotages.at(-1).vervallen === true
     && h.posts.length === pLaat && !(await venster(x6)).includes(DEALTEKST), 'donderdag 12:00: nog steeds niet gepost, dus de deal vervalt zonder post');
   h.schakel.faalPost = false;
+  const donderdagConsole = rkLog(logLaat); // twee keer mislukt, daarna vervallen
+  // De console zegt niet of er een deal klaarligt. Een melding die niet gepost kon worden, geeft één regel, voor elke soort
+  // dezelfde: voor een deal die de klok opnieuw probeert (maandag lukte dat, donderdag verviel hij) en voor ranzig vet, dat
+  // maar één keer gaat. Na het ranzige vet nog twee tikken, zoals de deal er drie kreeg.
+  rkBewaar({ ...zijStaat, ronde: { ...zijStaat.ronde, sabotages: [...zijStaat.ronde.sabotages,
+    { soort: 'ranzig', door: 'verrader', kosten: 1, ts: amsMoment('2027-02-11', 11, 50), meldTs: amsMoment('2027-02-11', 12, 0), gemeld: false }] } });
+  h.schakel.faalPost = true;
+  const logRanzig = logRegels.length;
+  for (let i = 0; i < 3; i++) await tik('2027-02-11', 12, 0);
+  h.schakel.faalPost = false;
+  const ranzigConsole = rkLog(logRanzig);
+  h.ok(ranzigConsole.length === 1 && [maandagConsole, donderdagConsole].every((c) => JSON.stringify(c) === JSON.stringify(ranzigConsole)),
+    `een mislukte melding geeft één en dezelfde regel, of het een deal is (die opnieuw geprobeerd wordt) of ranzig vet${[['maandag, de deal', maandagConsole], ['donderdag, de deal', donderdagConsole], ['ranzig vet', ranzigConsole]].map(([w, c]) => `\n  ${w}: ${JSON.stringify(c)}`).join('')}`);
   rkBewaar(JSON.parse(echtDo));
   h.ok(JSON.stringify(await tik('2027-02-11', 12, 0)) === '["tussenstand"]', 'donderdag 12:00: de tussenstand');
   zetKlok('2027-02-11', 13, 59);
@@ -1369,6 +1435,7 @@ harnas(async (h) => {
   zetKlok('2027-02-11', 14, 0);
   h.ok(/donderdag 14:00/.test(tekstVan(await klikIn('rk_keuken_gerucht', vK, String(eigen().length)))) && eigen().length === 4, 'donderdag 14:00 is de keuken dicht');
   h.ok(JSON.stringify(await tik('2027-02-11', 14, 0)) === '["melding"]' && meldingen().at(-1).text.includes(geruchtHl) && !genoemd(meldingen().at(-1).text).length, 'donderdag 14:00: de melding van zijn gerucht, zonder naam');
+  homeGelijk('ronde K, na het gerucht van de handlanger');
 
   // Een zijpad: een evenement dat donderdag 14:30 nog niet gepost is, staat in het venster van de verrader als vervallen.
   const voorOnthullingK = JSON.stringify(rkStaat());
@@ -1447,13 +1514,17 @@ harnas(async (h) => {
   // ── De vergelijkingsproef: dezelfde ronde twee keer, eerst met UA als verrader, daarna met UB ──
   // Een vaste Math.random (bij elke stap opnieuw gezaaid) en dezelfde kring, hints en snippers voor de anderen. UA en UB doen
   // allebei wat een gewoon lid doet (hun venster openen, stemmen, aanschuiven); wie de verrader is, doet daarnaast alles in zijn
-  // keuken: een deal, een vervalste hint, een evenement en een grote sabotage. De deal gaat naar UD, die ja zegt en als
-  // handlanger een gerucht strooit. Alles wat een lid ziet of krijgt, moet in beide versies gelijk zijn: posts, updates,
-  // fluisteringen, elke Home, de vensters van de anderen, pushes, het postvak (iedereen heeft de app), de console, elk
-  // bestand behalve rottekroket.json (dus ook de audit-log, de weekgebeurtenissen en de munt) en het dashboard. Alleen
-  // tijden en ts tellen niet mee. Van UA en UB zelf tellen hun vensters niet: daar hoort de rol in.
+  // keuken: een deal, een vervalste hint, een evenement en een grote sabotage. De deal gaat met UA als verrader naar UD,
+  // met UB naar UE; UD en UE openen allebei hun venster en zeggen ja, en wie de deal kreeg, strooit als handlanger een
+  // gerucht. De eerste post van de deal mislukt, in beide versies. Alles wat een lid ziet of krijgt, moet in beide versies
+  // gelijk zijn: posts, updates, fluisteringen, elke Home, de vensters van de anderen, pushes, het postvak (iedereen heeft
+  // de app), de console, elk veranderd blad van elk bestand behalve rottekroket.json (met zijn pad, dus met het lid; ook
+  // de audit-log, de weekgebeurtenissen en de munt) en het dashboard. Alleen tijden en ts tellen niet mee. Van UA, UB, UD
+  // en UE zelf tellen hun vensters niet: daar horen de rol en de deal in. En na elke stap is de kaart van de Rotte Kroket in
+  // elke Home die de stap publiceerde en in de Home van elk lid byte-gelijk.
   // Het bederf (6) is te weinig voor alles in één ronde: voor de grote sabotage telt het evenement even niet mee (zie hieronder).
   const X = 'UA', Y = 'UB';
+  const kaartFout = []; // stappen waarna de kaart niet voor iedereen gelijk was
   const echtRandom = Math.random;
   const zaai = () => {
     let a = 0x2f6b4d0;
@@ -1475,9 +1546,7 @@ harnas(async (h) => {
   // De ts van elke post in deze versie wordt TS1, TS2, ...; datums en epoch-ms worden een woord.
   const tsVan = new Map();
   const zonderTijd = (x) => JSON.stringify(x, (k, v) => (['ts', 'thread_ts', 'message_ts', 'trigger_id', 'view_id', 'hash', 'id', 'tijd'].includes(k) ? undefined : v));
-  const normaal = (tekst) => String(tekst).replace(/"(\d+(?:\.\d+)?)"/g, (m, ts) => (tsVan.has(ts) ? `"${tsVan.get(ts)}"` : m))
-    .replace(/\d{4}-\d{2}-\d{2}(T[\d:.]+Z?)?/g, 'DATUM').replace(/\b\d{12,}\b/g, 'MS');
-  const regelsVan = (f) => { const t = fs.readFileSync(f, 'utf8'); try { return JSON.stringify(JSON.parse(t), null, 1).split('\n').map((x) => x.replace(/,$/, '')); } catch (_) { return t.split('\n'); } };
+  const normaal = (tekst) => tijdloos(String(tekst).replace(/"(\d+(?:\.\d+)?)"/g, (m, ts) => (tsVan.has(ts) ? `"${tsVan.get(ts)}"` : m)));
   const eigenBestand = (f) => /(^|\/)(rottekroket|appberichten|opdrachten)\.json$/.test(f);
   // De opdrachten van de dag volgen uit de datum (kiesOpdrachten hasht de dag) en zijn voor ieder lid dezelfde; de twee
   // versies spelen in verschillende weken, dus die regels gaan eruit: in de Home, in opdrachten.json en in de log.
@@ -1489,16 +1558,17 @@ harnas(async (h) => {
     zaai();
     const [posts, updates, ephemeral, views, reacties, uploads, log] = gemeten();
     const nPush = pushes.length;
-    const voorBestand = new Map(bestanden().filter((f) => !eigenBestand(f)).map((f) => [f, regelsVan(f)]));
+    const voorBestand = new Map(bestanden().filter((f) => !eigenBestand(f)).map((f) => [f, bladen(f)]));
     const voorPostvak = new Set(Object.values(postvakNu()).flat().map((b) => b.id));
     await doe();
     await rust();
     for (const p of [...h.posts.slice(posts), ...h.uploads.slice(uploads)]) if (!tsVan.has(p.ts)) tsVan.set(p.ts, `TS${tsVan.size + 1}`);
-    const nieuwBestand = bestanden().filter((f) => !eigenBestand(f)).map((f) => {
-      const oud = new Set(voorBestand.get(f) || []);
-      const nieuw = regelsVan(f).filter((x) => !oud.has(x));
-      return nieuw.length ? `bestand ${path.relative(h.state, f)}: ${nieuw.join(' ').replace(/\d+/g, '#')}` : null;
-    }).filter(Boolean);
+    const nieuwBestand = bestanden().filter((f) => !eigenBestand(f))
+      .flatMap((f) => padRegels(voorBestand.get(f), bladen(f)).map((r) => `bestand ${path.relative(h.state, f)}: ${r}`));
+    // De kaart van de Rotte Kroket: in elke Home die deze stap publiceerde dezelfde, en in de Home van elk lid ook.
+    const gepubliceerd = new Set(h.views.slice(views).filter((v) => v.fn === 'publish').map(({ args }) => JSON.stringify(args.view.blocks.filter((b) => /^top_rottekroket_/.test(b.block_id || '')))));
+    const gebouwd = [bouwAppHomeBlocks, bouwAppHome2Blocks].map((bouw) => new Set(LEDEN.map((id) => kaart(id, bouw))));
+    if (gepubliceerd.size > 1 || gebouwd.some((k) => k.size !== 1) || !kaart(X).includes('DE ROTTE KROKET')) kaartFout.push(`${naam} (${gepubliceerd.size} gepubliceerd, ${gebouwd.map((k) => k.size)} gebouwd)`);
     const sporen = [
       ...h.posts.slice(posts).map((x) => `post: ${zonderTijd([x.kanaal, x.thread ? tsVan.get(x.thread) || 'draad' : null, x.text, x.blocks])}`),
       ...h.updates.slice(updates).map((x) => `update: ${zonderTijd(x)}`),
@@ -1556,7 +1626,8 @@ harnas(async (h) => {
     const scoresVoor = h.lees('scores.json');
     tsVan.clear();
     const spoor = [];
-    const uit = [X, Y]; // hun eigen vensters tellen niet mee
+    const hl = T === X ? 'UD' : 'UE'; // wie de deal krijgt
+    const uit = [X, Y, 'UD', 'UE']; // hun eigen vensters tellen niet mee
     const s = (naam, wie, doe) => stap(spoor, naam, wie, uit, doe);
     const keukenStap = (naam, actie, waarden) => s(naam, T, async () => {
       const v = await open(T);
@@ -1579,11 +1650,16 @@ harnas(async (h) => {
     zetKlok(ma, 10, 10);
     for (const id of LEDEN) await s(`maandag 10:10: ${id} opent zijn venster`, id, () => open(id));
     zetKlok(ma, 10, 30);
-    await keukenStap('maandag 10:30: de verrader biedt UD een deal aan', 'handlanger', keuze('rk_keuken_keuze', 'UD'));
-    await s('maandag 11:00: de klok', null, () => tik(ma, 11, 0));
-    zetKlok(ma, 11, 5);
-    await s('maandag 11:05: UD opent zijn venster en zegt ja', 'UD', async () => { await open('UD'); await klikIn('rk_deal_ja', 'UD'); });
-    moet('UD is handlanger', rkStaat().ronde.handlanger === 'UD');
+    await keukenStap('maandag 10:30: de verrader biedt een deal aan', 'handlanger', keuze('rk_keuken_keuze', hl));
+    // De eerste post van de deal mislukt: wat de console daarover zegt, telt mee in het spoor.
+    faalEenKeer(/Onder één snipper ligt een deal/);
+    await s('maandag 11:00: de klok, de post van de deal mislukt', null, () => tik(ma, 11, 0));
+    h.schakel.faalPost = false;
+    await s('maandag 11:05: de klok', null, () => tik(ma, 11, 5));
+    zetKlok(ma, 11, 10);
+    // UD en UE allebei (wie geen deal heeft, krijgt de vaste weigering in zijn eigen venster), en UC, die nooit een deal had.
+    for (const id of ['UD', 'UE', 'UC']) await s(`maandag 11:10: ${id} opent zijn venster en klikt "Ik doe mee"`, id, async () => { await open(id); await klikIn('rk_deal_ja', id); });
+    moet(`${hl} is handlanger`, rkStaat().ronde.handlanger === hl);
     zetKlok(di, 10, 0);
     await keukenStap('dinsdag 10:00: de verrader vervalst de hint van woensdag', 'vervalsing', keuze('rk_keuken_keuze', 'UC'));
     zetKlok(di, 10, 10);
@@ -1612,17 +1688,17 @@ harnas(async (h) => {
     await s('donderdag 09:05: de klok', null, () => tik(don, 9, 5));
     await s('donderdag 12:00: de klok', null, () => tik(don, 12, 0));
     zetKlok(don, 13, 0);
-    await s('donderdag 13:00: de handlanger strooit een gerucht', 'UD', async () => {
-      const v = await open('UD');
-      const form = await klikIn('rk_keuken_gerucht', 'UD', knopWaarde(v, 'rk_keuken_gerucht'));
-      const antwoord = await stuurIn('gerucht', 'UD', { rk_gerucht_tekst: { rk_gerucht_tekst: { value: 'Het vet borrelt verdacht vandaag.' } } }, form);
+    await s('donderdag 13:00: de handlanger strooit een gerucht', hl, async () => {
+      const v = await open(hl);
+      const form = await klikIn('rk_keuken_gerucht', hl, knopWaarde(v, 'rk_keuken_gerucht'));
+      const antwoord = await stuurIn('gerucht', hl, { rk_gerucht_tekst: { rk_gerucht_tekst: { value: 'Het vet borrelt verdacht vandaag.' } } }, form);
       moet('het gerucht van de handlanger', antwoord?.response_action === 'update' && tekstVan(antwoord.view).includes('Uw ene gunst is gebruikt.'));
     });
     await s('donderdag 14:00: de klok', null, () => tik(don, 14, 0));
     zetKlok(don, 14, 30); // ruim voor 15:00: de klok loopt gewoon door, en terug kan hij niet
     for (const id of LEDEN) await s(`donderdag 14:30: ${id} opent zijn venster`, id, () => open(id));
     const rolVenster = {}; // de controle, buiten de vergelijking (na elkaar: open() pakt het eerste venster na de klik)
-    for (const id of [X, Y]) rolVenster[id] = await venster(id);
+    for (const id of [X, Y, 'UD', 'UE']) rolVenster[id] = await venster(id);
     const r = rkStaat().ronde;
     moet('alles uit de keuken staat in de ronde', r.deals.length === 1 && !!r.vervalsing && r.sabotages.map((x) => x.soort).sort().join() === 'evenement,gerucht,groot,handlanger,vervalsing');
     // Buiten de vergelijking (de onthulling noemt de verrader): elke inzet en elke uitbetaling van deze ronde staat in de munt.
@@ -1651,6 +1727,9 @@ harnas(async (h) => {
   // Controle: de rollen zijn echt gewisseld. De vensters van UA en UB zelf telden niet mee, en daar staat de keuken.
   const keukenBij = (v) => [X, Y].filter((id) => v.rolVenster[id].includes('*De keuken*')).join();
   h.ok(keukenBij(metX) === X && keukenBij(metY) === Y, `controle: de keuken staat in het venster van de verrader van die versie (${keukenBij(metX)}, ${keukenBij(metY)})`);
+  const handlangerBij = (v) => ['UD', 'UE'].filter((id) => v.rolVenster[id].includes('*U bent handlanger van de Rotte Kroket.*')).join();
+  h.ok(handlangerBij(metX) === 'UD' && handlangerBij(metY) === 'UE', `controle: de handlanger is wie de deal kreeg, UD met UA als verrader en UE met UB (${handlangerBij(metX)}, ${handlangerBij(metY)})`);
+  h.ok(kaartFout.length === 0, `de vergelijkingsproef: na elke stap is de kaart van de Rotte Kroket in elke gepubliceerde Home en in de Home van elk lid byte-gelijk${kaartFout.map((x) => `\n  ${x}`).join('')}`);
   // Elke soort spoor kwam voor, anders meet de proef niets. De audit-log en de weekgebeurtenissen kijkt hij ook na: daar
   // komt in geen van beide versies een regel bij.
   const spoorSoorten = ['post', 'update', 'fluistering', 'home', 'venster open', 'venster update', 'postvak', 'bestand scores.json', 'bestand munt.json', 'bestand regie.json', 'dashboard'];

@@ -4971,15 +4971,20 @@ async function rotteKroketAfblazen(client) {
 
 // Na de post van de melding van een deal, op verse state: gelukt, dan ziet het gekozen lid de deal; mislukt, dan staat de
 // melding weer als niet gemeld en probeert de volgende tik het opnieuw (na donderdag 12:00 vervalt hij dan).
+// Geeft bij een mislukte post terug of het de eerste was: alleen die komt op de console (zie de melding-stap).
 function rkDealGepost(maandag, ts, gelukt) {
   const s = rkStaat();
-  if (s.ronde?.maandag !== maandag) return;
+  if (s.ronde?.maandag !== maandag) return false;
+  let eerste = false;
   const sabotages = s.ronde.sabotages.map((x) => {
     if (x.soort !== 'handlanger' || x.ts !== ts || x.gepost !== false) return x;
     const { gepost, ...rest } = x;
-    return gelukt ? { ...x, gepost: true } : { ...rest, gemeld: false };
+    if (gelukt) return { ...x, gepost: true };
+    eerste = !x.mislukt;
+    return { ...rest, gemeld: false, mislukt: true };
   });
   rkBewaar({ ...s, ronde: { ...s.ronde, sabotages } });
+  return eerste;
 }
 
 // De klok: elke vijf minuten op werkdagen 09-18 en één keer bij de opstart. Welke stap aan de beurt is,
@@ -5068,10 +5073,11 @@ async function rotteKroketTik(client, { nu = Date.now() } = {}) {
             await postToChannel(client, KANAAL(), tekst, { knoppen });
             if (deal !== null) rkDealGepost(s.ronde.maandag, deal, true);
           } catch (err) {
-            if (deal === null) { console.error('⚠️ Rotte Kroket: melding niet gepost:', err.data?.error || err.message); continue; }
-            rkDealGepost(s.ronde.maandag, deal, false);
-            // Neutraal: dat er een deal klaarligt, staat pas in het kanaal als de post lukt.
-            console.error('⚠️ Rotte Kroket: een melding is niet gepost, de volgende tik probeert het opnieuw:', err.data?.error || err.message);
+            // De console zegt niet of er een deal klaarligt: elke mislukte melding geeft dezelfde regel, één keer. Een deal
+            // probeert de klok opnieuw (tot donderdag 12:00), maar alleen zijn eerste mislukte post komt op de console,
+            // zoals een andere melding, die maar één keer gaat.
+            const eerste = deal === null || rkDealGepost(s.ronde.maandag, deal, false);
+            if (eerste) console.error(`⚠️ Rotte Kroket: een melding is niet gepost: ${rkFoutcode(err)}`);
           }
         }
       } else if (stap === 'evenementStart') {
