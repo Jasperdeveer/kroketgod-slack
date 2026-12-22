@@ -41,6 +41,23 @@ ja/nee-vragen zijn betrouwbaarder en leveren meteen op wát er goed was.
 
 ## Klaar als
 
-- De nieuwe jury alle decemberredenen heeft gewogen, en de uitkomst naast de oude ligt.
+- De nieuwe jury de decemberredenen heeft gewogen, en de uitkomst naast de oude ligt (zie IJking).
 - Unit-tests en rooktests groen zijn.
 - De eigenaar akkoord is met de deploy.
+
+## IJking (22 december)
+
+36 van de 78 redenen gewogen met het echte model, op dezelfde redenen als de oude jury:
+
+| | oud | nieuw |
+|---|---|---|
+| onderaan (`zwak` / `groet`) | 25 | 13 |
+| degelijk | 9 | 11 |
+| sterk | 1 | 12 |
+| legendarisch | 1 | 0 |
+| verwachte punten per eerbewijs | 1,7 | 2,2 |
+
+- Negen van de 36 zijn met de hand gekozen lastige gevallen, dus dit is geen zuivere steekproef.
+- De laatste aanscherping (een compliment telt ook als er "puntje" bij staat) is op zes redenen nagemeten.
+- Gestopt omdat Groq voor gpt-oss-120b 100 aanvragen per dag en 10 per minuut toestaat, en de bot die limiet deelt.
+  Een volgende ijking dus gespreid over dagen, of met een eigen sleutel.

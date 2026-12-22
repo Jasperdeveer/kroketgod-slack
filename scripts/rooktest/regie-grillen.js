@@ -62,7 +62,7 @@ harnas(async (h) => {
   const r0 = await eer('UC', 'UD', 'hielp mij vandaag met het opruimen van de frituurkamer');
   effect('dubbeleEer');
   const r1 = await eer('UE', 'UF', 'hielp mij vandaag met het opruimen van de frituurkeuken');
-  const ladder = ['zwak', 'degelijk', 'sterk', 'legendarisch'];
+  const ladder = ['groet', 'degelijk', 'sterk', 'legendarisch'];
   h.ok(r0.ok && r1.ok && ladder.indexOf(r1.klasse) === Math.min(ladder.indexOf(r0.klasse) + 1, 3), `dubbele eer: klasse ${r0.klasse} -> ${r1.klasse}`);
   schoon();
 
