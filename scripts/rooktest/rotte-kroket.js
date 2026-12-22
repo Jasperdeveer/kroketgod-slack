@@ -13,6 +13,7 @@
 const fs = require('fs');
 const path = require('path');
 const util = require('util');
+process.env.KROKET_ROOKTEST_SNEL = '1'; // snelle Slack-limiter in index.js: vóór het laden van index.js door het harnas
 const harnas = require('./harnas.js');
 const { amsDelen, amsMoment, doelGehaald, RK_UITGESLOTEN } = require('../../lib/rottekroket.js');
 const { getMondayOfWeek } = require('../../lib/tijd.js');
@@ -124,7 +125,8 @@ harnas(async (h) => {
   // Eerst de opstart helemaal uit laten lopen: zijn eigen tik mag niet midden in ronde 1 vallen.
   h.ok(await wachtTot(() => logRegels.some((r) => /Spiegel: de import uit Slack is klaar/.test(r)), 90_000) && !rkStaat().ronde && amsDelen(Date.now()).dag === '2026-12-07',
     'de vaste klok: de opstart is klaar, het is maandag 7 december en er loopt geen ronde');
-  saveInstellingen({ rotteKroket: true, rotteKroketAnker: '2026-12-07', stilModus: false, alleenTestkanaal: false });
+  // emojiRegels uit: de emoji-tip (een losse logregel van een andere functie) mag de geheimhoudingsvergelijking niet verstoren.
+  saveInstellingen({ rotteKroket: true, rotteKroketAnker: '2026-12-07', stilModus: false, alleenTestkanaal: false, emojiRegels: false });
   // De foutcode in een logregel: de code van Slack of van het systeem, of de soort fout. Nooit de melding zelf: die kan een
   // naam of id dragen.
   const { rkFoutcode } = h.index;

@@ -5670,7 +5670,8 @@ const schoonOutput = (tekst) => normaliseerOndertekening(vervangNamen(
 // Slack Tier 3 = ~50 chat.postMessage per minuut per kanaal.
 // Bottleneck beperkt tot max 1 per 1200ms ≈ 50/min, voorkomt 429-queue-buildup.
 // In stand 'app' en in de rooktest zonder pauze (er is geen Slack om te sparen); één tegelijk houdt de volgorde gelijk.
-const slackLimiter = new Bottleneck({ minTime: ZONDER_SLACK || process.env.KROKET_ROOKTEST ? 0 : 1200, maxConcurrent: 1 });
+// KROKET_ROOKTEST_SNEL wordt alleen gezet door rooktests die het nodig hebben, nooit in productie.
+const slackLimiter = new Bottleneck({ minTime: ZONDER_SLACK || process.env.KROKET_ROOKTEST_SNEL ? 0 : 1200, maxConcurrent: 1 });
 // Wat de nep-client van de iPhone-app voor zijn eigen lid opvangt (publish, ephemeral), toont de app
 // meteen. Slack krijgt het ook, zonder dat de app wacht: het privé-antwoord via de rij (slackRij), de
 // Home na afloop via homeNaarSlack. Al het andere, ook via die client, blijft door de limiter gaan.
