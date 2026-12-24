@@ -36,14 +36,15 @@
   }
   const contractUit = (search) => uitZoek(search, 'c', ADRES);
   const codeUit = (search) => uitZoek(search, 'k', CODE);
-  // Een overboeking klaarzetten: naar wie, en vanuit welke (gekoppelde) wallet. Anders null.
+  // Een overboeking klaarzetten: naar wie, vanuit welke (gekoppelde) wallet, en hoeveel er vandaag nog mag (?max=, zonder
+  // geldig getal de daggrens; de server telt zelf en draait terug wat te veel is). Anders null.
   function stuurUit(search) {
     const naar = uitZoek(search, 'naar', ADRES);
     const van = uitZoek(search, 'van', ADRES);
-    return naar && van ? { naar, van } : null;
+    return naar && van ? { naar, van, max: bedragUit(uitZoek(search, 'max', /^\d{1,2}$/) || '') || DAGGRENS } : null;
   }
 
-  const zoekdeel = (contract, code, stuur) => `?c=${contract}${code ? `&k=${code}` : ''}${stuur ? `&naar=${stuur.naar}&van=${stuur.van}` : ''}`;
+  const zoekdeel = (contract, code, stuur) => `?c=${contract}${code ? `&k=${code}` : ''}${stuur ? `&naar=${stuur.naar}&van=${stuur.van}&max=${stuur.max}` : ''}`;
 
   const metamaskLink = (host, contract, code, stuur) => `https://metamask.app.link/dapp/${host}/app/krok.html${zoekdeel(contract, code, stuur)}`;
   const phantomLink = (host, contract, code, stuur) => {
@@ -186,10 +187,10 @@
   const kroketpunten = (n) => `${n} ${n === 1 ? 'kroketpunt' : 'kroketpunten'}`;
   const kort = (a) => `${a.slice(0, 6)}…${a.slice(-4)}`;
 
-  function bedragUit(tekst) {
+  function bedragUit(tekst, max = DAGGRENS) {
     const s = String(tekst).trim();
     const n = /^\d{1,2}$/.test(s) ? Number(s) : 0;
-    return n >= 1 && n <= DAGGRENS ? n : null;
+    return n >= 1 && n <= max ? n : null;
   }
 
   // transfer(address,uint256): KROK heeft 0 decimalen, dus het aantal is het bedrag.
@@ -303,12 +304,14 @@
     const knop = $('krok-knop');
     doc.title = 'KROK overboeken';
     $('krok-titel').textContent = '🪙 KROK overboeken';
-    $('krok-uitleg').textContent = `Naar ${kort(stuur.naar)}. Kies hoeveel; daarna bevestigt u het in ${app}.`;
+    const mag = `U kunt vandaag nog ${kroketpunten(stuur.max)} overboeken.`;
+    $('krok-uitleg').textContent = `Naar ${kort(stuur.naar)}. ${mag} Kies hoeveel; daarna bevestigt u het in ${app}.`;
+    $('krok-bedrag').max = String(stuur.max);
     $('krok-stuur').hidden = false;
     knop.textContent = 'Stuur KROK';
     knop.addEventListener('click', async () => {
-      const bedrag = bedragUit($('krok-bedrag').value);
-      if (!bedrag) { toon(`Vul een heel getal in van 1 tot en met ${DAGGRENS}.`); return; }
+      const bedrag = bedragUit($('krok-bedrag').value, stuur.max);
+      if (!bedrag) { toon(`${mag} ${stuur.max === 1 ? 'Vul 1 in.' : `Vul een heel getal in van 1 tot en met ${stuur.max}.`}`); return; }
       knop.disabled = true;
       toon('');
       const u = await stuurKrok(eth, { contract, ...stuur, bedrag }, app);

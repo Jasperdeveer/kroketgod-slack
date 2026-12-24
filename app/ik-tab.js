@@ -146,9 +146,11 @@
 
   // De knop Stuur: opent app/krok.html in MetaMask met het adres al ingevuld (app/krok.js stuurKrok). Alleen adressen in de
   // link, geen naam: hij loopt langs de linkserver van MetaMask. Niet voor Phantom: overboeken lukt daar niet (24 dec 2026).
-  function stuurKnop(m, naam, naar) {
+  // `nog` is wat het lid vandaag nog mag overboeken; is dat op, dan is er geen knop.
+  function stuurKnop(m, naam, naar, nog) {
+    if (!nog) return '';
     if (![m.contract, m.adres, naar].every((a) => typeof a === 'string' && CONTRACT.test(a))) return '';
-    const link = `https://metamask.app.link/dapp/${appHost()}/app/krok.html?c=${m.contract}&naar=${naar}&van=${m.adres}`;
+    const link = `https://metamask.app.link/dapp/${appHost()}/app/krok.html?c=${m.contract}&naar=${naar}&van=${m.adres}&max=${nog}`;
     return `<a class="knop knop--klein munt-link munt-kopieer" href="${esc(link)}" target="_blank" rel="noopener noreferrer" aria-label="${esc(`Stuur KROK naar ${naam} in MetaMask`)}">Stuur</a>`;
   }
 
@@ -158,23 +160,24 @@
     const m = stand && stand.munt;
     const o = m && typeof m === 'object' ? m.overboeken : null;
     if (!o || typeof o !== 'object') return '';
+    const nog = Math.max(0, Math.min(DAGGRENS, getal(o.vandaagNog)));
     let binnen = '';
     if (o.nieuweKrok && tekstVan(o.nieuweKrokTekst)) {
       binnen += `<p class="munt-melding">${esc(o.nieuweKrokTekst)}</p>`;
       if (tekstVan(o.contract)) binnen += `<div class="munt-adres"><small>Het contract van KROK</small><code>${esc(o.contract)}</code>${kopieer(o.contract, 'het contractadres van KROK')}</div>`;
     }
-    if (o.kan) binnen += '<p class="munt-regel">Tik op Stuur: MetaMask opent en zet de overboeking klaar. In Phantom lukt overboeken niet.</p>';
+    if (o.kan && !nog) binnen += `<p class="munt-melding">U hebt vandaag al ${kroketpunten(DAGGRENS)} overgeboekt. Morgen kunt u weer overboeken.</p>`;
+    else if (o.kan) binnen += '<p class="munt-regel">Tik op Stuur: MetaMask opent en zet de overboeking klaar. In Phantom lukt overboeken niet.</p>';
     else if (tekstVan(o.melding)) binnen += `<p class="munt-melding">${esc(o.melding)}</p>`;
     const rijen = lijst(o.adressen).filter((a) => a && typeof a.naam === 'string' && tekstVan(a.adres)).map((a) => [a.naam, a.adres, `het adres van ${a.naam}`]);
     if (tekstVan(o.kasAdres)) rijen.push(['Verbondskas', o.kasAdres, 'het adres van uw verbondskas']);
     if (rijen.length) {
       binnen += `<ul class="munt-adressen" aria-label="Adressen om naar over te boeken">${rijen.map(([naam, adres, wat]) => `<li><span class="munt-adressen-naam">${esc(naam)}</span>`
-        + `<code>${esc(kortAdres(adres))}</code><span class="munt-adressen-knoppen">${kopieer(adres, wat)}${o.kan && m.eigen ? stuurKnop(m, naam, adres) : ''}</span></li>`).join('')}</ul>`;
+        + `<code>${esc(kortAdres(adres))}</code><span class="munt-adressen-knoppen">${kopieer(adres, wat)}${o.kan && m.eigen ? stuurKnop(m, naam, adres, nog) : ''}</span></li>`).join('')}</ul>`;
     }
     binnen += `<p class="munt-tip">Alleen naar uw bondgenoten en uw kas, hoogstens ${DAGGRENS} per dag.</p>`;
     if (tekstVan(o.contractTekst)) binnen += `<p class="munt-tip">${esc(o.contractTekst)}</p>`;
     if (!m.eigen) binnen += KOPPELKNOP;
-    const nog = Math.max(0, Math.min(DAGGRENS, getal(o.vandaagNog)));
     return '<section class="ik-sectie overboeken" aria-label="Overboeken">'
       + `<h2 class="tl-kop"><span aria-hidden="true">📤</span> Overboeken <span class="ik-aantal">vandaag nog ${nog} van ${DAGGRENS}</span></h2>`
       + `<div class="kaart munt-kaart">${binnen}</div></section>`;
