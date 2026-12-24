@@ -1928,6 +1928,16 @@ button.vd-open:disabled { opacity: .55; }
 .munt-adressen li, .kas-beloningen li { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; align-items: center; gap: 10px; min-height: 44px; }
 .munt-adressen-naam { overflow: hidden; font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
 .munt-adressen code { color: var(--goud-licht); font-size: 13px; }
+/* Het adres onder de naam, zodat Kopieer en Stuur op 375 px naast elkaar passen. */
+.munt-adressen li { grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "naam knoppen" "adres knoppen"; gap: 0 10px; }
+.munt-adressen-naam { grid-area: naam; }
+.munt-adressen code { grid-area: adres; }
+.munt-adressen-knoppen { grid-area: knoppen; display: flex; gap: 6px; }
+.munt-adressen-knoppen .munt-link { display: inline-flex; align-items: center; }
+/* app/krok.html: het aantal bij overboeken */
+.munt-bedrag { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.munt-bedrag[hidden] { display: none; }
+.munt-bedrag input { width: 5em; min-height: 44px; border: 1px solid var(--dim); border-radius: 12px; background: transparent; font-size: 16px; text-align: center; }
 .kas-kaart .tl-voortgang { margin-top: 0; }
 /* Een beloning: de naam met de prijs eronder, rechts de knop (of "Uw doel"), zodat de hele naam op 375 px past. */
 .kas-beloningen li { grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "naam knop" "prijs knop"; gap: 0 10px; }

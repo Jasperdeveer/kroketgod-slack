@@ -12315,7 +12315,7 @@ registreerFeature({
   state: [MUNT_BESTAND, KAS_BESTAND, MUNTHISTORIE_BESTAND],
   help: [
     { gebruik: '/kroketgod wallet', verwacht: 'uw kroketpunten als Kroketpunt (KROK) op de blockchain: saldo, adres en link (alleen voor u)' },
-    { gebruik: '/kroketgod wallet koppel [adres]', verwacht: 'koppel uw eigen wallet (bijvoorbeeld Phantom); binnen een minuut staan uw kroketpunten daar' },
+    { gebruik: '/kroketgod wallet koppel [adres]', verwacht: 'koppel uw eigen wallet (bijvoorbeeld MetaMask); binnen een minuut staan uw kroketpunten daar' },
     { gebruik: '/kroketgod wallet ontkoppel', verwacht: 'terug naar de botwallet die de Kroket God voor u bewaart' },
     { gebruik: '/kroketgod kas', verwacht: 'de verbondskas van uw verbond: saldo, doel, inleg en het adres om te storten (alleen voor u)' },
     // De naam van een beloning als keuze, niet [naam]: in de sjabloontaal is [naam] een medelid (lib/commandoregister.js),

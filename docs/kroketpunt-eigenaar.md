@@ -177,7 +177,17 @@ Wat je kunt doen, in deze volgorde:
    Een herstart haalt een hangende transactie niet weg, want die staat bij het netwerk en niet bij de bot. Hij helpt
    wel als de bot zelf vastzit. Zodra hij weer draait, volgt binnen een halve minuut de volgende ronde.
 
-## Voor leden: KROK in Phantom op de iPhone (aanbevolen)
+## Voor leden: overboeken met MetaMask (aanbevolen)
+
+1. In De Tempel: tab Ik, kaart Kroketpunt (KROK), "Zet KROK in MetaMask". Tik in MetaMask op de knop en bevestig de
+   vragen. Dat koppelt de wallet en zet Base Sepolia en KROK erin.
+2. Wacht tot de kaart Overboeken knoppen "Stuur" toont (de Kroket God zet eerst test-ETH in de wallet).
+3. Tik op "Stuur" naast een bondgenoot of de Verbondskas, kies een aantal en bevestig in MetaMask.
+
+De knop Stuur opent app/krok.html met ?naar= en ?van= (alleen adressen, geen namen). De pagina stuurt alleen als de wallet
+op Base Sepolia staat en de gekoppelde wallet verbonden is. In Phantom lukt overboeken niet (getest op 24 december 2026).
+
+## Voor leden: KROK alleen bekijken in Phantom op de iPhone
 
 1. Installeer Phantom uit de App Store en maak een nieuwe wallet aan. Gebruik liever een aparte wallet en niet een die u
    al voor andere crypto gebruikt. Schrijf de herstelzin op papier en deel hem met niemand, ook niet met de Kroket God.

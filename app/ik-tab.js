@@ -144,6 +144,14 @@
   // In beeld kort (0x1a2b…9f3c, zoals MetaMask het toont); de kopieerknop geeft het hele adres.
   const kortAdres = (a) => (a.length > 12 ? `${a.slice(0, 6)}…${a.slice(-4)}` : a);
 
+  // De knop Stuur: opent app/krok.html in MetaMask met het adres al ingevuld (app/krok.js stuurKrok). Alleen adressen in de
+  // link, geen naam: hij loopt langs de linkserver van MetaMask. Niet voor Phantom: overboeken lukt daar niet (24 dec 2026).
+  function stuurKnop(m, naam, naar) {
+    if (![m.contract, m.adres, naar].every((a) => typeof a === 'string' && CONTRACT.test(a))) return '';
+    const link = `https://metamask.app.link/dapp/${appHost()}/app/krok.html?c=${m.contract}&naar=${naar}&van=${m.adres}`;
+    return `<a class="knop knop--klein munt-link munt-kopieer" href="${esc(link)}" target="_blank" rel="noopener noreferrer" aria-label="${esc(`Stuur KROK naar ${naam} in MetaMask`)}">Stuur</a>`;
+  }
+
   // Overboeken: de adressen van de bondgenoten en de kas met kopieerknop en "vandaag nog x van 10". Kan het (nog) niet,
   // dan de reden van de server (melding) in plaats van de uitleg voor MetaMask; met een botwallet ook de koppelknop.
   function overboekenHtml(stand) {
@@ -155,13 +163,13 @@
       binnen += `<p class="munt-melding">${esc(o.nieuweKrokTekst)}</p>`;
       if (tekstVan(o.contract)) binnen += `<div class="munt-adres"><small>Het contract van KROK</small><code>${esc(o.contract)}</code>${kopieer(o.contract, 'het contractadres van KROK')}</div>`;
     }
-    if (o.kan) binnen += '<p class="munt-regel">Stuur KROK in uw wallet-app: Verzenden → KROK → plak een adres.</p>';
+    if (o.kan) binnen += '<p class="munt-regel">Tik op Stuur: MetaMask opent en zet de overboeking klaar. In Phantom lukt overboeken niet.</p>';
     else if (tekstVan(o.melding)) binnen += `<p class="munt-melding">${esc(o.melding)}</p>`;
     const rijen = lijst(o.adressen).filter((a) => a && typeof a.naam === 'string' && tekstVan(a.adres)).map((a) => [a.naam, a.adres, `het adres van ${a.naam}`]);
     if (tekstVan(o.kasAdres)) rijen.push(['Verbondskas', o.kasAdres, 'het adres van uw verbondskas']);
     if (rijen.length) {
       binnen += `<ul class="munt-adressen" aria-label="Adressen om naar over te boeken">${rijen.map(([naam, adres, wat]) => `<li><span class="munt-adressen-naam">${esc(naam)}</span>`
-        + `<code>${esc(kortAdres(adres))}</code>${kopieer(adres, wat)}</li>`).join('')}</ul>`;
+        + `<code>${esc(kortAdres(adres))}</code><span class="munt-adressen-knoppen">${kopieer(adres, wat)}${o.kan && m.eigen ? stuurKnop(m, naam, adres) : ''}</span></li>`).join('')}</ul>`;
     }
     binnen += `<p class="munt-tip">Alleen naar uw bondgenoten en uw kas, hoogstens ${DAGGRENS} per dag.</p>`;
     if (tekstVan(o.contractTekst)) binnen += `<p class="munt-tip">${esc(o.contractTekst)}</p>`;

@@ -9,6 +9,9 @@
 // elke handtekening op een netwerk dat de pagina eerder zelf toevoegde (#40127): dan verbindt de pagina opnieuw. Een tweede tik
 // doet alleen wat nog niet lukte. Bij een fout staat erbij wat MetaMask zei. Koppelt het niet, dan staat het adres er met
 // een kopieerknop (die werkt niet in elke versie van MetaMask).
+// Overboeken: met ?naar= en ?van= (de knop Stuur op de kaart Overboeken) kiest het lid een aantal en zet de pagina de
+// overboeking klaar (stuurKrok); het lid bevestigt in de wallet-app. Er gaat alleen iets uit als de wallet echt op Base
+// Sepolia staat en de gekoppelde wallet verbonden is.
 // Geen inline script (CSP), tekst alleen via textContent. Het pure deel draait ook in Node (lib/appkrok.test.js);
 // NETWERK en MUNT moeten gelijk blijven aan lib/munt.js, CODE en koppelBericht aan lib/muntkoppelcode.js.
 (function (root, fabriek) {
@@ -33,10 +36,18 @@
   }
   const contractUit = (search) => uitZoek(search, 'c', ADRES);
   const codeUit = (search) => uitZoek(search, 'k', CODE);
+  // Een overboeking klaarzetten: naar wie, en vanuit welke (gekoppelde) wallet. Anders null.
+  function stuurUit(search) {
+    const naar = uitZoek(search, 'naar', ADRES);
+    const van = uitZoek(search, 'van', ADRES);
+    return naar && van ? { naar, van } : null;
+  }
 
-  const metamaskLink = (host, contract, code) => `https://metamask.app.link/dapp/${host}/app/krok.html?c=${contract}${code ? `&k=${code}` : ''}`;
-  const phantomLink = (host, contract, code) => {
-    const pagina = `https://${host}/app/krok.html?c=${contract}${code ? `&k=${code}` : ''}`;
+  const zoekdeel = (contract, code, stuur) => `?c=${contract}${code ? `&k=${code}` : ''}${stuur ? `&naar=${stuur.naar}&van=${stuur.van}` : ''}`;
+
+  const metamaskLink = (host, contract, code, stuur) => `https://metamask.app.link/dapp/${host}/app/krok.html${zoekdeel(contract, code, stuur)}`;
+  const phantomLink = (host, contract, code, stuur) => {
+    const pagina = `https://${host}/app/krok.html${zoekdeel(contract, code, stuur)}`;
     return `https://phantom.com/ul/browse/${encodeURIComponent(pagina)}?ref=${encodeURIComponent(`https://${host}`)}`;
   };
 
@@ -65,8 +76,11 @@
   // MetaMask kent voor dit netwerk geen toegestaan account ("must provide an Ethereum address"), ook al is er verbonden.
   const geenToestemming = (e) => !!e && e.code === -32602 && /Ethereum address/i.test(e.message || '');
 
-  async function verbindOpnieuw(eth) {
+  async function trekIn(eth) {
     try { await eth.request({ method: 'wallet_revokePermissions', params: [{ eth_accounts: {} }] }); } catch { /* dan blijft de oude verbinding */ }
+  }
+  async function verbindOpnieuw(eth) {
+    await trekIn(eth);
     return verbind(eth);
   }
 
@@ -118,6 +132,7 @@
     koppelen: ['Ondertekenen', 'om uw wallet te koppelen'],
     netwerk: ['Het netwerk Base Sepolia kiezen', 'om het netwerk te kiezen'],
     munt: ['KROK toevoegen', 'om KROK toe te voegen'],
+    versturen: ['Versturen', 'om over te boeken'],
   };
 
   // Een fout { stap, e } in gewone taal, met wat de wallet-app zelf zei erachter (hoogstens 160 tekens).
@@ -166,6 +181,55 @@
     return s;
   }
 
+  // ── Overboeken ──
+  const DAGGRENS = 10; // lib/muntoverboeking.js DAGGRENS (een test kijkt)
+  const kroketpunten = (n) => `${n} ${n === 1 ? 'kroketpunt' : 'kroketpunten'}`;
+  const kort = (a) => `${a.slice(0, 6)}…${a.slice(-4)}`;
+
+  function bedragUit(tekst) {
+    const s = String(tekst).trim();
+    const n = /^\d{1,2}$/.test(s) ? Number(s) : 0;
+    return n >= 1 && n <= DAGGRENS ? n : null;
+  }
+
+  // transfer(address,uint256): KROK heeft 0 decimalen, dus het aantal is het bedrag.
+  const stuurData = (naar, bedrag) => '0xa9059cbb' + naar.slice(2).toLowerCase().padStart(64, '0') + bedrag.toString(16).padStart(64, '0');
+
+  // Eén overboeking. Geeft { ok, tekst }. Alleen als de wallet-app zegt dat zij voor dit netwerk geen toestemming heeft
+  // (er is dan niets verstuurd), verbindt de pagina opnieuw en vraagt zij het nog één keer; na elke andere fout nooit.
+  async function stuurKrok(eth, { contract, naar, van, bedrag }, app = 'MetaMask') {
+    let stap = 'verbinden';
+    const zelfde = (a) => typeof a === 'string' && a.toLowerCase() === van.toLowerCase();
+    const poging = async (accounts) => {
+      const from = accounts.find(zelfde);
+      if (!from) {
+        return { ok: false, tekst: `Dit is niet de wallet die aan uw kroketpunten is gekoppeld (${kort(van)}). Kies die wallet in ${app}, of tik in De Tempel op de KROK-kaart op "Zet KROK in ${app}" om deze te koppelen.` };
+      }
+      stap = 'netwerk';
+      await kiesNetwerk(eth);
+      if (String(await eth.request({ method: 'eth_chainId' })).toLowerCase() !== KETEN_HEX) {
+        return { ok: false, tekst: `Er is niets verstuurd: ${app} staat nog op een ander netwerk. Kies in ${app} het netwerk Base Sepolia en tik nog eens op de knop.` };
+      }
+      stap = 'versturen';
+      await eth.request({ method: 'eth_sendTransaction', params: [{ from, to: contract, value: '0x0', data: stuurData(naar, bedrag), chainId: KETEN_HEX }] });
+      return { ok: true, tekst: `${kroketpunten(bedrag)} onderweg naar ${kort(naar)}. Binnen een paar minuten staat het in De Tempel. U kunt terug.` };
+    };
+    const rekeningen = async () => {
+      const a = await eth.request({ method: 'eth_requestAccounts' });
+      return Array.isArray(a) ? a : [];
+    };
+    try {
+      try { return await poging(await rekeningen()); } catch (e) {
+        if (stap !== 'versturen' || !geenToestemming(e)) throw e;
+        await trekIn(eth);
+        stap = 'verbinden';
+        return await poging(await rekeningen());
+      }
+    } catch (e) {
+      return { ok: false, tekst: foutTekst({ stap, e }, app) };
+    }
+  }
+
   const UITLEG = {
     Phantom: 'Eén tik koppelt deze wallet aan uw kroketpunten. Phantom vraagt u om te verbinden en om één bericht te ondertekenen. Het kost niets.',
     MetaMask: 'Eén tik koppelt deze wallet aan uw kroketpunten en zet het netwerk Base Sepolia en de munt Kroketpunt (KROK) in MetaMask. MetaMask vraagt u een paar keer om te bevestigen. Het kost niets.',
@@ -181,6 +245,7 @@
 
     const contract = contractUit(win.location.search);
     const code = codeUit(win.location.search);
+    const stuur = stuurUit(win.location.search);
     if (!contract) {
       knop.hidden = true;
       toon('Open deze pagina met de knop op de KROK-kaart in De Tempel.');
@@ -189,14 +254,21 @@
     const wallet = walletUit(win);
     if (!wallet) {
       knop.hidden = true;
-      $('krok-open-phantom').href = phantomLink(win.location.host, contract, code);
-      $('krok-open').href = metamaskLink(win.location.host, contract, code);
-      $('krok-open-phantom').hidden = false;
+      $('krok-open-phantom').href = phantomLink(win.location.host, contract, code, stuur);
+      $('krok-open').href = metamaskLink(win.location.host, contract, code, stuur);
       $('krok-open').hidden = false;
+      if (stuur) {
+        $('krok-titel').textContent = '🪙 KROK overboeken';
+        $('krok-uitleg').textContent = `Deze pagina zet een overboeking klaar naar ${kort(stuur.naar)}.`;
+        toon('Overboeken gaat in MetaMask. Tik op de knop om de pagina daar te openen.');
+        return;
+      }
+      $('krok-open-phantom').hidden = false;
       toon('Deze pagina werkt in uw wallet-app. Open hem daar met een van de knoppen.');
       return;
     }
     const { eth, app } = wallet;
+    if (stuur) { startStuur({ $, doc, eth, app, contract, stuur, toon }); return; }
     const inPhantom = app === 'Phantom';
     doc.title = `KROK in ${app}`;
     $('krok-titel').textContent = `🪙 KROK in ${app}`;
@@ -227,10 +299,30 @@
     });
   }
 
+  function startStuur({ $, doc, eth, app, contract, stuur, toon }) {
+    const knop = $('krok-knop');
+    doc.title = 'KROK overboeken';
+    $('krok-titel').textContent = '🪙 KROK overboeken';
+    $('krok-uitleg').textContent = `Naar ${kort(stuur.naar)}. Kies hoeveel; daarna bevestigt u het in ${app}.`;
+    $('krok-stuur').hidden = false;
+    knop.textContent = 'Stuur KROK';
+    knop.addEventListener('click', async () => {
+      const bedrag = bedragUit($('krok-bedrag').value);
+      if (!bedrag) { toon(`Vul een heel getal in van 1 tot en met ${DAGGRENS}.`); return; }
+      knop.disabled = true;
+      toon('');
+      const u = await stuurKrok(eth, { contract, ...stuur, bedrag }, app);
+      knop.disabled = false;
+      knop.hidden = u.ok;
+      $('krok-stuur').hidden = u.ok;
+      toon(u.tekst);
+    });
+  }
+
   if (typeof document !== 'undefined' && typeof window !== 'undefined') {
     if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', () => start(document, window));
     else start(document, window);
   }
 
-  return { NETWERK, MUNT, KETEN_HEX, CODE, contractUit, codeUit, metamaskLink, phantomLink, walletUit, koppelBericht, koppelVanuitMetaMask, doorloop, foutTekst, start };
+  return { NETWERK, MUNT, KETEN_HEX, CODE, contractUit, codeUit, metamaskLink, phantomLink, walletUit, koppelBericht, koppelVanuitMetaMask, doorloop, foutTekst, stuurUit, stuurData, bedragUit, stuurKrok, DAGGRENS, start };
 }));
