@@ -343,7 +343,7 @@ function esc(s){return String(s==null?'':s).replace(/[&<>"']/g,c=>({'&':'&amp;',
 const fmtN=v=>v==null||!isFinite(v)?'–':(v<0?'−':'')+Math.abs(Math.round(v)).toLocaleString('nl-NL');
 const fmtS=v=>(v>0?'+':'')+fmtN(v);
 const fmt1=v=>v==null?'–':(Math.round(v*10)/10).toLocaleString('nl-NL');
-// test-ETH: kleine bedragen, op drie significante cijfers (0,00022), zoals in een wallet-app, nooit als 2e-7
+// test-ETH: kleine bedragen, op drie significante cijfers (0,00022), zoals in MetaMask, nooit als 2e-7
 const fmtEth=(v,c=3)=>v==null||!isFinite(v)?'–':+v===0?'0':(+v).toLocaleString('nl-NL',{maximumSignificantDigits:c});
 const sum=a=>a.reduce((x,y)=>x+(+y||0),0);
 const dagD=k=>new Date(k+'T12:00:00Z');
@@ -627,7 +627,7 @@ munt:`<div class="kpis" id="kp-munt"></div>
   ${card('muntLeden','Per lid: spel en blockchain','spelstand nu naast het saldo op de keten bij de laatste synchronisatie',0,'<div id="r-munt-bij"></div>')}
   ${card('muntEth','Test-ETH van de bot','saldo van de botwallet per dag en aanvragen bij de kraan, laatste 30 dagen')}
   ${card('muntRondes','Rondes en verbruik','rondes van de munt-motor en het test-ETH dat de bot verbruikte, per dag')}
-  <section class="card span2"><header class="ch"><div><h3>Laatste overboekingen</h3><p>van leden, de nieuwste 20: geteld, of teruggedraaid met de reden</p></div></header><div id="r-munt-over"></div></section>
+  <section class="card span2"><header class="ch"><div><h3>Laatste overboekingen</h3><p>uit MetaMask, de nieuwste 20: geteld, of teruggedraaid met de reden</p></div></header><div id="r-munt-over"></div></section>
 </div>
 ${panel('Kroketpunt (KROK)','aan/uit, synchroniseren, overboeken en test-ETH','<div id="f-munt"></div><div id="r-munt"></div>','h-munt')}`,
 
@@ -1003,7 +1003,7 @@ function lijsten(d){
       const tx=n=>+n===1?'1 transactie':fmtN(+n)+' transacties';const ST={klaar:'✅ klaar',overgeslagen:'⏭️ overgeslagen',fout:'❌ fout'};
       const rij=(kop,waarde)=>`<div class="li"><b class="grow">${kop}</b><small>${waarde}</small></div>`;
       const r=m.laatsteRun;const ls=m.laatsteSync;
-      const ritme=m.versie===2?'De Kroket God houdt de blockchain bij: binnen een halve minuut na elke wijziging in het spel, elke 20 seconden leest hij de overboekingen van leden, en om 05:10 volgt nog een nachtronde.'
+      const ritme=m.versie===2?'De Kroket God houdt de blockchain bij: binnen een halve minuut na elke wijziging in het spel, elke 20 seconden leest hij de overboekingen uit MetaMask, en om 05:10 volgt nog een nachtronde.'
         :'Elke nacht om 05:10 zet de Kroket God de kroketpunten van elk lid op de blockchain.';
       return`<p class="hint">${m.aan?'Staat aan':'Staat uit'}${m.bezig?' · er loopt nu een ronde':''}. ${ritme} Base Sepolia is een testnetwerk: de munt heeft geen waarde en is niet te kopen of te verkopen.</p>`
         +(!m.zaadzin?'<p class="hint"><b class="bad">Er staat nog geen MUNT_ZAADZIN in de .env van de server. Zie docs/kroketpunt-eigenaar.md.</b></p>':'')
@@ -1020,9 +1020,9 @@ function lijsten(d){
         +rij('Eigen wallet gekoppeld',+m.gekoppeld===1?'1 lid':fmtN(+m.gekoppeld||0)+' leden')
         +`</div><div class="row" style="margin-top:12px"><button class="btn gold" data-actie="muntSync">🪙 Nu synchroniseren</button></div>`})(),
     'h-munt':(()=>{const m=d.munt||{},r=m.laatsteRun||{};return m.bezig?'bezig':!m.aan?'uit':!m.contract?'niet geslagen':r.vast?'vastgelopen':r.status==='fout'?'fout':'aan'})(),
-    // De laatste 20 overboekingen van leden, met een link naar de transactie op Basescan (alleen die host).
+    // De laatste 20 overboekingen uit MetaMask, met een link naar de transactie op Basescan (alleen die host).
     'r-munt-over':(()=>{const ob=(d.munt||{}).overboekingen||[];
-      if(!ob.length)return'<div class="leeg kort">nog geen overboekingen van leden</div>';
+      if(!ob.length)return'<div class="leeg kort">nog geen overboekingen uit MetaMask</div>';
       const tx=o=>typeof o.txUrl==='string'&&o.txUrl.startsWith('https://sepolia.basescan.org/tx/')?`<a href="${esc(o.txUrl)}" target="_blank" rel="noopener noreferrer">${esc(String(o.txHash).slice(0,10))}…</a>`:'–';
       return`<div class="dtw"><table class="dt"><thead><tr><th>tijd</th><th class="l">van</th><th class="l">naar</th><th>bedrag</th><th class="l">uitkomst</th><th class="l">transactie</th></tr></thead><tbody>`
         +ob.map(o=>`<tr><td>${o.tijd?esc(datum(o.tijd)):'–'}</td><td class="l">${esc(o.van)}</td><td class="l">${esc(o.naar)}</td><td>${fmtN(o.bedrag)}</td>`
@@ -1105,7 +1105,7 @@ function formulieren(d){
     'f-rotte':`<div class="fgrid"><div>${chk('i_rotteKroket',(d.rotteKroket||{}).aan,'De Rotte Kroket aan','Om de week sluipt er een verrader tussen de leden. Elk vinkje hier slaat zichzelf meteen op.')}
       <label class="field"><span>Eerste ronde: een maandag${tip('De rondes lopen om de week vanaf deze maandag. Leeg = de klok trekt nooit; dan kan het alleen met de knop Nu trekken.')}</span><input type="date" id="i_rotteKroketAnker" value="${esc((d.rotteKroket||{}).anker||'')}"></label></div></div>`,
     'f-munt':`<div class="fgrid"><div>${chk('i_muntAan',!!(d.munt||{}).aan,'Kroketpunt (KROK) aan','Aan: de Kroket God zet de kroketpunten van elk lid als KROK op de blockchain (met contract versie 2 binnen een halve minuut na elke wijziging, anders elke nacht om 05:10), en leden zien hun wallet met /kroketgod wallet en in De Tempel. Uit: geen synchronisatie en geen koppelen; de ranglijst blijft gewoon werken. Slaat zichzelf meteen op.')}`
-      +`${chk('i_muntOverboeken',!!(d.munt||{}).overboekenAan,'Overboeken','Aan: een overboeking vanuit een wallet-app naar een bondgenoot of naar de kas van het eigen verbond telt in het spel: hoogstens 10 kroketpunten per lid per dag, naar een bondgenoot pas na 24 uur verbond. Uit: elke overboeking wordt teruggedraaid en het lid hoort waarom. Slaat zichzelf meteen op.')}`
+      +`${chk('i_muntOverboeken',!!(d.munt||{}).overboekenAan,'Overboeken','Aan: een overboeking in MetaMask naar een bondgenoot of naar de kas van het eigen verbond telt in het spel: hoogstens 10 kroketpunten per lid per dag, naar een bondgenoot pas na 24 uur verbond. Uit: elke overboeking wordt teruggedraaid en het lid hoort waarom. Slaat zichzelf meteen op.')}`
       +`${chk('i_muntFaucet',!!(d.munt||{}).faucetAan,'Test-ETH automatisch bijvullen','Aan: de Kroket God vraagt test-ETH aan bij de kraan van Coinbase, voor zichzelf (onder 0,0002) en voor de eigen wallets van leden, zodat niemand zelf test-ETH hoeft te halen. Werkt alleen met een faucet-sleutel in de .env. Uit: er wordt niets aangevraagd. Slaat zichzelf meteen op.')}</div></div>`,
     'f-meme':`<div class="fgrid"><div>${chk('i_memeVanDeDag',(d.meme||{}).aan!==false,'Meme van de Dag aan','Elke werkdag om 15:30 kiest de Kroket God een moment uit het gesprek van vandaag en plaatst er een geanimeerde meme van, met de emoji-versie in de draad. Niet in het weekend, op feestdagen of op een stille dag. Elk vinkje hier slaat zichzelf meteen op.')}</div>
   <label class="field"><span>Drempel${tip('De keurmeester geeft elke meme een cijfer van 1 tot 10 (een gewone dag is 4 tot 6). Alleen met minstens dit cijfer komt hij in het kanaal; anders slaat de Kroket God de dag over. De knop Meme nu maken en de proef negeren de drempel.')}</span><select id="i_memeDrempel">${[['soepel','soepel (6+)'],['normaal','normaal (7+)'],['streng','streng (8+)']].map(([v,t])=>`<option value="${v}"${(s.memeDrempel||'normaal')===v?' selected':''}>${t}</option>`).join('')}</select></label>

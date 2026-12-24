@@ -1913,16 +1913,17 @@ button.vd-open:disabled { opacity: .55; }
 .munt-kaart { display: flex; flex-direction: column; gap: 10px; padding: 14px; }
 .munt-kaart .munt-kaart { padding: 0; }
 .munt-regel { margin: 0; line-height: 1.4; overflow-wrap: anywhere; } /* een wallet-adres breekt af i.p.v. buiten de kaart te lopen */
-.munt-adres { display: grid; grid-template-columns: 1fr auto; align-items: center; gap: 2px 10px; }
-.munt-adres small { grid-column: 1 / -1; color: var(--dim); font-size: 12px; }
-.munt-adres code { overflow-wrap: anywhere; word-break: break-all; color: var(--goud-licht); }
+.munt-adres, .munt-gegevens li { display: grid; grid-template-columns: 1fr auto; align-items: center; gap: 2px 10px; }
+.munt-adres small, .munt-gegevens small { grid-column: 1 / -1; color: var(--dim); font-size: 12px; }
+.munt-adres code, .munt-gegevens code { overflow-wrap: anywhere; word-break: break-all; color: var(--goud-licht); }
 .munt-kopieer { min-height: 44px; }
 .munt-kop { margin: 6px 0 0; font-size: 15px; }
+.munt-gegevens { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 10px; }
 .munt-tip { margin: 0; color: var(--dim); font-size: 13px; line-height: 1.4; }
 .munt-link, .munt-koppel { text-align: center; text-decoration: none; }
 /* Kroketpunt 2 op Ik (ik-tab.js): de kaart Overboeken (adressen kort in beeld, kopieerknop geeft het hele adres) en de
    kaart Verbondskas (doel met de gewone kg-balk, de vier beloningen met Kies als doel). Een rij: naam, waarde, knop. */
-.munt-melding { margin: 0; padding: 10px 12px; border-radius: 12px; background: var(--goud-zacht); line-height: 1.4; overflow-wrap: anywhere; }
+.munt-melding { margin: 0; padding: 10px 12px; border-radius: 12px; background: var(--goud-zacht); line-height: 1.4; }
 .munt-adressen, .kas-beloningen { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 6px; }
 .munt-adressen li, .kas-beloningen li { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; align-items: center; gap: 10px; min-height: 44px; }
 .munt-adressen-naam { overflow: hidden; font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
