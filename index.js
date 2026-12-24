@@ -24678,7 +24678,9 @@ function bouwVerhoorBlocks(v) {
     // De keuzes staan in vaste (alfabetische) volgorde en niet op stand: anders verraadt de
     // plek van een naam iets over wie het waarschijnlijk was.
     const opties = [...(v.opties || [])].sort((a, b) => naam(a).localeCompare(naam(b)));
-    blocks.push({ type: 'actions', elements: opties.slice(0, 5).map(id => ({
+    // Iedereen op de lijst krijgt een knop: valt er een naam weg, dan kan dat de spreker zijn. Slack
+    // staat 25 knoppen per rij toe, dus een grotere groep krijgt een tweede rij.
+    for (let i = 0; i < opties.length; i += 25) blocks.push({ type: 'actions', elements: opties.slice(i, i + 25).map(id => ({
       type: 'button',
       text: { type: 'plain_text', text: naam(id).slice(0, 60), emoji: true },
       action_id: `verhoor_gok_${id}`,
